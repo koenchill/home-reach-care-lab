@@ -1,0 +1,253 @@
+"""Executable authorization matrix (doc section 8, gap #32). Allow/deny by default; every request and worker command.
+
+Dimensions: tenant, purpose, role, assignment/care-team relationship, object sensitivity, delegation, emergency access and
+revocation. The same function is called by the API and by workers. CI proves denial of same-tenant wrong-role, wrong-purpose,
+wrong-assignment actions, revoked sessions and altered job claims, with no side effects (callers run authorize() before any write).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+
+from homereach.domain import roles as R
+from homereach.domain.errors import DomainError, ProblemCode
+
+SENSITIVITY_ORDER = {"standard": 0, "restricted": 1, "specially_protected": 2}
+MAX_EMERGENCY = timedelta(hours=4)
+
+# purposes
+TREATMENT = "treatment_coordination"
+OPERATIONS = "operations"
+QUALITY = "quality_review"
+RESEARCH = "approved_research"
+AUDIT = "audit"
+PRIVACY = "privacy_rights"
+ADMIN = "administration"
+MODEL_GOV = "model_governance"
+
+
+@dataclass(frozen=True)
+class Rule:
+    action: str
+    roles: frozenset[str]
+    purposes: frozenset[str]
+    data_class: str
+    require_assignment: bool = False
+    max_sensitivity: str = "restricted"
+    machine_only: bool = False
+    emergency_ok: bool = False
+    description: str = ""
+
+
+def _r(action: str, roles: set[str], purposes: set[str], data_class: str, **kw: Any) -> Rule:
+    return Rule(action, frozenset(roles), frozenset(purposes), data_class, **kw)
+
+
+_STAFF = {R.COORDINATOR, R.SCHEDULER}
+_TC = {TREATMENT, OPERATIONS}
+
+RULES: dict[str, Rule] = {
+    r.action: r
+    for r in [
+        _r("workspace.read", _STAFF | {R.CLINICAL_REVIEWER, R.OPERATIONS_LEADER}, _TC, "operational"),
+        _r("referral.list", _STAFF | {R.CLINICAL_REVIEWER}, _TC, "operational"),
+        _r("referral.read", _STAFF | {R.CLINICAL_REVIEWER, R.FIELD_CLINICIAN}, _TC, "phi", emergency_ok=True),
+        _r("referral.verify", {R.COORDINATOR}, {TREATMENT}, "phi", require_assignment=True),
+        _r("referral.hold", _STAFF | {R.CLINICAL_REVIEWER}, _TC, "phi"),
+        _r("referral.clinical_clear", {R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True),
+        _r("slots.read", _STAFF, _TC, "phi"),
+        _r("proposal.create", _STAFF, _TC, "phi"),
+        _r("appointment.book", _STAFF, {TREATMENT}, "phi"),
+        _r("appointment.cancel", _STAFF, _TC, "phi"),
+        _r("appointment.check_in", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
+        _r("appointment.check_out", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
+        _r("appointment.complete", {R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True),
+        _r("offline.sync", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
+        _r("reconciliation.resolve", {R.RECONCILIATION_OWNER}, {OPERATIONS}, "phi"),
+        _r("safety.acknowledge", {R.ON_CALL_SUPERVISOR}, {OPERATIONS}, "phi", emergency_ok=True),
+        _r("score.view", set(R.SCORE_VIEW_ROLES), {TREATMENT}, "phi", require_assignment=True,
+           description="referral detail only; never list/queue; never schedulers"),
+        _r("prediction.internal", {R.SYSTEM}, {TREATMENT}, "phi", machine_only=True),
+        _r("evaluation.read", {R.APPLIED_SCIENTIST, R.CLINICAL_REVIEWER, R.OPERATIONS_LEADER, R.MODEL_APPROVER}, {QUALITY, RESEARCH, MODEL_GOV}, "aggregate"),
+        _r("model.register", {R.APPLIED_SCIENTIST}, {MODEL_GOV}, "model"),
+        _r("model.approve", {R.MODEL_APPROVER}, {MODEL_GOV}, "model"),
+        _r("experiment.manage", {R.APPLIED_SCIENTIST, R.OPERATIONS_LEADER}, {RESEARCH, QUALITY}, "aggregate"),
+        _r("audit.read", {R.AUDITOR, R.PRIVACY_OFFICER}, {AUDIT, PRIVACY}, "audit"),
+        _r("disclosures.read", {R.PRIVACY_OFFICER}, {PRIVACY}, "audit"),
+        _r("export.downtime_schedule", {R.OPERATIONS_LEADER, R.SCHEDULER, R.ON_CALL_SUPERVISOR}, {OPERATIONS}, "phi"),
+        _r("admin.reset_workspace", {R.PLATFORM_ADMIN}, {ADMIN}, "none"),
+        _r("job.ingest_source_event", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
+        _r("job.reconcile", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
+        _r("job.writeback_schedule", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
+        _r("job.send_notice", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
+    ]
+}
+
+
+@dataclass(frozen=True)
+class EmergencyAccess:
+    reason: str
+    granted_at: datetime
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class Principal:
+    subject: str
+    tenant_id: str
+    roles: frozenset[str]
+    kind: str = "human"  # human | machine
+    session_revoked: bool = False
+    delegated_from: str | None = None
+    emergency: EmergencyAccess | None = None
+    job_commands: frozenset[str] = frozenset()  # machine identities: commands their job claim allows
+
+
+@dataclass(frozen=True)
+class Resource:
+    tenant_id: str
+    kind: str
+    id: str
+    assigned_to: frozenset[str] = frozenset()
+    sensitivity: str = "standard"
+
+
+@dataclass(frozen=True)
+class Decision:
+    allowed: bool
+    audit: dict[str, Any] = field(default_factory=dict)
+
+
+def _deny(code: ProblemCode, reason: str, audit: dict[str, Any]) -> DomainError:
+    audit["result"] = f"deny:{reason}"
+    return DomainError(code, f"access denied: {reason}", {"audit": audit})
+
+
+def authorize(
+    principal: Principal,
+    action: str,
+    resource: Resource | None,
+    purpose: str,
+    now: datetime,
+    correlation_id: str = "",
+) -> Decision:
+    """Raise DomainError on any denial. Callers MUST invoke this before any state change (no side effects on deny)."""
+    audit: dict[str, Any] = {
+        "actor": principal.subject,
+        "tenant": principal.tenant_id,
+        "action": action,
+        "purpose": purpose,
+        "object": f"{resource.kind}:{resource.id}" if resource else None,
+        "correlation_id": correlation_id,
+        "result": "allow",
+    }
+    rule = RULES.get(action)
+    if rule is None:
+        raise _deny(ProblemCode.AUTHORIZATION_DENIED, "unknown action (deny by default)", audit)
+    if principal.session_revoked:
+        raise _deny(ProblemCode.AUTHENTICATION_REQUIRED, "session revoked", audit)
+    if resource is not None and resource.tenant_id != principal.tenant_id:
+        raise _deny(ProblemCode.TENANT_MISMATCH, "cross-tenant access", audit)
+    if rule.machine_only and principal.kind != "machine":
+        raise _deny(ProblemCode.AUTHORIZATION_DENIED, "machine-only action", audit)
+    if principal.kind == "machine" and not rule.machine_only:
+        raise _deny(ProblemCode.AUTHORIZATION_DENIED, "machine identity may not run human actions", audit)
+    if principal.kind == "machine" and action not in principal.job_commands:
+        raise _deny(ProblemCode.AUTHORIZATION_DENIED, "job claim does not include command", audit)
+
+    em = principal.emergency
+    emergency_used = False
+    if not (principal.roles & rule.roles):
+        if em and rule.emergency_ok and _emergency_valid(em, now):
+            emergency_used = True
+        else:
+            raise _deny(ProblemCode.AUTHORIZATION_DENIED, "role not permitted", audit)
+    if purpose not in rule.purposes and not emergency_used:
+        raise _deny(ProblemCode.AUTHORIZATION_DENIED, "purpose not permitted", audit)
+    if resource is not None:
+        if SENSITIVITY_ORDER.get(resource.sensitivity, 99) > SENSITIVITY_ORDER[rule.max_sensitivity] and not emergency_used:
+            raise _deny(ProblemCode.AUTHORIZATION_DENIED, "object sensitivity exceeds rule", audit)
+        if rule.require_assignment and not emergency_used:
+            holders = {principal.subject} | ({principal.delegated_from} if principal.delegated_from else set())
+            if not (holders & resource.assigned_to):
+                raise _deny(ProblemCode.AUTHORIZATION_DENIED, "no assignment/care-team relationship", audit)
+    if emergency_used:
+        audit["result"] = "allow:emergency"
+        audit["emergency_reason"] = em.reason if em else ""
+        audit["post_use_review_required"] = True
+    return Decision(True, audit)
+
+
+def _emergency_valid(em: EmergencyAccess, now: datetime) -> bool:
+    return bool(em.reason.strip()) and em.granted_at <= now < em.expires_at and em.expires_at - em.granted_at <= MAX_EMERGENCY
+
+
+def grant_emergency(reason: str, now: datetime, duration: timedelta = timedelta(hours=1)) -> EmergencyAccess:
+    if not reason.strip():
+        raise DomainError(ProblemCode.MISSING_EVIDENCE, "emergency access requires a reason")
+    if duration > MAX_EMERGENCY:
+        raise DomainError(ProblemCode.VALIDATION_ERROR, "emergency access expiry too long")
+    return EmergencyAccess(reason, now, now + duration)
+
+
+# ---- signed job claims (altered claim -> denial) ------------------------------------------------
+@dataclass(frozen=True)
+class JobClaim:
+    job_id: str
+    tenant_id: str
+    command: str
+    expires_at: datetime
+    signature: str = ""
+
+    def payload(self) -> bytes:
+        return json.dumps(
+            {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat()},
+            sort_keys=True,
+        ).encode()
+
+
+def sign_claim(claim: JobClaim, key: bytes) -> JobClaim:
+    sig = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
+    return JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, sig)
+
+
+def principal_from_claim(claim: JobClaim, key: bytes, now: datetime) -> Principal:
+    expected = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, claim.signature):
+        raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim signature invalid")
+    if claim.expires_at <= now:
+        raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "job claim expired")
+    return Principal(
+        subject=f"job:{claim.job_id}",
+        tenant_id=claim.tenant_id,
+        roles=frozenset({R.SYSTEM}),
+        kind="machine",
+        job_commands=frozenset({claim.command}),
+    )
+
+
+def export_matrix() -> dict[str, Any]:
+    """Versioned, reviewable matrix document (docs/policy-matrix.json)."""
+    return {
+        "version": "1",
+        "default": "deny",
+        "rules": [
+            {
+                "action": r.action,
+                "roles": sorted(r.roles),
+                "purposes": sorted(r.purposes),
+                "data_class": r.data_class,
+                "require_assignment": r.require_assignment,
+                "max_sensitivity": r.max_sensitivity,
+                "machine_only": r.machine_only,
+                "emergency_ok": r.emergency_ok,
+                "notes": r.description,
+            }
+            for r in sorted(RULES.values(), key=lambda r: r.action)
+        ],
+    }

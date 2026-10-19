@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+*.tsbuildinfo
+
+# Local state / secrets (never commit)
+.env
+.env.*
+!.env.example
+*.sqlite
+*.db
+*.pem
+*.key
+
+# Generated science artifacts are rebuilt by CI; the frozen registry artifact is committed explicitly
+science/artifacts/*.csv
+science/artifacts/tmp/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+~$*.docx
+.idea/
+.vscode/
