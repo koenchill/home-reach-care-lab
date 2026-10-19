@@ -16,6 +16,7 @@ from homereach.persistence import services as svc
 NOW = datetime(2026, 10, 19, 14, 0, tzinfo=UTC)
 TENANT = "t1"
 KEY = b"test-auth-key"
+JOB_KEY = b"test-job-key"
 USERS = {
     "coord": ("coord-1", ["coordinator"]),
     "sched": ("sched-1", ["scheduler"]),
@@ -33,14 +34,14 @@ USERS = {
 
 
 class Env:
-    def __init__(self, url: str | None = None, clock_now: datetime = NOW, mono=None) -> None:
+    def __init__(self, url: str | None = None, clock_now: datetime = NOW, mono=None, **settings_kwargs) -> None:
         if url is None:
             engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         else:
             from homereach.persistence.db import make_engine
             engine = make_engine(url)
         self.settings = Settings(env="dev", database_url=url or "sqlite+pysqlite://", auth_key=KEY,
-                                 audit_key=b"test-audit-key", lease_key=b"test-lease-key")
+                                 audit_key=b"test-audit-key", lease_key=b"test-lease-key", job_key=JOB_KEY, **settings_kwargs)
         self.identity = HmacIdentity(KEY)
         self.now = clock_now
         kwargs = {"monotonic": mono} if mono else {}

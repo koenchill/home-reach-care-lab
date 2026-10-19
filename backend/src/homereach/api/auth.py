@@ -12,10 +12,12 @@ import hmac
 import json
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from homereach.domain.errors import DomainError, ProblemCode
 from homereach.policy import Principal
+from homereach.policy.matrix import JobClaim
 
 
 def _b64(b: bytes) -> str:
@@ -34,6 +36,24 @@ def mint_token(key: bytes, sub: str, tenant: str, roles: list[str], ttl_seconds:
         separators=(",", ":"), sort_keys=True).encode())
     sig = _b64(hmac.new(key, f"{header}.{payload}".encode(), hashlib.sha256).digest())
     return f"{header}.{payload}.{sig}"
+
+
+def encode_claim(claim: JobClaim) -> str:
+    """Wire form of a signed job claim (header `X-Job-Claim`)."""
+    return _b64(json.dumps({"job_id": claim.job_id, "tenant_id": claim.tenant_id, "command": claim.command,
+                            "expires_at": claim.expires_at.isoformat(), "signature": claim.signature},
+                           separators=(",", ":"), sort_keys=True).encode())
+
+
+def decode_claim(header: str) -> JobClaim:
+    try:
+        d = json.loads(_unb64(header))
+        exp = datetime.fromisoformat(d["expires_at"])
+        if exp.tzinfo is None:
+            raise ValueError("naive expiry")
+        return JobClaim(str(d["job_id"]), str(d["tenant_id"]), str(d["command"]), exp, str(d["signature"]))
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "invalid job claim") from None
 
 
 class IdentityProvider(Protocol):

@@ -133,3 +133,11 @@ def test_ingest_writeback_and_rls_on_integration_tables(pg):
         c.exec_driver_sql("SELECT set_config('app.tenant_id', 't2', true)")
         for table in ("inbound_event", "patient_identity", "ingest_cursor", "identity_review", "reconciliation_finding"):
             assert c.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0
+
+
+def test_scoring_tables_have_forced_row_level_security(pg):
+    with pg.connect() as c:
+        rows = c.exec_driver_sql(
+            "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN "
+            "('score_instance','experiment_def','experiment_assignment','intervention_log')").all()
+    assert len(rows) == 4 and all(r[1] and r[2] for r in rows), rows

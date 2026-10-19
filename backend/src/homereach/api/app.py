@@ -20,10 +20,13 @@ from homereach.domain.errors import HTTP_STATUS, DomainError, ProblemCode
 from homereach.observability.redaction import redact
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import create_all, make_engine, session_factory
+from homereach.scoring.artifact import load_model
 
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
 from .routes import router
+from .scoring_routes import internal_router
+from .scoring_routes import router as scoring_router
 from .settings import Settings
 
 log = logging.getLogger("homereach")
@@ -63,9 +66,15 @@ def create_app(
     st.identity = identity or HmacIdentity(settings.auth_key)
     st.clock = clock or (lambda: datetime.now(UTC))
     st.limiter = RateLimiter(monotonic)
+    st.model = None
+    if settings.enable_pilot_prediction:
+        # Fail closed: a model that fails verification or environment policy stops startup; nothing else is served in its place.
+        st.model = load_model(settings.registry_dir, st.clock(), settings.env)
 
     app.add_middleware(GuardMiddleware, settings=settings)
     app.include_router(router)
+    app.include_router(scoring_router)
+    app.include_router(internal_router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:
