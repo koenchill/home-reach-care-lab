@@ -196,6 +196,23 @@ def get_support_score(referral_id: str, ctx: CtxDep) -> dict:
             "intended_use": s.intended_use, "prohibited_uses": model.artifact["prohibited_uses"], "caveats": CAVEATS}
 
 
+# ---- degraded modes ----------------------------------------------------------------------------------
+@router.get("/system/degraded-modes")
+def degraded_modes(ctx: CtxDep) -> dict:
+    """What keeps working, what stops and what must never happen for each dependency, plus the scoring state this node sees."""
+    from homereach.domain.degraded import catalog
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    st = ctx.app_state
+    model: LoadedModel | None = getattr(st, "model", None)
+    if not st.settings.enable_pilot_prediction:
+        scoring = "disabled"
+    elif model is None or ctx.now >= model.expires_at:
+        scoring = "unavailable"
+    else:
+        scoring = "display" if st.settings.score_display_mode == "display" else "shadow"
+    return {"current": {"scoring": scoring}, "modes": catalog()}
+
+
 # ---- monitoring ------------------------------------------------------------------------------------
 @router.get("/monitoring/model", openapi_extra=PILOT, tags=["pilot"])
 def model_monitoring(ctx: CtxDep, baseline_days: int = Query(30, ge=1, le=180), recent_days: int = Query(7, ge=1, le=60)) -> dict:
