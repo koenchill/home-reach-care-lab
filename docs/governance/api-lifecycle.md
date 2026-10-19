@@ -28,7 +28,9 @@ paths, enum values that clients must already tolerate, or new error codes is **n
    date, and remove only after the owner records that no client uses it.
 3. A change that affects authorization or protected-data exposure also updates the authorization matrix tests and the ADR.
 
-## Known gap
+## Breaking-change check
 
-CI detects **drift**, not **breakage**: there is no automated schema-diff check that flags a breaking change against the
-previous release. Add one (for example an OpenAPI diff in CI against `main`) before any external consumer exists.
+On every pull request, CI compares `docs/openapi.json` with the base branch's copy using `homereach.api.openapi_compat` and
+fails on: a removed path, method or response status; a new required parameter; a removed or retyped property; a removed enum
+value; a newly required request property. Additions pass. It is a conservative structural check, not a proof of compatibility:
+semantic changes (a field changing meaning) still need review. A deliberate break goes on a new versioned path instead.
