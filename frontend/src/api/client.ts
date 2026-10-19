@@ -1,0 +1,97 @@
+import type { BookRequest, BookResult, Downtime, ReferralDetail, Slots, SupportScore, Workspace } from "./types";
+
+/** Every API path the UI calls. `client.test.ts` verifies each one exists in docs/openapi.json. */
+export const ENDPOINTS = {
+  workspace: { method: "get", path: "/api/v1/workspace" },
+  referral: { method: "get", path: "/api/v1/referrals/{referral_id}" },
+  slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
+  book: { method: "post", path: "/api/v1/appointments" },
+  supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
+  downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
+} as const;
+
+export class ApiError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status: number,
+    public readonly requestId: string,
+    public readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export interface ClientOptions {
+  getToken: () => string | null;
+  onUnauthenticated?: () => void;
+  fetchImpl?: typeof fetch;
+  baseUrl?: string;
+}
+
+function randomHex(bytes: number): string {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** 12-80 letters, digits or hyphens: the API's idempotency-key format. One key per user action, reused on retry. */
+export const newIdempotencyKey = (): string => `ui-${randomHex(16)}`;
+
+const fill = (path: string, id: string): string => path.replace("{referral_id}", encodeURIComponent(id));
+
+export function createClient(opts: ClientOptions) {
+  const doFetch = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const base = opts.baseUrl ?? "";
+
+  async function request<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+    const token = opts.getToken();
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      "x-correlation-id": `ui-${randomHex(8)}`,
+      ...extra,
+    };
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (body !== undefined) headers["content-type"] = "application/json";
+    let res: Response;
+    try {
+      res = await doFetch(base + path, {
+        method: method.toUpperCase(),
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+    } catch {
+      throw new ApiError("network_unavailable", "network unavailable", 0, "");
+    }
+    const text = await res.text();
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    if (!res.ok) {
+      const env = (json as { error?: { code?: string; message?: string; requestId?: string; details?: Record<string, unknown> } } | null)?.error;
+      const err = new ApiError(env?.code ?? "unknown_error", env?.message ?? res.statusText, res.status, env?.requestId ?? "", env?.details ?? {});
+      if (res.status === 401) opts.onUnauthenticated?.();
+      throw err;
+    }
+    return json as T;
+  }
+
+  return {
+    workspace: () => request<Workspace>("get", ENDPOINTS.workspace.path),
+    referral: (id: string) => request<ReferralDetail>("get", fill(ENDPOINTS.referral.path, id)),
+    slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
+    book: (body: BookRequest, idempotencyKey: string) =>
+      request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
+    supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
+    downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
+  };
+}
+
+export type Client = ReturnType<typeof createClient>;
