@@ -6,7 +6,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -57,7 +57,7 @@ def tenant_session(factory: sessionmaker[Session], tenant_id: str) -> Iterator[S
     application code still filters by tenant (defence in depth)."""
     with factory() as s:
         if s.bind is not None and s.bind.dialect.name == "postgresql":
-            s.exec_driver_sql("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+            s.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id})
         try:
             yield s
             s.commit()
