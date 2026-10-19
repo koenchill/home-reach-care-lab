@@ -2140,6 +2140,27 @@
         "summary": "Create Proposals"
       }
     },
+    "/api/v1/system/degraded-modes": {
+      "get": {
+        "description": "What keeps working, what stops and what must never happen for each dependency, plus the scoring state this node sees.",
+        "operationId": "degraded_modes_api_v1_system_degraded_modes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Degraded Modes Api V1 System Degraded Modes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Degraded Modes"
+      }
+    },
     "/api/v1/visits/{appointment_id}/check-ins": {
       "post": {
         "operationId": "check_in_api_v1_visits__appointment_id__check_ins_post",
