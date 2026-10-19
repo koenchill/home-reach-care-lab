@@ -1,0 +1,26 @@
+# Runbook: reconciliation
+
+Status: **draft, unapproved.** Owner: reconciliation owner (named by operations; H3.1 source-owner sign-off applies).
+
+## Principles
+
+- The authoritative scheduler/EVV/source system wins on conflicts (precedence rules in `homereach.integration.ingest`).
+- A pending booking is never shown as confirmed. A timeout is unresolved, not failed, until the source says so.
+- Identity matches are never auto-merged. A human decides **link** or **distinct** (`identity.review`).
+
+## Daily
+
+1. `GET /api/v1/reconciliation/report`: compare counts with the source owner's counts. A mismatch is a finding, not a rounding issue.
+2. `GET /api/v1/identity-reviews`: decide each pending review with a rationale (`POST /api/v1/identity-reviews/{id}/decision`).
+3. List appointments in `pending` or `unresolved`. For each, ask the source system and record the outcome
+   (`POST /api/v1/appointments/{id}/resolve`). Never retry a timed-out write without its original idempotency key.
+4. Quarantined inbound events (same version, different content): the source owner explains; do not edit stored events.
+
+## When counts still do not match
+
+Stop closing referrals for affected sources, keep the ingest cursor where it is, open a ticket with the source owner, and
+record the reason in the finding. Do not "fix" a count by deleting rows.
+
+## Evidence
+
+Each resolution creates an audit entry with actor, role, rationale and correlation ID.
