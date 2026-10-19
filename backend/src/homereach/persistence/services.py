@@ -25,6 +25,7 @@ from homereach.domain.machines import APPOINTMENT, REFERRAL
 from homereach.domain.timeutil import local_to_utc
 from homereach.policy import Resource
 
+from . import scores as _scores
 from .models import (
     ACTIVE_APPT_STATES,
     Appointment,
@@ -334,6 +335,7 @@ def cancel_appointment(session: Session, appt: Appointment, *, category: str, ro
     appt.state, appt.version, appt.change_seq, appt.updated_at = t.to_state, appt.version + 1, appt.change_seq + 1, now
     record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, command, actor, now, rationale,
                  {"reason": rationale}, correlation_id)
+    _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
     # capacity is NOT released here: only after source reconciliation (worker). Record the intent via the outbox.
     enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.change_seq}",
                    {"appointment_id": appt.id, "category": category}, correlation_id, now=now)
@@ -365,6 +367,7 @@ def raise_appointment_exception(session: Session, appt: Appointment, source_fact
     appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
     record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "raise_exception", actor, now, rationale,
                  {"source_fact": source_fact, "local_fact": local_fact}, correlation_id)
+    _scores.invalidate_for_appointment(session, appt.id, "appointment_unresolved", now)
     enqueue_outbox(session, appt.tenant_id, "reconciliation.task", f"recon:{appt.id}:{appt.version}",
                    {"appointment_id": appt.id}, correlation_id, now=now)
     return True
@@ -414,6 +417,7 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
     if to == "source_confirmed":
         _schedule_referral(session, appt, actor, R.SYSTEM, now, correlation_id)
     else:
+        _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
         enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.version}",
                        {"appointment_id": appt.id, "category": "operational"}, correlation_id, now=now)
     return appt
