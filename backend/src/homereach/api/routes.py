@@ -184,8 +184,9 @@ def initialize(ctx: CtxDep, body: EmptyIn) -> dict:
 @router.post("/workspace/reset")
 def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
     ctx.authorize("admin.reset_workspace", None, PM.ADMIN)
-    for model in (M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay, M.Appointment,
-                  M.ScoreDisplayLog, M.AccessDisclosureLog, M.Referral, M.ResourcePool, M.Clinician):
+    for model in (M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay,
+                  M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
+                  M.ScoreDisplayLog, M.AccessDisclosureLog, M.Referral, M.PatientIdentity, M.ResourcePool, M.Clinician):
         ctx.session.execute(delete(model).where(model.tenant_id == ctx.tenant))
     t = ctx.session.get(M.Tenant, ctx.tenant)
     if t:
@@ -445,6 +446,93 @@ def downtime_schedule(ctx: CtxDep, hours: int = Query(36, ge=1, le=72)) -> dict:
     return {"generated_at": ctx.now.isoformat(), "timezone": "America/New_York", "rows": rows, "printable": printable,
             "fallback": "Use phone/paper check-in and cancellation; back-enter via offline sync after recovery.",
             "access": "access-controlled export; every download is audited"}
+
+
+# ---- referral closure, identity review, reconciliation ---------------------------------------------
+class CloseIn(Strict):
+    closure_reason: str = Field(min_length=1, max_length=200)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
+class IdentityDecisionIn(Strict):
+    decision: str
+    rationale: str = Field(min_length=1, max_length=500)
+
+
+class ResolveIn(Strict):
+    resolution: str  # confirm | cancel
+    resolution_ref: str = Field(min_length=1, max_length=128)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
+@router.post("/referrals/{referral_id}/close")
+def close_referral(referral_id: str, body: CloseIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.close", svc.referral_resource(ref), PM.TREATMENT)
+    if ref.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
+    active = ctx.session.execute(select(M.Appointment.id).where(
+        M.Appointment.referral_id == ref.id, M.Appointment.state.in_(M.ACTIVE_APPT_STATES))).first()
+    if active:
+        raise DomainError(ProblemCode.ILLEGAL_TRANSITION,
+                          "an active or unresolved appointment exists; cancel or resolve it before closing the referral")
+    svc.transition_referral(ctx.session, ref, "close", ctx.role_for({R.COORDINATOR, R.SCHEDULER}), ctx.actor, ctx.now,
+                            body.rationale, {"closure_reason": body.closure_reason}, ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.get("/identity-reviews")
+def list_identity_reviews(ctx: CtxDep) -> dict:
+    ctx.authorize("identity.list", None, PM.OPERATIONS)
+    rows = ctx.session.execute(select(M.IdentityReview).where(
+        M.IdentityReview.tenant_id == ctx.tenant, M.IdentityReview.status == "pending")
+        .order_by(M.IdentityReview.created_at, M.IdentityReview.id)).scalars().all()
+    return {"items": [{"id": r.id, "referral_id": r.referral_id, "reason": r.reason, "status": r.status,
+                       "created_at": r.created_at.isoformat(),
+                       "guidance": "Never merge on a guess: link only with evidence the records are the same person."}
+                      for r in rows]}
+
+
+@router.post("/identity-reviews/{review_id}/decision")
+def decide_identity(review_id: str, body: IdentityDecisionIn, ctx: CtxDep) -> dict:
+    from homereach.integration.ingest import decide_identity_review
+    review = ctx.session.get(M.IdentityReview, review_id)
+    if review is None or review.tenant_id != ctx.tenant:
+        raise DomainError(ProblemCode.NOT_FOUND, "identity review not found")
+    ref = svc.get_referral(ctx.session, ctx.tenant, review.referral_id)
+    ctx.authorize("identity.review", svc.referral_resource(ref), PM.TREATMENT)
+    ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
+    decide_identity_review(ctx.session, review, body.decision, ctx.actor, ctx.role_for({R.COORDINATOR}), ctx.now,
+                           body.rationale, ctx.correlation_id)
+    return {"id": review.id, "status": review.status, "referral": referral_view(ref, ctx.now)}
+
+
+@router.get("/reconciliation/report")
+def reconciliation_report(ctx: CtxDep) -> dict:
+    from homereach.integration.reports import counts_report
+    ctx.authorize("reconciliation.report", None, PM.OPERATIONS)
+    return counts_report(ctx.session, ctx.tenant, ctx.now)
+
+
+@router.post("/appointments/{appointment_id}/resolve")
+def resolve_exception(appointment_id: str, body: ResolveIn, ctx: CtxDep) -> dict:
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("reconciliation.resolve", svc.appointment_resource(ctx.session, appt), PM.OPERATIONS)
+    ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
+    if appt.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review", {"current_version": appt.version})
+    finding = ctx.session.execute(select(M.ReconciliationFinding).where(M.ReconciliationFinding.appointment_id == appt.id)
+                                  .order_by(M.ReconciliationFinding.created_at.desc(), M.ReconciliationFinding.id.desc())
+                                  .limit(1)).scalars().first()
+    kind = finding.kind if finding else "no_finding"
+    detail = finding.detail if finding else {}
+    svc.resolve_appointment(ctx.session, appt, resolution=body.resolution, finding_kind=kind,
+                            external_id=detail.get("external_id"), source_version=detail.get("source_version"),
+                            resolution_ref=body.resolution_ref, actor=ctx.actor, role=R.RECONCILIATION_OWNER, now=ctx.now,
+                            rationale=body.rationale, correlation_id=ctx.correlation_id)
+    return {"appointment": appointment_view(appt), "message": "Exception resolved by the reconciliation owner; evidence retained."}
 
 
 @router.get("/evaluation")

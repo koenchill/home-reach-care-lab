@@ -1,0 +1,163 @@
+"""Background jobs. Each job runs under a signed, expiring JobClaim for ONE command and is authorized by the same matrix as the
+API; an altered, expired or wrong-command claim is denied (and the denial audited) before any side effect. Every remote call is
+keyed by an idempotency key, so a crash between the remote call and our commit is safe to retry."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from homereach.domain import roles as R
+from homereach.domain.errors import DomainError
+from homereach.domain.machines import APPOINTMENT
+from homereach.persistence import services as svc
+from homereach.persistence.audit_sink import SqlAuditSink
+from homereach.persistence.db import tenant_session
+from homereach.persistence.models import Appointment, OutboxEvent, ReconciliationFinding, Referral
+from homereach.policy import matrix as PM
+
+from .ingest import IngestResult, ingest_batch
+from .ports import SchedulerPort, SourceAdapter
+
+MAX_WRITEBACK_ATTEMPTS = 5
+
+
+@dataclass(frozen=True)
+class JobContext:
+    factory: sessionmaker[Session]
+    sink: SqlAuditSink
+    claim_key: bytes
+    now: datetime
+    correlation_id: str
+
+
+def _authorize(ctx: JobContext, claim: PM.JobClaim, action: str) -> PM.Principal:
+    try:
+        principal = PM.principal_from_claim(claim, ctx.claim_key, ctx.now)
+        PM.authorize(principal, action, None, PM.OPERATIONS, ctx.now, ctx.correlation_id)
+    except DomainError as e:
+        with tenant_session(ctx.factory, claim.tenant_id) as s:  # denial survives; nothing else was touched
+            ctx.sink.append(s, kind="auth", actor=f"job:{claim.job_id}", tenant=claim.tenant_id, action=action,
+                            purpose=PM.OPERATIONS, result=e.details.get("audit", {}).get("result", "deny:claim"),
+                            correlation_id=ctx.correlation_id)
+        raise
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        ctx.sink.append(s, kind="job", actor=principal.subject, tenant=claim.tenant_id, action=action,
+                        purpose=PM.OPERATIONS, result="allow", correlation_id=ctx.correlation_id)
+    return principal
+
+
+# ---- ingestion ---------------------------------------------------------------------------------
+def run_ingest(ctx: JobContext, claim: PM.JobClaim, adapter: SourceAdapter, intake_team: list[str], limit: int = 50) -> IngestResult:
+    _authorize(ctx, claim, "job.ingest_source_event")
+    with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction: events + effects + cursor, or nothing
+        return ingest_batch(s, adapter, claim.tenant_id, ctx.now, ctx.correlation_id, intake_team, limit)
+
+
+# ---- writeback ---------------------------------------------------------------------------------
+@dataclass
+class WritebackReport:
+    confirmed: int = 0
+    rejected: int = 0
+    retried: int = 0
+    escalated: int = 0
+    skipped: int = 0
+
+
+def _backoff(attempts: int) -> timedelta:
+    return timedelta(seconds=min(900, 30 * 2 ** attempts))
+
+
+def run_writebacks(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort, batch: int = 20) -> WritebackReport:
+    principal = _authorize(ctx, claim, "job.writeback_schedule")
+    actor = principal.subject
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        ids = list(s.execute(select(OutboxEvent.id).where(
+            OutboxEvent.tenant_id == claim.tenant_id, OutboxEvent.topic == "schedule.writeback",
+            OutboxEvent.status == "pending", OutboxEvent.available_at <= ctx.now).order_by(OutboxEvent.created_at).limit(batch)
+        ).scalars())
+    rep = WritebackReport()
+    for oid in ids:
+        with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction per event
+            ev = s.get(OutboxEvent, oid)
+            appt = s.get(Appointment, ev.payload["appointment_id"]) if ev else None
+            if ev is None or appt is None or appt.state != "reservation_pending":
+                if ev is not None:
+                    ev.status, ev.last_error = "done", "appointment no longer pending; reconciliation owns the outcome"
+                rep.skipped += 1
+                continue
+            ref = s.get(Referral, appt.referral_id)
+            res = scheduler.writeback(ev.idempotency_key, {
+                "appointment_id": appt.id, "source_ref": ref.source_ref if ref else "", "clinician_id": appt.clinician_id,
+                "start": appt.start.isoformat(), "end": appt.end.isoformat(), "timezone": appt.tz})
+            if res.status == "confirmed" and res.external_id and res.source_version is not None:
+                svc.confirm_appointment(s, appt, external_id=res.external_id, source_version=res.source_version,
+                                        actor=actor, now=ctx.now, correlation_id=ev.correlation_id)
+                ev.status = "done"
+                rep.confirmed += 1
+            elif res.status == "rejected":
+                t = APPOINTMENT.apply(appt.state, "cancel_operational", R.SYSTEM, {"reason": res.reason or "rejected by source"})
+                prev = appt.state
+                appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, ctx.now
+                svc.record_event(s, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "cancel_operational", actor,
+                                 ctx.now, res.reason or "rejected by source", {"reason": res.reason or "rejected"}, ev.correlation_id)
+                ev.status, ev.last_error = "done", (res.reason or "rejected")[:300]
+                rep.rejected += 1
+            else:  # transient / outcome unknown
+                ev.attempts += 1
+                ev.last_error = (res.reason or "unavailable")[:300]
+                if ev.attempts >= MAX_WRITEBACK_ATTEMPTS:
+                    ev.status = "dead"
+                    svc.raise_appointment_exception(
+                        s, appt, {"writeback": "outcome unknown after retries"},
+                        {"appointment_start": appt.start.isoformat(), "attempts": ev.attempts}, actor, ctx.now,
+                        "source writeback exhausted retries; remote outcome unknown", ev.correlation_id)
+                    rep.escalated += 1
+                else:
+                    ev.available_at = ctx.now + _backoff(ev.attempts)
+                    rep.retried += 1
+    return rep
+
+
+# ---- lease expiry and reconciliation -----------------------------------------------------------
+def expire_leases(ctx: JobContext, claim: PM.JobClaim) -> int:
+    """A lapsed lease never auto-releases capacity: the appointment becomes `unresolved` and a human-owned task is created."""
+    principal = _authorize(ctx, claim, "job.reconcile")
+    n = 0
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        rows = s.execute(select(Appointment).where(
+            Appointment.tenant_id == claim.tenant_id, Appointment.state == "reservation_pending",
+            Appointment.lease_expires_at <= ctx.now)).scalars().all()
+        for appt in rows:
+            if svc.raise_appointment_exception(
+                    s, appt, {"lease": "expired without source acknowledgement"},
+                    {"appointment_start": appt.start.isoformat(), "lease_expires_at": appt.lease_expires_at.isoformat()},
+                    principal.subject, ctx.now, "reservation lease elapsed; capacity stays held pending reconciliation",
+                    ctx.correlation_id):
+                n += 1
+    return n
+
+
+def run_reconcile(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort) -> dict[str, int]:
+    """Ask the authoritative scheduler what actually happened; record a finding. Humans resolve; nothing is auto-released."""
+    _authorize(ctx, claim, "job.reconcile")
+    out = {"remote_found": 0, "remote_absent": 0, "still_unknown": 0, "unchanged": 0}
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        for appt in s.execute(select(Appointment).where(
+                Appointment.tenant_id == claim.tenant_id, Appointment.state == "unresolved")).scalars():
+            res = scheduler.lookup(f"book:{appt.id}:1")
+            kind = {"found": "remote_found", "absent": "remote_absent"}.get(res.status, "still_unknown")
+            last = s.execute(select(ReconciliationFinding).where(ReconciliationFinding.appointment_id == appt.id)
+                             .order_by(ReconciliationFinding.created_at.desc(), ReconciliationFinding.id.desc()).limit(1)
+                             ).scalars().first()
+            if last is not None and last.kind == kind and last.detail.get("external_id") == res.external_id:
+                out["unchanged"] += 1
+                continue
+            s.add(ReconciliationFinding(id=svc.new_id("rf"), tenant_id=appt.tenant_id, appointment_id=appt.id, kind=kind,
+                                        detail={"external_id": res.external_id, "source_version": res.source_version},
+                                        created_at=ctx.now))
+            out[kind] += 1
+    return out

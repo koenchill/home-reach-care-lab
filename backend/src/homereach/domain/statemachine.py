@@ -123,11 +123,12 @@ class StateMachine:
         }
 
     # -- commands ------------------------------------------------------------------------------
-    def find(self, state: str, command: str) -> Transition:
+    def find(self, state: str, command: str, to: str | None = None) -> Transition:
+        """`to` disambiguates commands that legally lead to several states (e.g. resolving a reconciliation exception)."""
         if state not in self.states:
             raise DomainError(ProblemCode.ILLEGAL_TRANSITION, f"{self.name}: unknown state '{state}'")
         for t in self.transitions:
-            if t.from_state == state and t.command == command:
+            if t.from_state == state and t.command == command and (to is None or t.to_state == to):
                 return t
         raise DomainError(
             ProblemCode.ILLEGAL_TRANSITION,
@@ -141,8 +142,9 @@ class StateMachine:
         command: str,
         actor_role: str,
         evidence: Mapping[str, Any] | None = None,
+        to: str | None = None,
     ) -> Transition:
-        t = self.find(state, command)
+        t = self.find(state, command, to)
         if actor_role not in t.actors:
             raise DomainError(
                 ProblemCode.ACTOR_NOT_ALLOWED,

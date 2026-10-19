@@ -27,6 +27,7 @@ USERS = {
     "audit": ("aud-1", ["auditor"]),
     "priv": ("priv-1", ["privacy_officer"]),
     "admin": ("admin-1", ["platform_admin"]),
+    "recon": ("recon-1", ["reconciliation_owner"]),
     "other_tenant": ("coord-9", ["coordinator"]),
 }
 
