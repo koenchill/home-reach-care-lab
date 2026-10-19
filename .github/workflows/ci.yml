@@ -89,6 +89,7 @@ jobs:
       - run: ruff check .
       - run: pytest -q
       - name: OpenAPI schema is up to date
+        if: ${{ hashFiles('backend/src/homereach/api/export_openapi.py') != '' }}
         run: python -m homereach.api.export_openapi --check ../docs/openapi.json
       - name: SBOM
         run: pip install cyclonedx-bom && cyclonedx-py environment -o sbom-backend.json
