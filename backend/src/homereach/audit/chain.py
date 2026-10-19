@@ -45,6 +45,13 @@ def _canonical(d: dict[str, Any]) -> bytes:
     return json.dumps(d, sort_keys=True, separators=(",", ":"), default=str).encode()
 
 
+def build_record(key: bytes, seq: int, prev_hash: str, ts: str, fields: dict[str, Any]) -> AuditRecord:
+    """Shared by the in-memory log and the SQL sink so both produce verifiable, identical chains."""
+    body = {"seq": seq, "ts": ts, **fields, "details": redact(fields.get("details") or {}), "prev_hash": prev_hash}
+    digest = hmac.new(key, prev_hash.encode() + _canonical(body), hashlib.sha256).hexdigest()
+    return AuditRecord(**body, hash=digest)
+
+
 class AuditLog:
     def __init__(self, key: bytes, clock: Any = None) -> None:
         if not key:

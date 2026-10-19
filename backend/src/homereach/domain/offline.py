@@ -96,8 +96,11 @@ def sync_queue(
     seen_event_ids: frozenset[str] = frozenset(),
 ) -> list[SyncItemResult]:
     """Validate each queued event server-side. Returns a per-item result; original timestamps are never altered."""
+    ordered = sorted(events, key=lambda ev: ev.occurred_at)  # validate in the order things happened on the device
+    server = dict(server)  # evolving local copy: an accepted check_in makes a later check_out valid
+    by_id: dict[str, SyncItemResult] = {}
     results: list[SyncItemResult] = []
-    for e in events:
+    for e in ordered:
         if e.client_event_id in seen_event_ids:
             results.append(SyncItemResult(e.client_event_id, "accepted", None, "duplicate replay ignored", e.occurred_at))
             continue
@@ -142,7 +145,12 @@ def sync_queue(
         # authoritative record (documentation / EVV) is linked.
         results.append(SyncItemResult(e.client_event_id, "accepted_unverified", None,
                                       "validated against current assignment and state", e.occurred_at))
-    return results
+        if e.action == "check_in":
+            server[e.appointment_id] = ServerAppointmentView("checked_in", view.assignee, view.assignment_version, view.version)
+        elif e.action == "check_out":
+            server[e.appointment_id] = ServerAppointmentView("documentation_pending", view.assignee, view.assignment_version, view.version)
+    by_id = {r.client_event_id: r for r in results}
+    return [by_id[e.client_event_id] for e in events]
 
 
 @dataclass(frozen=True)

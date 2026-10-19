@@ -1,0 +1,107 @@
+"""Per-request context: identity, tenant-scoped transaction, authorization + audit helpers, idempotency, rate limits."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from fastapi import Request
+from sqlalchemy.orm import Session
+
+from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence.audit_sink import SqlAuditSink
+from homereach.persistence.db import tenant_session
+from homereach.persistence.models import IdempotencyReceipt
+from homereach.policy import Decision, Principal, Resource, authorize
+
+KEY_RE = re.compile(r"^[A-Za-z0-9-]{12,80}$")
+READ_ACTIONS_AUDITED_AS_EXPORT = {"export.downtime_schedule"}
+
+
+@dataclass
+class Ctx:
+    request: Request
+    session: Session
+    principal: Principal
+    now: datetime
+    correlation_id: str
+
+    @property
+    def app_state(self) -> Any:
+        return self.request.app.state
+
+    @property
+    def tenant(self) -> str:
+        return self.principal.tenant_id
+
+    @property
+    def actor(self) -> str:
+        return self.principal.subject
+
+    @property
+    def role(self) -> str:
+        """The single role used for state-machine actor checks (first role that the matrix accepts is validated separately)."""
+        return sorted(self.principal.roles)[0]
+
+    def role_for(self, allowed: frozenset[str] | set[str]) -> str:
+        hit = sorted(self.principal.roles & set(allowed))
+        return hit[0] if hit else sorted(self.principal.roles)[0]
+
+    def authorize(self, action: str, resource: Resource | None, purpose: str, kind: str | None = None,
+                  details: dict | None = None) -> Decision:
+        sink: SqlAuditSink = self.app_state.audit_sink
+        try:
+            decision = authorize(self.principal, action, resource, purpose, self.now, self.correlation_id)
+        except DomainError as e:
+            # Denials are audited in their own transaction so they survive the request rollback.
+            with tenant_session(self.app_state.session_factory, self.principal.tenant_id) as s:
+                sink.append(s, kind="auth", actor=self.actor, tenant=self.tenant, action=action, purpose=purpose,
+                            result=e.details.get("audit", {}).get("result", "deny"), correlation_id=self.correlation_id,
+                            object=f"{resource.kind}:{resource.id}" if resource else None)
+            raise
+        k = kind or ("export" if action in READ_ACTIONS_AUDITED_AS_EXPORT else "read" if action.endswith((".read", ".list")) else "decision")
+        sink.append(self.session, kind=k, actor=self.actor, tenant=self.tenant, action=action, purpose=purpose,
+                    result=decision.audit["result"], correlation_id=self.correlation_id,
+                    object=decision.audit.get("object"), details=details)
+        return decision
+
+    def rate_limit(self, bucket: str, limit: int) -> None:
+        wait = self.app_state.limiter.check(self.tenant, self.actor, bucket, limit)
+        if wait is not None:
+            raise DomainError(ProblemCode.RATE_LIMITED, "rate limit exceeded", {"retry_after": wait})
+
+    def run_idempotent(self, key: str | None, route_tag: str, body: dict, fn: Callable[[], tuple[int, dict]]) -> tuple[int, dict]:
+        """Scoped per tenant+user. Same key+payload returns the ORIGINAL result (replayed=true) with no second effect.
+        A different payload under the same key is a 409. Receipts expire (default 48h); a replay after expiry is a new command."""
+        if key is None or not KEY_RE.match(key):
+            raise DomainError(ProblemCode.VALIDATION_ERROR, "Idempotency-Key header must be 12-80 letters, digits or hyphens")
+        digest = hashlib.sha256(json.dumps([route_tag, body], sort_keys=True, default=str).encode()).hexdigest()
+        rec = self.session.get(IdempotencyReceipt, (self.tenant, self.actor, key))
+        if rec is not None and rec.expires_at > self.now:
+            if rec.request_hash != digest:
+                raise DomainError(ProblemCode.IDEMPOTENCY_KEY_REUSE, "Idempotency-Key was used with a different payload")
+            return rec.status_code, {**rec.response, "replayed": True}
+        if rec is not None:
+            self.session.delete(rec)
+            self.session.flush()
+        status, response = fn()
+        self.session.add(IdempotencyReceipt(
+            tenant_id=self.tenant, subject=self.actor, key=key, request_hash=digest, status_code=status, response=response,
+            created_at=self.now, expires_at=self.now + timedelta(hours=self.app_state.settings.idempotency_ttl_hours)))
+        return status, {**response, "replayed": False}
+
+
+def open_ctx(request: Request) -> Iterator[Ctx]:
+    """FastAPI dependency: authenticate, then run the request inside a tenant-scoped transaction."""
+    st = request.app.state
+    principal = st.identity.authenticate(request.headers.get("authorization"))
+    corr = request.headers.get("x-correlation-id") or request.state.request_id
+    if len(corr) > 64 or not re.match(r"^[A-Za-z0-9._-]+$", corr):
+        corr = request.state.request_id
+    with tenant_session(st.session_factory, principal.tenant_id) as s:
+        yield Ctx(request, s, principal, st.clock(), corr)
