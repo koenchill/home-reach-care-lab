@@ -334,8 +334,89 @@ class ReconciliationFinding(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 
 
+class ScoreInstance(Base):
+    """One immutable support-planning score. Inputs, probability and bindings never change after creation; only the
+    lifecycle fields (`status`, `invalidated_*`) may be written, and only to invalidate. A score is bound to one referral
+    source version, one appointment, its planned start, a feature cutoff, a feature version and a model version."""
+
+    __tablename__ = "score_instance"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(ForeignKey("referral.id"), index=True)
+    referral_version: Mapped[int] = mapped_column(Integer)
+    source_version: Mapped[int] = mapped_column(Integer)
+    appointment_id: Mapped[str] = mapped_column(ForeignKey("appointment.id"), index=True)
+    planned_start: Mapped[datetime] = mapped_column(UtcDateTime)
+    cutoff: Mapped[datetime] = mapped_column(UtcDateTime)
+    feature_version: Mapped[str] = mapped_column(String(48))
+    model_version: Mapped[str] = mapped_column(String(64))
+    model_digest: Mapped[str] = mapped_column(String(64))
+    intended_use: Mapped[str] = mapped_column(String(300))
+    features: Mapped[dict] = mapped_column(JSON, default=dict)
+    probability: Mapped[float] = mapped_column()
+    above_operating_point: Mapped[bool] = mapped_column(Boolean, default=False)
+    computed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | invalidated
+    invalidated_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    invalidated_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    requested_by: Mapped[str] = mapped_column(String(64))
+
+
+class ExperimentDef(Base):
+    """A randomized support-intervention study. Starting one requires a recorded governance approval reference (human gate)."""
+
+    __tablename__ = "experiment_def"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | running | stopped
+    arms: Mapped[list] = mapped_column(JSON, default=list)
+    holdout_fraction: Mapped[float] = mapped_column()
+    salt: Mapped[str] = mapped_column(String(64))
+    primary_metric: Mapped[str] = mapped_column(String(160))
+    baseline_rate: Mapped[float] = mapped_column()
+    min_detectable_effect: Mapped[float] = mapped_column()
+    alpha: Mapped[float] = mapped_column()
+    power: Mapped[float] = mapped_column()
+    required_per_arm: Mapped[int] = mapped_column(Integer)
+    approval_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    stopped_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class ExperimentAssignment(Base):
+    """Deterministic arm assignment (salted hash of the unit), recorded once and never reassigned."""
+
+    __tablename__ = "experiment_assignment"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    experiment_id: Mapped[str] = mapped_column(ForeignKey("experiment_def.id"), index=True)
+    unit_id: Mapped[str] = mapped_column(String(64))  # referral id
+    arm: Mapped[str] = mapped_column(String(32))
+    bucket: Mapped[int] = mapped_column(Integer)
+    assigned_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    __table_args__ = (Index("uq_assignment_unit", "experiment_id", "unit_id", unique=True),)
+
+
+class InterventionLog(Base):
+    __tablename__ = "intervention_log"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    experiment_id: Mapped[str] = mapped_column(ForeignKey("experiment_def.id"), index=True)
+    unit_id: Mapped[str] = mapped_column(String(64), index=True)
+    arm: Mapped[str] = mapped_column(String(32))
+    intervention: Mapped[str] = mapped_column(String(48))
+    delivered_by: Mapped[str] = mapped_column(String(64))
+    delivered_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    score_informed: Mapped[bool] = mapped_column(Boolean, default=False)  # derived server-side from the display log
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
     "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
+    "score_instance", "experiment_def", "experiment_assignment", "intervention_log",
 )
