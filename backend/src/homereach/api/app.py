@@ -1,0 +1,116 @@
+"""Application factory. Synthetic data only: see docs/safety-and-scope.md."""
+
+from __future__ import annotations
+
+import logging
+import time
+import traceback
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError, OperationalError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from homereach import __version__
+from homereach.domain.errors import HTTP_STATUS, DomainError, ProblemCode
+from homereach.observability.redaction import redact
+from homereach.persistence.audit_sink import SqlAuditSink
+from homereach.persistence.db import create_all, make_engine, session_factory
+
+from .auth import HmacIdentity, IdentityProvider
+from .guards import GuardMiddleware, RateLimiter, envelope
+from .routes import router
+from .settings import Settings
+
+log = logging.getLogger("homereach")
+
+
+def _rid(request: Request) -> str:
+    return getattr(request.state, "request_id", "req-unknown")
+
+
+def create_app(
+    settings: Settings | None = None,
+    engine: Engine | None = None,
+    identity: IdentityProvider | None = None,
+    clock: Callable[[], datetime] | None = None,
+    monotonic: Callable[[], float] = time.monotonic,
+    init_schema: bool = True,
+) -> FastAPI:
+    settings = settings or Settings()
+    settings.validate_for_production()
+    app = FastAPI(
+        title="HomeReach Care Lab API",
+        version=__version__,
+        description="SYNTHETIC DATA ONLY. Versioned domain API for referral readiness, feasible scheduling and visit reconciliation. "
+                    "Scores are never returned by list endpoints or used for queue order.",
+        docs_url="/api/docs" if settings.env != "production" else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if settings.env != "production" else None,
+    )
+    engine = engine or make_engine(settings.database_url)
+    if init_schema and engine.dialect.name == "sqlite":
+        create_all(engine)
+    st = app.state
+    st.settings = settings
+    st.engine = engine
+    st.session_factory = session_factory(engine)
+    st.audit_sink = SqlAuditSink(settings.audit_key)
+    st.identity = identity or HmacIdentity(settings.auth_key)
+    st.clock = clock or (lambda: datetime.now(UTC))
+    st.limiter = RateLimiter(monotonic)
+
+    app.add_middleware(GuardMiddleware, settings=settings)
+    app.include_router(router)
+
+    @app.get("/healthz", include_in_schema=False)
+    def healthz() -> dict:
+        return {"status": "ok", "version": __version__, "synthetic_data_only": True}
+
+    @app.exception_handler(DomainError)
+    async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
+        headers = {}
+        if exc.code is ProblemCode.RATE_LIMITED:
+            headers["Retry-After"] = str(exc.details.get("retry_after", 60))
+        if exc.code is ProblemCode.AUTHENTICATION_REQUIRED:
+            headers["WWW-Authenticate"] = "Bearer"
+        details = {k: v for k, v in exc.details.items() if k != "audit"}
+        return JSONResponse(envelope(exc.code, exc.message, _rid(request), details), status_code=exc.http_status, headers=headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        fields = [{"loc": [str(p) for p in e["loc"]], "type": e["type"]} for e in exc.errors()]  # no input echoing
+        return JSONResponse(envelope(ProblemCode.VALIDATION_ERROR, "request validation failed", _rid(request), {"fields": fields}),
+                            status_code=422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = {404: ProblemCode.NOT_FOUND, 405: ProblemCode.VALIDATION_ERROR, 401: ProblemCode.AUTHENTICATION_REQUIRED}.get(
+            exc.status_code, ProblemCode.VALIDATION_ERROR)
+        return JSONResponse(envelope(code, "resource not found" if exc.status_code == 404 else "request not allowed", _rid(request)),
+                            status_code=exc.status_code)
+
+    @app.exception_handler(OperationalError)
+    async def storage_error(request: Request, exc: OperationalError) -> JSONResponse:
+        log.error("storage error", extra={"request_id": _rid(request)})
+        return JSONResponse(envelope(ProblemCode.STORAGE_UNAVAILABLE, "storage temporarily unavailable", _rid(request)), status_code=503)
+
+    @app.exception_handler(IntegrityError)
+    async def db_error(request: Request, exc: IntegrityError) -> JSONResponse:
+        log.error("database error", extra={"request_id": _rid(request)})
+        return JSONResponse(envelope(ProblemCode.VERSION_CONFLICT, "concurrent change; refresh and retry", _rid(request)), status_code=409)
+
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception) -> JSONResponse:
+        # Never leak payloads or stack traces; log only a redacted summary.
+        frames = [f"{f.filename.rsplit('homereach', 1)[-1]}:{f.lineno}:{f.name}" for f in traceback.extract_tb(exc.__traceback__)][-6:]
+        log.error("unhandled error %s frames=%s", redact({"type": type(exc).__name__, "request_id": _rid(request)}), frames)
+        return JSONResponse({"error": {"code": "internal_error", "message": "unexpected error", "details": {},
+                                       "requestId": _rid(request)}}, status_code=500)
+
+    _ = HTTP_STATUS  # contract: every ProblemCode has a status
+    return app

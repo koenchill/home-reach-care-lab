@@ -11,7 +11,6 @@ import hashlib
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
-
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
@@ -368,6 +367,7 @@ def seed_workspace(session: Session, tenant_id: str, owner: str, now: datetime) 
     if tenant is None:
         tenant = Tenant(id=tenant_id, name="Synthetic Home Care Org")
         session.add(tenant)
+        session.flush()  # FK parents must exist before children (no ORM relationships to order the unit of work)
     if tenant.initialized_at is not None:
         return False
     base = (now.astimezone(UTC) + timedelta(days=1)).date()
@@ -387,7 +387,7 @@ def seed_workspace(session: Session, tenant_id: str, owner: str, now: datetime) 
         ResourcePool(id="interp-es", tenant_id=tenant_id, kind="interpreter", capacity=1),
         ResourcePool(id="hoyer", tenant_id=tenant_id, kind="equipment", capacity=1),
     ])
-    team = [owner, "coord-1"]
+    team = sorted({owner, "coord-1", "rev-1"})
     far = now + timedelta(days=60)
     specs = [  # id, service, priority, region, lang, state, age_days, windows(day idx, h1, h2), equip, hold
         ("S-101", "skilled_visit", 1, "north", "en", "ready", 6, (0, 9, 17), [], None),

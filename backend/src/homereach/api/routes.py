@@ -1,0 +1,467 @@
+"""Versioned domain API (`/api/v1`). Every route authorizes via the matrix BEFORE any write and never exposes a model score in
+lists or queue order. Asynchronous source actions return 202 with a pending state, never a fabricated confirmation."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Header, Query, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from sqlalchemy import delete, select
+
+from homereach.domain import offline as OFF
+from homereach.domain import readiness as RD
+from homereach.domain import roles as R
+from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import models as M
+from homereach.persistence import services as svc
+from homereach.policy import matrix as PM
+
+from .context import Ctx, open_ctx
+
+router = APIRouter(prefix="/api/v1")
+CtxDep = Annotated[Ctx, Depends(open_ctx)]
+NY = ZoneInfo("America/New_York")
+
+NEXT_ACTION = {
+    "received": "Begin validation",
+    "validation_pending": "Complete required verifications",
+    "ready": "Review feasible slots and propose a visit",
+    "needs_clinical_review": "Awaiting clinical reviewer disposition",
+    "on_hold": "Resolve hold reason, then resume",
+    "scheduled": "Visit planned; confirm completion after the visit",
+    "completed": "None",
+    "closed": "None",
+}
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class VerificationIn(Strict):
+    kind: str
+    effective_from: AwareDatetime
+    expires_at: AwareDatetime | None = None
+    source_ref: str = Field(min_length=1, max_length=128)
+    rationale: str = Field(min_length=1, max_length=500)
+
+
+class HoldIn(Strict):
+    hold_reason: str = Field(min_length=1, max_length=200)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
+class ClinicalClearIn(Strict):
+    disposition: str
+    reviewer_id: str = Field(min_length=1, max_length=64)
+    evidence_ref: str = Field(min_length=1, max_length=128)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
+class ProposalIn(Strict):
+    referral_id: str
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class BookIn(Strict):
+    referral_id: str
+    clinician_id: str
+    start: AwareDatetime
+    expected_referral_version: int
+    rationale: str = Field(min_length=1, max_length=500)
+
+
+class CancelIn(Strict):
+    category: str
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
+class CheckInIn(Strict):
+    kind: str  # check_in | check_out
+    occurred_at: AwareDatetime
+    location_ref: str = Field(default="gps-ref", max_length=64)
+
+
+class LeaseIn(Strict):
+    device_id: str = Field(min_length=3, max_length=64)
+    shift_end: AwareDatetime
+
+
+class QueuedIn(Strict):
+    client_event_id: str = Field(min_length=6, max_length=64)
+    action: str
+    appointment_id: str
+    occurred_at: AwareDatetime
+    base_assignment_version: int = 1
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class SyncIn(Strict):
+    lease_token: str
+    device_id: str
+    events: list[QueuedIn] = Field(max_length=100)
+
+
+class EmptyIn(Strict):
+    pass
+
+
+# ---- views ---------------------------------------------------------------------------------------
+def _age_days(ref: M.Referral, now: datetime) -> float:
+    return round((now - ref.received_at).total_seconds() / 86400, 1)
+
+
+def referral_view(ref: M.Referral, now: datetime, detail: bool = False, blocked: dict | None = None) -> dict:
+    sla = RD.sla_status(ref.id, ref.state, ref.state_entered_at, now)
+    v = {
+        "id": ref.id, "service": ref.service, "state": ref.state, "service_priority": ref.service_priority,
+        "waiting_days": _age_days(ref, now), "language": ref.language, "region": ref.region, "hold_reason": ref.hold_reason,
+        "next_action": NEXT_ACTION.get(ref.state, ""), "version": ref.version,
+        "sla": {"breached": sla.breached, "due_at": sla.due_at.isoformat()} if sla else None,
+    }
+    if blocked is not None:
+        v["why_blocked"] = blocked
+    if detail:
+        v["source_version"] = ref.source_version
+        v["interpreter_ok"] = ref.interpreter_ok
+        v["requires_authorization"] = ref.requires_authorization
+        v["received_at"] = ref.received_at.isoformat()
+    return v  # NOTE: no model score, ever, in list/detail-by-default views
+
+
+def appointment_view(a: M.Appointment) -> dict:
+    labels = {"reservation_pending": "reserved (pending source confirmation)", "source_confirmed": "confirmed"}
+    return {
+        "id": a.id, "referral_id": a.referral_id, "clinician_id": a.clinician_id, "start": a.start.isoformat(),
+        "end": a.end.isoformat(), "timezone": a.tz, "state": a.state, "display_state": labels.get(a.state, a.state),
+        "version": a.version, "external_id": a.external_id, "lease_expires_at": a.lease_expires_at.isoformat() if a.lease_expires_at else None,
+    }
+
+
+def _blocked(ctx: Ctx, ref: M.Referral) -> dict | None:
+    if ref.state in ("ready", "completed", "closed", "scheduled"):
+        return None
+    res = svc.readiness_for(ctx.session, ref, ctx.now)
+    return {"missing": list(res.missing), "expired": list(res.expired), "hold_reason": ref.hold_reason}
+
+
+# ---- workspace -----------------------------------------------------------------------------------
+@router.get("/workspace")
+def get_workspace(ctx: CtxDep) -> dict:
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    refs = list(ctx.session.execute(select(M.Referral).where(M.Referral.tenant_id == ctx.tenant)).scalars())
+    open_refs = [r for r in refs if r.state not in ("completed", "closed")]
+    counts: dict[str, int] = {}
+    for r in refs:
+        counts[r.state] = counts.get(r.state, 0) + 1
+    ordered = RD.queue_order([{"service_priority": r.service_priority, "received_at": r.received_at, "ref": r} for r in open_refs])
+    stale = RD.stale_queue([(r.id, r.state, r.state_entered_at) for r in open_refs], ctx.now)
+    return {
+        "summary": {"counts_by_state": counts, "denominator": len(open_refs), "window": "all open referrals as of request time",
+                    "stale_holds": [s.referral_id for s in stale]},
+        "queue": [referral_view(row["ref"], ctx.now, blocked=_blocked(ctx, row["ref"])) for row in ordered],
+        "queue_order": "assigned service priority, then waiting age",
+        "as_of": ctx.now.isoformat(),
+    }
+
+
+@router.post("/workspace/initialize")
+def initialize(ctx: CtxDep, body: EmptyIn) -> dict:
+    ctx.authorize("workspace.read", None, PM.OPERATIONS, kind="decision")
+    created = svc.seed_workspace(ctx.session, ctx.tenant, ctx.actor, ctx.now)
+    return {"initialized": created, "message": "Seeded fictional records." if created else "Workspace already initialized; unchanged."}
+
+
+@router.post("/workspace/reset")
+def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
+    ctx.authorize("admin.reset_workspace", None, PM.ADMIN)
+    for model in (M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay, M.Appointment,
+                  M.ScoreDisplayLog, M.AccessDisclosureLog, M.Referral, M.ResourcePool, M.Clinician):
+        ctx.session.execute(delete(model).where(model.tenant_id == ctx.tenant))
+    t = ctx.session.get(M.Tenant, ctx.tenant)
+    if t:
+        t.initialized_at = None
+    return {"reset": True}
+
+
+# ---- referrals -----------------------------------------------------------------------------------
+@router.get("/referrals")
+def list_referrals(ctx: CtxDep, cursor: str | None = None, limit: int = Query(25, ge=1, le=100), state: str | None = None) -> dict:
+    ctx.authorize("referral.list", None, PM.OPERATIONS)
+    q = select(M.Referral).where(M.Referral.tenant_id == ctx.tenant)
+    if state:
+        q = q.where(M.Referral.state == state)
+    q = q.order_by(M.Referral.service_priority, M.Referral.received_at, M.Referral.id)
+    rows = list(ctx.session.execute(q).scalars())
+    start = 0
+    if cursor:
+        ids = [r.id for r in rows]
+        if cursor not in ids:
+            raise DomainError(ProblemCode.VALIDATION_ERROR, "unknown cursor")
+        start = ids.index(cursor) + 1
+    page = rows[start:start + limit]
+    nxt = page[-1].id if start + limit < len(rows) and page else None
+    return {"items": [referral_view(r, ctx.now) for r in page], "next_cursor": nxt}  # list view: never scores
+
+
+@router.get("/referrals/{referral_id}")
+def get_referral(referral_id: str, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.read", svc.referral_resource(ref), PM.TREATMENT)
+    verifs = svc.domain_verifications(ctx.session, ref.id)
+    res = svc.readiness_for(ctx.session, ref, ctx.now)
+    return {**referral_view(ref, ctx.now, detail=True, blocked=_blocked(ctx, ref)),
+            "verifications": [{"kind": v.kind, "effective_from": v.effective_from.isoformat(),
+                               "expires_at": v.expires_at.isoformat() if v.expires_at else None} for v in verifs],
+            "readiness": {"ready": res.ready, "missing": list(res.missing), "expired": list(res.expired),
+                          "next_expiry": res.next_expiry.isoformat() if res.next_expiry else None}}
+
+
+@router.post("/referrals/{referral_id}/verifications", status_code=201)
+def add_verification(referral_id: str, body: VerificationIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.verify", svc.referral_resource(ref), PM.TREATMENT, details={"verification_kind": body.kind})
+    svc.add_verification(ctx.session, ref, kind=body.kind, effective_from=body.effective_from, expires_at=body.expires_at,
+                         source_ref=body.source_ref, rationale=body.rationale, actor=ctx.actor,
+                         role=ctx.role_for({R.COORDINATOR}), now=ctx.now, correlation_id=ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.post("/referrals/{referral_id}/holds", status_code=201)
+def place_hold(referral_id: str, body: HoldIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.hold", svc.referral_resource(ref), PM.TREATMENT)
+    if ref.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
+    svc.transition_referral(ctx.session, ref, "place_hold", ctx.role_for({R.COORDINATOR, R.SCHEDULER, R.CLINICAL_REVIEWER}),
+                            ctx.actor, ctx.now, body.rationale, {"hold_reason": body.hold_reason}, ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.post("/referrals/{referral_id}/clinical-clearance")
+def clinical_clear(referral_id: str, body: ClinicalClearIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.clinical_clear", svc.referral_resource(ref), PM.TREATMENT)
+    if ref.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
+    svc.transition_referral(ctx.session, ref, "clinical_clear", R.CLINICAL_REVIEWER, ctx.actor, ctx.now, body.rationale,
+                            {"disposition": body.disposition, "reviewer_id": body.reviewer_id, "evidence_ref": body.evidence_ref},
+                            ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.get("/referrals/{referral_id}/slots")
+def get_slots(referral_id: str, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("slots.read", svc.referral_resource(ref), PM.TREATMENT)
+    return _slots_payload(ctx, ref, 50)
+
+
+def _slots_payload(ctx: Ctx, ref: M.Referral, limit: int) -> dict:
+    result = svc.feasible_slots(ctx.session, ref)
+    slots = result.slots[:limit]
+    return {
+        "referral_id": ref.id, "referral_version": ref.version, "label": "proposals, not reservations",
+        "timezone": "America/New_York", "ready": ref.state == "ready",
+        "travel": {"version": slots[0].travel_version if slots else "fixed-buffer-v1", "degraded": True},
+        "slots": [{"clinician_id": s.clinician_id, "start": s.interval.start.isoformat(), "end": s.interval.end.isoformat(),
+                   "interpreter_pool": s.interpreter_pool} for s in slots],
+        "blocked_reasons": result.blocked, "explanation": list(result.explanation),
+    }
+
+
+@router.post("/schedule-proposals")
+def create_proposals(body: ProposalIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, body.referral_id)
+    ctx.authorize("proposal.create", svc.referral_resource(ref), PM.TREATMENT)
+    payload = _slots_payload(ctx, ref, body.limit)
+    for s in payload["slots"]:
+        s["proposal_id"] = hashlib.sha256(f"{ref.id}|{ref.version}|{s['clinician_id']}|{s['start']}".encode()).hexdigest()[:20]
+        s["expected_referral_version"] = ref.version
+    return payload
+
+
+# ---- appointments --------------------------------------------------------------------------------
+@router.post("/appointments", status_code=202)
+def book(body: BookIn, ctx: CtxDep, response: Response, idempotency_key: Annotated[str | None, Header()] = None) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, body.referral_id)
+    ctx.authorize("appointment.book", svc.referral_resource(ref), PM.TREATMENT)
+    ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
+
+    def run() -> tuple[int, dict]:
+        appt = svc.book_appointment(
+            ctx.session, tenant_id=ctx.tenant, referral_id=body.referral_id, clinician_id=body.clinician_id, start=body.start,
+            expected_referral_version=body.expected_referral_version, actor=ctx.actor, role=ctx.role_for({R.COORDINATOR, R.SCHEDULER}),
+            rationale=body.rationale, now=ctx.now, correlation_id=ctx.correlation_id)
+        job = ctx.session.execute(select(M.OutboxEvent).where(
+            M.OutboxEvent.tenant_id == ctx.tenant, M.OutboxEvent.idempotency_key == f"book:{appt.id}:1")).scalars().one()
+        return 202, {"appointment": appointment_view(appt), "job": {"id": job.id, "status": job.status},
+                     "message": "Pending external reservation; not confirmed until the authoritative scheduler acknowledges."}
+
+    status, payload = ctx.run_idempotent(idempotency_key, "POST /appointments", body.model_dump(mode="json"), run)
+    response.status_code = status
+    response.headers["Location"] = f"/api/v1/jobs/{payload['job']['id']}"
+    return payload
+
+
+@router.get("/appointments/{appointment_id}")
+def get_appointment(appointment_id: str, ctx: CtxDep) -> dict:
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("referral.read", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    return appointment_view(appt)
+
+
+@router.post("/appointments/{appointment_id}/cancel")
+def cancel(appointment_id: str, body: CancelIn, ctx: CtxDep, idempotency_key: Annotated[str | None, Header()] = None) -> dict:
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("appointment.cancel", svc.appointment_resource(ctx.session, appt), PM.OPERATIONS)
+    ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
+
+    def run() -> tuple[int, dict]:
+        if appt.version != body.expected_version:
+            raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review",
+                              {"current_version": appt.version})
+        svc.cancel_appointment(ctx.session, appt, category=body.category, role=ctx.role_for({R.COORDINATOR, R.SCHEDULER}),
+                               actor=ctx.actor, now=ctx.now, rationale=body.rationale, correlation_id=ctx.correlation_id)
+        return 200, {"appointment": appointment_view(appt),
+                     "message": "Cancellation recorded; capacity is released only after source reconciliation."}
+
+    _, payload = ctx.run_idempotent(idempotency_key, f"POST /appointments/{appointment_id}/cancel", body.model_dump(mode="json"), run)
+    return payload
+
+
+@router.post("/visits/{appointment_id}/check-ins", status_code=201)
+def check_in(appointment_id: str, body: CheckInIn, ctx: CtxDep) -> dict:
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    action = "appointment.check_in" if body.kind == "check_in" else "appointment.check_out"
+    if body.kind not in ("check_in", "check_out"):
+        raise DomainError(ProblemCode.VALIDATION_ERROR, "kind must be check_in or check_out")
+    ctx.authorize(action, svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    evidence = ({"checkin_time": body.occurred_at.isoformat(), "location_ref": body.location_ref} if body.kind == "check_in"
+                else {"checkout_time": body.occurred_at.isoformat()})
+    svc.apply_appointment_command(ctx.session, appt, body.kind, R.FIELD_CLINICIAN, ctx.actor, ctx.now,
+                                  f"clinician {body.kind.replace('_', ' ')}", evidence, ctx.correlation_id)
+    return appointment_view(appt)
+
+
+# ---- offline --------------------------------------------------------------------------------------
+def _sign_lease(key: bytes, user: str, device: str, issued: datetime, expires: datetime, av: int) -> str:
+    body = json.dumps({"u": user, "d": device, "i": issued.isoformat(), "e": expires.isoformat(), "a": av}, sort_keys=True)
+    return body.encode().hex() + "." + hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
+
+
+def _read_lease(key: bytes, token: str) -> OFF.AuthorizationLease:
+    try:
+        raw_hex, sig = token.split(".")
+        raw = bytes.fromhex(raw_hex)
+        if not hmac.compare_digest(sig, hmac.new(key, raw, hashlib.sha256).hexdigest()):
+            raise ValueError
+        d = json.loads(raw)
+        return OFF.AuthorizationLease(d["u"], d["d"], datetime.fromisoformat(d["i"]), datetime.fromisoformat(d["e"]), d["a"])
+    except (ValueError, KeyError):
+        raise DomainError(ProblemCode.LEASE_EXPIRED, "authorization lease invalid; reauthenticate") from None
+
+
+@router.post("/offline/leases", status_code=201)
+def issue_lease(body: LeaseIn, ctx: CtxDep) -> dict:
+    ctx.authorize("offline.sync", None, PM.TREATMENT)
+    lease = OFF.issue_lease(ctx.actor, body.device_id, ctx.now, 1, body.shift_end)
+    token = _sign_lease(ctx.app_state.settings.lease_key, lease.user_id, lease.device_id, lease.issued_at, lease.expires_at, 1)
+    return {"lease_token": token, "expires_at": lease.expires_at.isoformat(), "allowed_actions": sorted(OFF.OFFLINE_ALLOWED),
+            "denied_actions": sorted(OFF.OFFLINE_DENIED), "cache_policy": "minimum fields for today's visits; encrypted; purge at shift end"}
+
+
+@router.post("/offline-sync")
+def offline_sync(body: SyncIn, ctx: CtxDep) -> dict:
+    ctx.authorize("offline.sync", None, PM.TREATMENT)
+    lease = _read_lease(ctx.app_state.settings.lease_key, body.lease_token)
+    server: dict[str, OFF.ServerAppointmentView] = {}
+    for e in body.events:
+        a = ctx.session.get(M.Appointment, e.appointment_id)
+        if a is not None and a.tenant_id == ctx.tenant:
+            clin = ctx.session.get(M.Clinician, a.clinician_id)
+            server[a.id] = OFF.ServerAppointmentView(a.state, clin.user_subject if clin else "", 1, a.version)
+    queued = [OFF.QueuedEvent(e.client_event_id, e.action, e.appointment_id, e.occurred_at, ctx.actor, body.device_id,
+                              e.payload, e.base_assignment_version) for e in body.events]
+    revoked = frozenset({ctx.actor}) if ctx.principal.session_revoked else frozenset()
+    results = OFF.sync_queue(queued, server, lease, ctx.now, revoked_users=revoked)
+    applied_ids: set[str] = set()
+    pairs = sorted(zip(results, body.events, strict=True), key=lambda p: p[1].occurred_at)
+    for r, e in pairs:  # apply in device order so check_in precedes check_out
+        if r.status == "accepted_unverified" and e.action in ("check_in", "check_out"):
+            appt = ctx.session.get(M.Appointment, e.appointment_id)
+            evidence = ({"checkin_time": e.occurred_at.isoformat(), "location_ref": "offline-queue"} if e.action == "check_in"
+                        else {"checkout_time": e.occurred_at.isoformat()})
+            svc.apply_appointment_command(ctx.session, appt, e.action, R.FIELD_CLINICIAN, ctx.actor, ctx.now,
+                                          "applied from offline queue after server validation", {**evidence, "source": "offline_queue"},
+                                          ctx.correlation_id)
+            applied_ids.add(r.client_event_id)
+    out = [{"client_event_id": r.client_event_id, "status": r.status, "code": r.code.value if r.code else None,
+            "detail": r.detail, "occurred_at": r.occurred_at.isoformat(), "requires_reauth": r.requires_reauth,
+            "applied": r.client_event_id in applied_ids} for r in results]
+    return {"results": out, "policy": "server state is authoritative; client-wins is never used"}
+
+
+# ---- jobs / privacy / exports ----------------------------------------------------------------------
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str, ctx: CtxDep) -> dict:
+    job = ctx.session.get(M.OutboxEvent, job_id)
+    if job is None or job.tenant_id != ctx.tenant:
+        raise DomainError(ProblemCode.NOT_FOUND, "job not found")
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    return {"id": job.id, "topic": job.topic, "status": job.status, "attempts": job.attempts,
+            "created_at": job.created_at.isoformat(), "correlation_id": job.correlation_id}
+
+
+@router.get("/patients/{patient_ref}/disclosures")
+def disclosures(patient_ref: str, ctx: CtxDep) -> dict:
+    ctx.authorize("disclosures.read", None, PM.PRIVACY, details={"patient_ref": patient_ref})
+    rows = ctx.session.execute(select(M.AccessDisclosureLog).where(
+        M.AccessDisclosureLog.tenant_id == ctx.tenant, M.AccessDisclosureLog.patient_ref == patient_ref)
+        .order_by(M.AccessDisclosureLog.at)).scalars().all()
+    return {"patient_ref": patient_ref, "items": [{"disclosed_to": r.disclosed_to, "purpose": r.purpose, "at": r.at.isoformat(),
+                                                    "by": r.by} for r in rows]}
+
+
+@router.get("/export/downtime-schedule")
+def downtime_schedule(ctx: CtxDep, hours: int = Query(36, ge=1, le=72)) -> dict:
+    ctx.authorize("export.downtime_schedule", None, PM.OPERATIONS)
+    end = ctx.now + timedelta(hours=hours)
+    appts = ctx.session.execute(select(M.Appointment).where(
+        M.Appointment.tenant_id == ctx.tenant, M.Appointment.state.in_(("reservation_pending", "source_confirmed")),
+        M.Appointment.start >= ctx.now, M.Appointment.start <= end).order_by(M.Appointment.start)).scalars().all()
+    rows = [{"time_local": a.start.astimezone(NY).strftime("%a %b %d %H:%M %Z"), "clinician_id": a.clinician_id,
+             "referral_id": a.referral_id, "state": a.state, "appointment_id": a.id} for a in appts]
+    printable = "\n".join(f"{r['time_local']} | {r['clinician_id']} | {r['referral_id']} | {r['state']}" for r in rows)
+    return {"generated_at": ctx.now.isoformat(), "timezone": "America/New_York", "rows": rows, "printable": printable,
+            "fallback": "Use phone/paper check-in and cancellation; back-enter via offline sync after recovery.",
+            "access": "access-controlled export; every download is audited"}
+
+
+@router.get("/evaluation")
+def evaluation(ctx: CtxDep) -> dict:
+    ctx.authorize("evaluation.read", None, PM.QUALITY)
+    import pathlib
+    p = pathlib.Path(ctx.app_state.settings.evaluation_report)
+    if not p.exists():
+        raise DomainError(ProblemCode.NOT_FOUND, "evaluation report has not been generated")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+@router.get("/meta/problem-codes")
+def problem_codes() -> dict:
+    from homereach.domain.errors import HTTP_STATUS
+    return {"codes": {c.value: s for c, s in HTTP_STATUS.items()}}
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)

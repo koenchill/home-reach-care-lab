@@ -21,7 +21,15 @@ def make_engine(url: str | None = None) -> Engine:
         kwargs: dict = {"connect_args": {"check_same_thread": False, "timeout": 15}}
         if ":memory:" in url or url.endswith("://"):
             kwargs["poolclass"] = StaticPool
+        file_db = ":memory:" not in url and not url.endswith("://")
+        if file_db:
+            kwargs["connect_args"]["isolation_level"] = None  # we emit BEGIN ourselves (see below)
         engine = create_engine(url, **kwargs)
+
+        if file_db:
+            @event.listens_for(engine, "begin")
+            def _begin_immediate(conn):  # writers serialize; losers wait on busy_timeout then see committed state
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
 
         @event.listens_for(engine, "connect")
         def _pragmas(dbapi_conn, _):  # pragma: no cover - trivial

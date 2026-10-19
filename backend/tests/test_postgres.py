@@ -1,0 +1,106 @@
+"""PostgreSQL-only guarantees: row-level security, no-double-booking exclusion, and the booking path on PG.
+Skipped unless HOMEREACH_TEST_PG_URL is set (CI provides a postgres service)."""
+
+from __future__ import annotations
+
+import os
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session
+
+from homereach.persistence import models as M
+
+from .apihelp import Env
+
+PG_URL = os.environ.get("HOMEREACH_TEST_PG_URL")
+pytestmark = pytest.mark.skipif(not PG_URL, reason="HOMEREACH_TEST_PG_URL not set")
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture()
+def pg():
+    engine = create_engine(PG_URL)
+    with engine.begin() as c:
+        c.exec_driver_sql("DROP SCHEMA public CASCADE")
+        c.exec_driver_sql("CREATE SCHEMA public")
+    os.environ["HOMEREACH_DATABASE_URL"] = PG_URL
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "migrations"))
+    command.upgrade(cfg, "head")
+    yield engine
+    engine.dispose()
+
+
+def _app_role(engine) -> None:
+    """RLS does not apply to superusers/owners bypassing it, so assert policies through a plain role."""
+    with engine.begin() as c:
+        c.exec_driver_sql(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='app_rls') "
+            "THEN CREATE ROLE app_rls NOLOGIN; END IF; END $$")
+        c.exec_driver_sql("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_rls")
+
+
+def test_booking_flow_works_on_postgres(pg):
+    e = Env(url=PG_URL)
+    e.init()
+    slot = e.first_slot("S-101", "C-1")
+    r = e.book("S-101", slot)
+    assert r.status_code == 202, r.text
+    assert r.json()["appointment"]["state"] == "reservation_pending"
+    with e.session() as s:
+        assert e.app.state.audit_sink.verify(s) is None
+
+
+def test_row_level_security_isolates_tenants(pg):
+    e = Env(url=PG_URL)
+    e.init()
+    _app_role(pg)
+    with pg.begin() as c:
+        c.exec_driver_sql("SET LOCAL ROLE app_rls")
+        c.exec_driver_sql("SELECT set_config('app.tenant_id', 't1', true)")
+        assert c.execute(text("SELECT count(*) FROM referral")).scalar() >= 10
+    with pg.begin() as c:
+        c.exec_driver_sql("SET LOCAL ROLE app_rls")
+        c.exec_driver_sql("SELECT set_config('app.tenant_id', 't2', true)")
+        assert c.execute(text("SELECT count(*) FROM referral")).scalar() == 0
+    with pg.begin() as c:  # no tenant context at all sees nothing
+        c.exec_driver_sql("SET LOCAL ROLE app_rls")
+        assert c.execute(text("SELECT count(*) FROM referral")).scalar() == 0
+    with Session(pg) as s:  # cannot write another tenant's rows
+        s.execute(text("SET LOCAL ROLE app_rls"))
+        s.execute(text("SELECT set_config('app.tenant_id', 't2', true)"))
+        s.add(M.Clinician(id="X", tenant_id="t1", user_subject="x", license_state="NY", license_ref="r",
+                          license_expires=date(2030, 1, 1), license_verified=date(2026, 1, 1)))
+        with pytest.raises(DBAPIError):
+            s.flush()
+        s.rollback()
+
+
+def test_exclusion_constraint_blocks_overlapping_active_appointments(pg):
+    e = Env(url=PG_URL)
+    e.init()
+    slot = e.first_slot("S-101", "C-1")
+    assert e.book("S-101", slot).status_code == 202
+    with e.session() as s:
+        base = s.query(M.Appointment).one()
+        clash = M.Appointment(
+            id="A-clash", tenant_id=base.tenant_id, referral_id="S-102", clinician_id=base.clinician_id,
+            start=base.start + timedelta(minutes=15), end=base.end + timedelta(minutes=15), state="reservation_pending",
+            referral_version_at_booking=1)
+        s.add(clash)
+        with pytest.raises(IntegrityError):
+            s.flush()
+        s.rollback()
+        # a cancelled appointment no longer holds the slot, so the same window is allowed
+        ok = M.Appointment(
+            id="A-ok", tenant_id=base.tenant_id, referral_id="S-102", clinician_id=base.clinician_id,
+            start=base.start, end=base.end, state="cancelled_patient", referral_version_at_booking=1)
+        s.add(ok)
+        s.flush()
