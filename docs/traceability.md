@@ -59,7 +59,7 @@ Status values:
 | 26 | Minors/proxies | 0 | H0.2, `domain.clinical_review` | Scaffold | Scope decision is H0.2 |
 | 27 | Single-revision conflicts | 2/4 | version checks in `persistence.services`, `domain.reservations` | Done | |
 | 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Retention period not set; reset refused in production and keeps disclosure/audit logs |
-| 29 | Stray "wallet" text | 1 | verified absent | Scaffold | No dedicated CI guard |
+| 29 | Stray "wallet" text | 1 | CI step in `repo-hygiene` | Done | Scans product code only (backend, frontend, science sources) |
 | 30 | Graphic corrections | 1 | `docs/architecture.md` | Done | |
 | 31 | Live prototype review | 1 | H1.1 | Human | |
 | 32 | Authorization matrix + negative tests | 2 | `homereach.policy`, `tests/test_policy_audit_observability.py` | Done | |
@@ -74,7 +74,7 @@ Status values:
 | 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers (`policy.matrix`, `jobs`); epoch value is operator-set, not stored in the DB |
 | 42 | Audit integrity, correlation | 2 | `homereach.audit`, `persistence.audit_sink` | Done | |
 | 43 | Artifact provenance | 2 | CI SBOM, `scoring.artifact` signature | Scaffold | Dev signing key; real KMS is H2.1 |
-| 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Scaffold | No breaking-change diff check yet |
+| 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Done | Structural breaking-change check against the base branch in CI (`api.openapi_compat`) |
 | 45 | Locales and translation governance | 0/2/4 | `frontend/src/i18n`, `docs/governance/localization.md` | Scaffold | English only; locales are H0.7 |
 
 ## Known gaps found while writing this table
@@ -88,6 +88,6 @@ Still open:
 
 1. The recovery epoch is not stored in the database; operators must set the same value on every instance.
 2. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
-3. No automated breaking-change check on the OpenAPI contract.
-4. No purge job or legal-hold flag.
-5. No dedicated CI guard for stray "wallet" text.
+3. No purge job or legal-hold flag.
+
+(The OpenAPI breaking-change check and the "wallet" text guard are now in CI.)
