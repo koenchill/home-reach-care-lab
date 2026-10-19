@@ -20,9 +20,15 @@ class Settings:
     evaluation_report: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EVALUATION_REPORT", "docs/evaluation/report.json"))
     registry_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_REGISTRY_DIR", "science/artifacts/registry"))
     enable_pilot_prediction: bool = field(default_factory=lambda: os.environ.get("HOMEREACH_ENABLE_PILOT_PREDICTION", "0") == "1")
+    # shadow: scores are computed and stored but never shown; display: eligible roles may view (still subject to holdout/validity)
+    score_display_mode: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCORE_DISPLAY_MODE", "shadow"))
+    job_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_JOB_KEY", "dev-only-job-key").encode())
+    score_ttl_hours: int = 24
 
     def validate_for_production(self) -> None:
+        if self.score_display_mode not in ("shadow", "display"):
+            raise RuntimeError("score_display_mode must be 'shadow' or 'display'")
         if self.env == "production" and any(
-            k.startswith(b"dev-only") for k in (self.auth_key, self.audit_key, self.lease_key)
+            k.startswith(b"dev-only") for k in (self.auth_key, self.audit_key, self.lease_key, self.job_key)
         ):
             raise RuntimeError("development keys are not allowed in production")

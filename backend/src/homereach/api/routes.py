@@ -184,7 +184,8 @@ def initialize(ctx: CtxDep, body: EmptyIn) -> dict:
 @router.post("/workspace/reset")
 def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
     ctx.authorize("admin.reset_workspace", None, PM.ADMIN)
-    for model in (M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay,
+    for model in (M.InterventionLog, M.ExperimentAssignment, M.ExperimentDef, M.ScoreInstance,
+                  M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay,
                   M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
                   M.ScoreDisplayLog, M.AccessDisclosureLog, M.Referral, M.PatientIdentity, M.ResourcePool, M.Clinician):
         ctx.session.execute(delete(model).where(model.tenant_id == ctx.tenant))

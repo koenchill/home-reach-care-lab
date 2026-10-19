@@ -1,6 +1,42 @@
 {
   "components": {
     "schemas": {
+      "ArmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "interventions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Interventions",
+            "type": "array"
+          },
+          "key": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Label",
+            "type": "string"
+          },
+          "score_visible": {
+            "default": false,
+            "title": "Score Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ArmIn",
+        "type": "object"
+      },
       "BookIn": {
         "additionalProperties": false,
         "properties": {
@@ -164,6 +200,64 @@
         "title": "EmptyIn",
         "type": "object"
       },
+      "ExperimentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "alpha": {
+            "default": 0.05,
+            "title": "Alpha",
+            "type": "number"
+          },
+          "arms": {
+            "items": {
+              "$ref": "#/components/schemas/ArmIn"
+            },
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Arms",
+            "type": "array"
+          },
+          "baseline_rate": {
+            "title": "Baseline Rate",
+            "type": "number"
+          },
+          "holdout_fraction": {
+            "title": "Holdout Fraction",
+            "type": "number"
+          },
+          "min_detectable_effect": {
+            "title": "Min Detectable Effect",
+            "type": "number"
+          },
+          "power": {
+            "default": 0.8,
+            "title": "Power",
+            "type": "number"
+          },
+          "primary_metric": {
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Primary Metric",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "arms",
+          "holdout_fraction",
+          "primary_metric",
+          "baseline_rate",
+          "min_detectable_effect"
+        ],
+        "title": "ExperimentIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -226,6 +320,35 @@
         "title": "IdentityDecisionIn",
         "type": "object"
       },
+      "InterventionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "delivered_at": {
+            "format": "date-time",
+            "title": "Delivered At",
+            "type": "string"
+          },
+          "intervention": {
+            "maxLength": 48,
+            "minLength": 1,
+            "title": "Intervention",
+            "type": "string"
+          },
+          "referral_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Referral Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "referral_id",
+          "intervention",
+          "delivered_at"
+        ],
+        "title": "InterventionIn",
+        "type": "object"
+      },
       "LeaseIn": {
         "additionalProperties": false,
         "properties": {
@@ -246,6 +369,77 @@
           "shift_end"
         ],
         "title": "LeaseIn",
+        "type": "object"
+      },
+      "PowerIn": {
+        "additionalProperties": false,
+        "properties": {
+          "alpha": {
+            "default": 0.05,
+            "title": "Alpha",
+            "type": "number"
+          },
+          "baseline_rate": {
+            "title": "Baseline Rate",
+            "type": "number"
+          },
+          "min_detectable_effect": {
+            "title": "Min Detectable Effect",
+            "type": "number"
+          },
+          "power": {
+            "default": 0.8,
+            "title": "Power",
+            "type": "number"
+          }
+        },
+        "required": [
+          "baseline_rate",
+          "min_detectable_effect"
+        ],
+        "title": "PowerIn",
+        "type": "object"
+      },
+      "PredictionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "appointment_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Appointment Id",
+            "type": "string"
+          },
+          "contacts_before": {
+            "title": "Contacts Before",
+            "type": "integer"
+          },
+          "cutoff": {
+            "format": "date-time",
+            "title": "Cutoff",
+            "type": "string"
+          },
+          "prior_missed": {
+            "title": "Prior Missed",
+            "type": "integer"
+          },
+          "reminder_optin": {
+            "title": "Reminder Optin",
+            "type": "integer"
+          },
+          "travel_minutes": {
+            "title": "Travel Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "appointment_id",
+          "cutoff",
+          "prior_missed",
+          "contacts_before",
+          "travel_minutes",
+          "reminder_optin"
+        ],
+        "title": "PredictionIn",
         "type": "object"
       },
       "ProposalIn": {
@@ -344,6 +538,38 @@
         "title": "ResolveIn",
         "type": "object"
       },
+      "StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_ref": {
+            "maxLength": 128,
+            "minLength": 4,
+            "title": "Approval Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_ref"
+        ],
+        "title": "StartIn",
+        "type": "object"
+      },
+      "StopIn": {
+        "additionalProperties": false,
+        "properties": {
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rationale"
+        ],
+        "title": "StopIn",
+        "type": "object"
+      },
       "SyncIn": {
         "additionalProperties": false,
         "properties": {
@@ -370,6 +596,22 @@
           "events"
         ],
         "title": "SyncIn",
+        "type": "object"
+      },
+      "UnitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "referral_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Referral Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "referral_id"
+        ],
+        "title": "UnitIn",
         "type": "object"
       },
       "ValidationError": {
@@ -704,6 +946,373 @@
         "summary": "Evaluation"
       }
     },
+    "/api/v1/experiments": {
+      "post": {
+        "operationId": "create_experiment_api_v1_experiments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperimentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Experiment Api V1 Experiments Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Experiment"
+      }
+    },
+    "/api/v1/experiments/power-calculation": {
+      "post": {
+        "operationId": "power_calculation_api_v1_experiments_power_calculation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Power Calculation Api V1 Experiments Power Calculation Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Power Calculation"
+      }
+    },
+    "/api/v1/experiments/{experiment_id}": {
+      "get": {
+        "operationId": "get_experiment_api_v1_experiments__experiment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Experiment Api V1 Experiments  Experiment Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Experiment"
+      }
+    },
+    "/api/v1/experiments/{experiment_id}/assignments": {
+      "post": {
+        "description": "Deterministic, idempotent: asking twice returns the same recorded arm; nobody can choose or change it.",
+        "operationId": "assign_unit_api_v1_experiments__experiment_id__assignments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Assign Unit Api V1 Experiments  Experiment Id  Assignments Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assign Unit"
+      }
+    },
+    "/api/v1/experiments/{experiment_id}/interventions": {
+      "post": {
+        "operationId": "log_intervention_api_v1_experiments__experiment_id__interventions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterventionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Log Intervention Api V1 Experiments  Experiment Id  Interventions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Log Intervention"
+      }
+    },
+    "/api/v1/experiments/{experiment_id}/report": {
+      "get": {
+        "operationId": "experiment_report_api_v1_experiments__experiment_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Experiment Report Api V1 Experiments  Experiment Id  Report Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experiment Report"
+      }
+    },
+    "/api/v1/experiments/{experiment_id}/start": {
+      "post": {
+        "operationId": "start_experiment_api_v1_experiments__experiment_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Experiment Api V1 Experiments  Experiment Id  Start Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Experiment"
+      }
+    },
+    "/api/v1/experiments/{experiment_id}/stop": {
+      "post": {
+        "operationId": "stop_experiment_api_v1_experiments__experiment_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Stop Experiment Api V1 Experiments  Experiment Id  Stop Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Experiment"
+      }
+    },
     "/api/v1/export/downtime-schedule": {
       "get": {
         "operationId": "downtime_schedule_api_v1_export_downtime_schedule_get",
@@ -878,6 +1487,67 @@
           }
         },
         "summary": "Problem Codes"
+      }
+    },
+    "/api/v1/monitoring/model": {
+      "get": {
+        "operationId": "model_monitoring_api_v1_monitoring_model_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "baseline_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 180,
+              "minimum": 1,
+              "title": "Baseline Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recent_days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Recent Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Model Monitoring Api V1 Monitoring Model Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Model Monitoring",
+        "tags": [
+          "pilot"
+        ],
+        "x-pilot-only": true,
+        "x-synthetic-demo-model": true
       }
     },
     "/api/v1/offline-sync": {
@@ -1332,6 +2002,53 @@
         "summary": "Get Slots"
       }
     },
+    "/api/v1/referrals/{referral_id}/support-score": {
+      "get": {
+        "description": "The only score display surface. Pilot-only; synthetic demo model.",
+        "operationId": "get_support_score_api_v1_referrals__referral_id__support_score_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Support Score Api V1 Referrals  Referral Id  Support Score Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Support Score",
+        "tags": [
+          "pilot"
+        ],
+        "x-pilot-only": true,
+        "x-synthetic-demo-model": true
+      }
+    },
     "/api/v1/referrals/{referral_id}/verifications": {
       "post": {
         "operationId": "add_verification_api_v1_referrals__referral_id__verifications_post",
@@ -1572,6 +2289,52 @@
           }
         },
         "summary": "Reset Workspace"
+      }
+    },
+    "/internal/v1/predictions": {
+      "post": {
+        "description": "Compute and store one immutable score for one booking. Machine-only; pilot-only.",
+        "operationId": "create_prediction_internal_v1_predictions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Prediction Internal V1 Predictions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Prediction",
+        "tags": [
+          "pilot"
+        ],
+        "x-pilot-only": true,
+        "x-synthetic-demo-model": true
       }
     }
   }

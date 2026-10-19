@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import scores
 from homereach.persistence import services as svc
 from homereach.persistence.models import (
     ACTIVE_APPT_STATES,
@@ -164,6 +165,7 @@ def _apply_update(session: Session, ref: Referral, p: ParsedEvent, now: datetime
     ref.service_priority, ref.sensitivity = f["service_priority"], f["sensitivity"]
     ref.source_version = p.source_version
     ref.version += 1
+    scores.invalidate_for_referral(session, ref.id, "source_correction", now)
     svc.record_event(session, ref.tenant_id, "referral", ref.id, prev_state, prev_state, "source_update", JOB_ACTOR, now,
                      "source system amended the referral",
                      {"changed": changed, "material": material, "source_version": p.source_version}, corr)
@@ -184,6 +186,7 @@ def _apply_update(session: Session, ref: Referral, p: ParsedEvent, now: datetime
 
 def _apply_cancel(session: Session, ref: Referral, p: ParsedEvent, now: datetime, corr: str, res: IngestResult) -> None:
     ref.source_version = p.source_version
+    scores.invalidate_for_referral(session, ref.id, "source_correction", now)
     reason = p.fields.get("reason_code", "withdrawn")
     if ref.state == "ready":
         svc.transition_referral(session, ref, "expire_inputs", R.SYSTEM, JOB_ACTOR, now,
