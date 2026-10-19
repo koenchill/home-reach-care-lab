@@ -1,0 +1,223 @@
+{
+  "approval": {
+    "approved_at": null,
+    "approved_by": null,
+    "requires": [
+      "independent reviewer approval record (H5.1)",
+      "clinical review",
+      "privacy review",
+      "KMS-held signing key"
+    ],
+    "status": "synthetic_demo_only"
+  },
+  "bounds": {
+    "contacts_before": [
+      0,
+      8
+    ],
+    "lead_days": [
+      0,
+      30
+    ],
+    "prior_missed": [
+      0,
+      6
+    ],
+    "reminder_optin": [
+      0,
+      1
+    ],
+    "travel_minutes": [
+      3,
+      90
+    ]
+  },
+  "calibration": {
+    "a": 1.26521,
+    "b": 0.511606,
+    "method": "sigmoid (Platt) fit on the calibration cohort"
+  },
+  "coefficients": [
+    0.097437,
+    0.32961,
+    0.107037,
+    0.113644,
+    -0.085567
+  ],
+  "dataset_digest_sha256": "757ccf81a0a36338bfe96f3c0d62f52fc4890bd2181944bd08e612880c8db494",
+  "digest_sha256": "e501ef461cc17c12215d82d3130e98bd5fbe87e44f09e7cf0482ff7120e9e33b",
+  "expires_after_days": 90,
+  "feature_version": "booking-features-v1",
+  "features": [
+    "lead_days",
+    "prior_missed",
+    "contacts_before",
+    "travel_minutes",
+    "reminder_optin"
+  ],
+  "golden_vectors": [
+    {
+      "expected_probability": 0.201323,
+      "features": {
+        "contacts_before": 1,
+        "lead_days": 14,
+        "prior_missed": 1,
+        "reminder_optin": 1,
+        "travel_minutes": 42
+      }
+    },
+    {
+      "expected_probability": 0.077492,
+      "features": {
+        "contacts_before": 0,
+        "lead_days": 3,
+        "prior_missed": 0,
+        "reminder_optin": 1,
+        "travel_minutes": 32
+      }
+    },
+    {
+      "expected_probability": 0.225791,
+      "features": {
+        "contacts_before": 0,
+        "lead_days": 5,
+        "prior_missed": 2,
+        "reminder_optin": 1,
+        "travel_minutes": 32
+      }
+    },
+    {
+      "expected_probability": 0.301673,
+      "features": {
+        "contacts_before": 2,
+        "lead_days": 16,
+        "prior_missed": 2,
+        "reminder_optin": 1,
+        "travel_minutes": 24
+      }
+    },
+    {
+      "expected_probability": 0.156482,
+      "features": {
+        "contacts_before": 1,
+        "lead_days": 7,
+        "prior_missed": 1,
+        "reminder_optin": 1,
+        "travel_minutes": 31
+      }
+    },
+    {
+      "expected_probability": 0.137721,
+      "features": {
+        "contacts_before": 2,
+        "lead_days": 15,
+        "prior_missed": 0,
+        "reminder_optin": 0,
+        "travel_minutes": 24
+      }
+    },
+    {
+      "expected_probability": 0.182341,
+      "features": {
+        "contacts_before": 3,
+        "lead_days": 4,
+        "prior_missed": 1,
+        "reminder_optin": 0,
+        "travel_minutes": 16
+      }
+    },
+    {
+      "expected_probability": 0.125821,
+      "features": {
+        "contacts_before": 0,
+        "lead_days": 4,
+        "prior_missed": 1,
+        "reminder_optin": 1,
+        "travel_minutes": 25
+      }
+    },
+    {
+      "expected_probability": 0.213811,
+      "features": {
+        "contacts_before": 0,
+        "lead_days": 20,
+        "prior_missed": 1,
+        "reminder_optin": 0,
+        "travel_minutes": 26
+      }
+    },
+    {
+      "expected_probability": 0.144095,
+      "features": {
+        "contacts_before": 0,
+        "lead_days": 5,
+        "prior_missed": 1,
+        "reminder_optin": 1,
+        "travel_minutes": 36
+      }
+    },
+    {
+      "expected_probability": 0.100044,
+      "features": {
+        "contacts_before": 3,
+        "lead_days": 10,
+        "prior_missed": 0,
+        "reminder_optin": 1,
+        "travel_minutes": 14
+      }
+    },
+    {
+      "expected_probability": 0.068909,
+      "features": {
+        "contacts_before": 0,
+        "lead_days": 8,
+        "prior_missed": 0,
+        "reminder_optin": 1,
+        "travel_minutes": 11
+      }
+    }
+  ],
+  "intended_use": "Offer additional support (reminder call, transport help, interpreter confirmation) to a booked patient. It never changes eligibility, priority, queue order or slot access.",
+  "intercept": -1.923998,
+  "model_kind": "calibrated_logistic",
+  "model_version": "booking-logreg-757ccf81",
+  "operating_point": {
+    "illustrative": true,
+    "support_capacity_fraction": 0.2,
+    "threshold": 0.2
+  },
+  "prohibited_uses": [
+    "Denying, delaying or de-prioritizing care or scheduling access.",
+    "Clearing or creating clinical holds, or any eligibility decision.",
+    "Scoring patients who are not booked (the model was trained only on booked appointments).",
+    "Estimating the causal benefit of a support action (a risk score is not a treatment-response estimate).",
+    "Use on real patient data before independent approval (human gate H5.1)."
+  ],
+  "scaler": {
+    "mean": [
+      6.979201,
+      0.502039,
+      1.495922,
+      24.70677,
+      0.633768
+    ],
+    "scale": [
+      4.935718,
+      0.698107,
+      1.265839,
+      12.003945,
+      0.481774
+    ]
+  },
+  "schema": "homereach.model-artifact/1",
+  "selection": {
+    "chosen": "calibrated_logistic",
+    "rule": "highest validation average precision; prefer calibrated logistic when within 0.01 AP of the best (ADR-0002)",
+    "validation_average_precision": 0.217685
+  },
+  "signature": {
+    "alg": "HMAC-SHA256",
+    "key_id": "dev-synthetic",
+    "value": "5c6791bc3647a0af1b1f6cdb0b8abc9bd16beb1f95b969a103020544196f4518"
+  }
+}

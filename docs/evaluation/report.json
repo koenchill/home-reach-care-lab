@@ -1,0 +1,614 @@
+{
+  "baselines_on_test": {
+    "calibrated_forest": {
+      "average_precision": 0.193017,
+      "brier": 0.12308,
+      "brier_reference_constant_forecast": 0.124667,
+      "brier_skill_vs_reference": 0.012726,
+      "n": 686,
+      "positives": 100,
+      "prevalence": 0.145773,
+      "roc_auc": 0.590904,
+      "top_20_percent": {
+        "flagged": 137,
+        "fraction": 0.2,
+        "positives": 100,
+        "precision": 0.211679,
+        "recall": 0.29,
+        "true_positives": 29
+      }
+    },
+    "operational_heuristic": {
+      "average_precision": 0.208607,
+      "note": "ranking only; not a probability",
+      "roc_auc": 0.570563,
+      "top_20_percent": {
+        "flagged": 137,
+        "fraction": 0.2,
+        "positives": 100,
+        "precision": 0.233577,
+        "recall": 0.32,
+        "true_positives": 32
+      }
+    },
+    "prevalence": {
+      "average_precision": 0.145773,
+      "brier": 0.124667,
+      "note": "constant forecast at the TRAINING prevalence"
+    }
+  },
+  "dataset": {
+    "as_of": "2026-10-17",
+    "cohorts": {
+      "calibration": {
+        "first": "2026-06-01",
+        "labelled": 592,
+        "last": "2026-06-30",
+        "rows": 600
+      },
+      "test": {
+        "first": "2026-08-01",
+        "labelled": 686,
+        "last": "2026-08-31",
+        "rows": 700
+      },
+      "train": {
+        "first": "2026-01-01",
+        "labelled": 2452,
+        "last": "2026-05-31",
+        "rows": 2500
+      },
+      "validation": {
+        "first": "2026-07-01",
+        "labelled": 595,
+        "last": "2026-07-31",
+        "rows": 600
+      }
+    },
+    "digest_sha256": "757ccf81a0a36338bfe96f3c0d62f52fc4890bd2181944bd08e612880c8db494",
+    "prevalence_train": 0.133768,
+    "rows": 4400,
+    "seed": 20261017
+  },
+  "features": {
+    "audit_only": [
+      "language",
+      "region"
+    ],
+    "bounds": {
+      "contacts_before": [
+        0,
+        8
+      ],
+      "lead_days": [
+        0,
+        30
+      ],
+      "prior_missed": [
+        0,
+        6
+      ],
+      "reminder_optin": [
+        0,
+        1
+      ],
+      "travel_minutes": [
+        3,
+        90
+      ]
+    },
+    "model_inputs": [
+      "lead_days",
+      "prior_missed",
+      "contacts_before",
+      "travel_minutes",
+      "reminder_optin"
+    ],
+    "version": "booking-features-v1"
+  },
+  "generator_disclosure": {
+    "audit_only_correlations": "contacts_before correlates with language; travel_minutes correlates with region (deliberate proxy structure)",
+    "coefficients": {
+      "contacts_before": 0.09,
+      "frailty_sd": 0.7,
+      "intercept_before_calibration": -2.6,
+      "lead_days": 0.04,
+      "long_lead_with_prior_miss": 0.45,
+      "prior_missed": 0.42,
+      "reminder_optin": -0.55,
+      "travel_minutes": 0.01
+    },
+    "implication": "A logistic model is expected to perform well by construction; this says nothing about real-data model choice.",
+    "label": "patient no-show or patient-initiated cancellation within 48h after the booked start",
+    "missing_labels": "1.5% of rows have an unknown label (feed gap); they are excluded, not treated as negative",
+    "seed": 20261017,
+    "separate_operations_label": "provider/operational noncompletion is generated independently and reported as an operations metric only",
+    "summary": "Outcomes are generated from a logistic function of the five features plus unobserved frailty and one interaction.",
+    "target_prevalence": 0.13
+  },
+  "label_definition": {
+    "positive": "patient no-show or patient-initiated cancellation within 48h after the booked start",
+    "separate_operations_label": "provider/operational noncompletion; an operations metric, never a patient attribute",
+    "unknown": "labels in a feed gap are UNKNOWN and excluded, never negative"
+  },
+  "limitations": [
+    "Fictional data from a disclosed generator: model-family comparison says nothing about real data.",
+    "Only booked appointments are represented; probabilities are not valid for unscheduled referred patients.",
+    "Clinical utility, real-world calibration, deployment safety and causal benefit are unproven.",
+    "A risk score is not an estimate of benefit from a support action; effects need the randomized design (doc section 14).",
+    "Capacity and cost ratio for the operating point are illustrative and need operations input.",
+    "Input bounds are a simple guard, not an out-of-distribution detector."
+  ],
+  "operating_point": {
+    "chosen_on": "validation cohort (never the test cohort)",
+    "cost_ratio_unneeded_call_to_missed_visit": [
+      1.0,
+      4.0
+    ],
+    "rationale": "The cutoff is the stricter of (a) the score of the last patient the declared support capacity can serve and (b) the probability at which one unneeded call costs as much as 1/4 of a missed visit. Capacity and costs here are ILLUSTRATIVE; real values must come from operations (human gate H5.1).",
+    "support_capacity_fraction": 0.2,
+    "threshold": 0.2,
+    "threshold_from_capacity": 0.175425,
+    "threshold_from_cost_ratio": 0.2,
+    "validation": {
+      "flagged_fraction": 0.142857,
+      "net_benefit": 0.012605,
+      "precision": 0.270588,
+      "recall": 0.298701
+    }
+  },
+  "operations_metric": {
+    "by_region": {
+      "east": {
+        "n": 181,
+        "operational_noncompletion_rate": 0.016575
+      },
+      "north": {
+        "n": 192,
+        "operational_noncompletion_rate": 0.067708
+      },
+      "south": {
+        "n": 172,
+        "operational_noncompletion_rate": 0.017442
+      },
+      "west": {
+        "n": 141,
+        "operational_noncompletion_rate": 0.085106
+      }
+    },
+    "note": "operations metric; not a patient attribute and never a model feature"
+  },
+  "plain_language": "Ranking is roughly 1.6x better than chance by average precision; probabilities are only modestly better than always predicting the base rate (Brier skill vs the training-prevalence forecast 0.024). Synthetic subgroup numbers do not establish fairness.",
+  "proxy_analysis": {
+    "decisions": {
+      "contacts_before": {
+        "decision": "pending human review (H0.5 subgroup attribute approval and clinical/privacy lead); recorded in the model card",
+        "recommendation": "dropping costs little on validation; viable to drop",
+        "validation_ap_cost_of_dropping": -1.5e-05
+      },
+      "travel_minutes": {
+        "decision": "pending human review (H0.5 subgroup attribute approval and clinical/privacy lead); recorded in the model card",
+        "recommendation": "dropping costs little on validation; viable to drop",
+        "validation_ap_cost_of_dropping": 0.001195
+      }
+    },
+    "note": "Travel minutes and contact attempts can stand in for neighbourhood, income or race; on real data this needs scrutiny.",
+    "variants": {
+      "full": {
+        "features": [
+          "lead_days",
+          "prior_missed",
+          "contacts_before",
+          "travel_minutes",
+          "reminder_optin"
+        ],
+        "test_average_precision": 0.235347,
+        "test_brier": 0.121682,
+        "validation_average_precision": 0.217685
+      },
+      "without_all_suspected_proxies": {
+        "features": [
+          "lead_days",
+          "prior_missed",
+          "reminder_optin"
+        ],
+        "test_average_precision": 0.219576,
+        "test_brier": 0.122684,
+        "validation_average_precision": 0.215291
+      },
+      "without_contacts_before": {
+        "features": [
+          "lead_days",
+          "prior_missed",
+          "travel_minutes",
+          "reminder_optin"
+        ],
+        "test_average_precision": 0.233271,
+        "test_brier": 0.122008,
+        "validation_average_precision": 0.2177
+      },
+      "without_travel_minutes": {
+        "features": [
+          "lead_days",
+          "prior_missed",
+          "contacts_before",
+          "reminder_optin"
+        ],
+        "test_average_precision": 0.235183,
+        "test_brier": 0.122261,
+        "validation_average_precision": 0.216489
+      }
+    }
+  },
+  "readiness": {
+    "as_of": "2026-10-17",
+    "checks": {
+      "all_outcomes_mature_by_as_of": true,
+      "cohort_sizes_as_declared": true,
+      "cohorts_strictly_ordered_in_time": true,
+      "features_are_integers": true,
+      "no_forbidden_feature_columns": true,
+      "patient_ids_repeated_anywhere": 0,
+      "patient_overlap_between_cohorts": 0
+    },
+    "cohort_date_ranges": {
+      "calibration": [
+        "2026-06-01",
+        "2026-06-30"
+      ],
+      "test": [
+        "2026-08-01",
+        "2026-08-31"
+      ],
+      "train": [
+        "2026-01-01",
+        "2026-05-31"
+      ],
+      "validation": [
+        "2026-07-01",
+        "2026-07-31"
+      ]
+    },
+    "passed": true,
+    "selection_bias_note": "Only booked appointments are represented; probabilities are NOT valid for unscheduled referred patients.",
+    "test_patients_with_prior_history": {
+      "count": 271,
+      "note": "prior_missed is counted strictly before the prediction time",
+      "of": 700
+    },
+    "unknown_labels_excluded": {
+      "calibration": 8,
+      "test": 14,
+      "train": 48,
+      "validation": 5
+    }
+  },
+  "schema": "homereach.evaluation-report/1",
+  "selection": {
+    "ap_gap_logistic_vs_best": 0.0,
+    "best_by_ap": "calibrated_logistic",
+    "chosen": "calibrated_logistic",
+    "rule": "highest validation average precision; prefer calibrated logistic when within 0.01 AP of the best (ADR-0002)",
+    "superseded_rule": "lowest validation Brier, prefer logistic within 0.005 (reported for transparency only)",
+    "superseded_rule_would_choose": "calibrated_logistic",
+    "test_cohort_used_for_selection": false
+  },
+  "subgroups": {
+    "attributes_are": "audit-only; never model inputs; synthetic values do not establish fairness",
+    "language": {
+      "en": {
+        "average_precision": 0.243855,
+        "calibration_gap_observed_minus_predicted": 0.00175,
+        "false_positive_rate": 0.097614,
+        "flagged_fraction": 0.125234,
+        "mean_predicted": 0.136568,
+        "n": 535,
+        "positives": 74,
+        "prevalence": 0.138318,
+        "recall_at_operating_point": 0.297297
+      },
+      "es": {
+        "average_precision": "suppressed (< 10 positives)",
+        "calibration_gap_observed_minus_predicted": -0.044107,
+        "flagged_fraction": 0.174419,
+        "mean_predicted": 0.148758,
+        "n": 86,
+        "positives": 9,
+        "prevalence": 0.104651
+      },
+      "other": {
+        "average_precision": 0.249755,
+        "calibration_gap_observed_minus_predicted": 0.105444,
+        "false_positive_rate": 0.270833,
+        "flagged_fraction": 0.261538,
+        "mean_predicted": 0.156094,
+        "n": 65,
+        "positives": 17,
+        "prevalence": 0.261538,
+        "recall_at_operating_point": 0.235294
+      }
+    },
+    "language_x_region": {
+      "reported_cells": {
+        "en|east": {
+          "average_precision": 0.272337,
+          "calibration_gap_observed_minus_predicted": 0.012985,
+          "false_positive_rate": 0.057377,
+          "flagged_fraction": 0.076923,
+          "mean_predicted": 0.133868,
+          "n": 143,
+          "positives": 21,
+          "prevalence": 0.146853,
+          "recall_at_operating_point": 0.190476
+        },
+        "en|north": {
+          "average_precision": 0.181164,
+          "calibration_gap_observed_minus_predicted": -0.039413,
+          "false_positive_rate": 0.061538,
+          "flagged_fraction": 0.077465,
+          "mean_predicted": 0.12392,
+          "n": 142,
+          "positives": 12,
+          "prevalence": 0.084507,
+          "recall_at_operating_point": 0.25
+        },
+        "en|south": {
+          "average_precision": 0.269035,
+          "calibration_gap_observed_minus_predicted": 0.015615,
+          "false_positive_rate": 0.112069,
+          "flagged_fraction": 0.138686,
+          "mean_predicted": 0.13767,
+          "n": 137,
+          "positives": 21,
+          "prevalence": 0.153285,
+          "recall_at_operating_point": 0.285714
+        },
+        "en|west": {
+          "average_precision": 0.270516,
+          "calibration_gap_observed_minus_predicted": 0.022449,
+          "false_positive_rate": 0.182796,
+          "flagged_fraction": 0.230088,
+          "mean_predicted": 0.154542,
+          "n": 113,
+          "positives": 20,
+          "prevalence": 0.176991,
+          "recall_at_operating_point": 0.45
+        }
+      },
+      "withheld_cells": "cells below the predeclared minimum are not reported"
+    },
+    "minimums": {
+      "intersection_n": 60,
+      "n": 50,
+      "positives": 10
+    },
+    "region": {
+      "east": {
+        "average_precision": 0.277335,
+        "calibration_gap_observed_minus_predicted": 0.029835,
+        "false_positive_rate": 0.066225,
+        "flagged_fraction": 0.088398,
+        "mean_predicted": 0.135911,
+        "n": 181,
+        "positives": 30,
+        "prevalence": 0.165746,
+        "recall_at_operating_point": 0.2
+      },
+      "north": {
+        "average_precision": 0.218896,
+        "calibration_gap_observed_minus_predicted": -0.024706,
+        "false_positive_rate": 0.087209,
+        "flagged_fraction": 0.104167,
+        "mean_predicted": 0.128873,
+        "n": 192,
+        "positives": 20,
+        "prevalence": 0.104167,
+        "recall_at_operating_point": 0.25
+      },
+      "south": {
+        "average_precision": 0.233263,
+        "calibration_gap_observed_minus_predicted": 0.010593,
+        "false_positive_rate": 0.150685,
+        "flagged_fraction": 0.168605,
+        "mean_predicted": 0.14057,
+        "n": 172,
+        "positives": 26,
+        "prevalence": 0.151163,
+        "recall_at_operating_point": 0.269231
+      },
+      "west": {
+        "average_precision": 0.280084,
+        "calibration_gap_observed_minus_predicted": 0.010769,
+        "false_positive_rate": 0.196581,
+        "flagged_fraction": 0.241135,
+        "mean_predicted": 0.159444,
+        "n": 141,
+        "positives": 24,
+        "prevalence": 0.170213,
+        "recall_at_operating_point": 0.458333
+      }
+    }
+  },
+  "synthetic": true,
+  "test": {
+    "ap_vs_prevalence_ratio": 1.614478,
+    "at_operating_point": {
+      "flagged_fraction": 0.144315,
+      "precision": 0.292929,
+      "recall": 0.29,
+      "threshold": 0.2,
+      "true_positives": 29
+    },
+    "average_precision": 0.235347,
+    "average_precision_ci95": [
+      0.172965,
+      0.322575
+    ],
+    "brier": 0.121682,
+    "brier_reference_constant_forecast": 0.124667,
+    "brier_skill_vs_reference": 0.023947,
+    "brier_skill_vs_test_prevalence": 0.022818,
+    "calibration": {
+      "intercept_in_the_large": 0.049727,
+      "intercept_slope_free": -0.395454,
+      "note": "slope < 1 means predictions are too extreme; intercept > 0 means risk is under-predicted",
+      "reliability_bins": [
+        {
+          "hi": 0.078944,
+          "lo": 0.061374,
+          "mean_predicted": 0.072727,
+          "n": 69,
+          "observed": 0.057971
+        },
+        {
+          "hi": 0.0865,
+          "lo": 0.078954,
+          "mean_predicted": 0.08273,
+          "n": 69,
+          "observed": 0.173913
+        },
+        {
+          "hi": 0.095107,
+          "lo": 0.086516,
+          "mean_predicted": 0.091251,
+          "n": 69,
+          "observed": 0.115942
+        },
+        {
+          "hi": 0.104797,
+          "lo": 0.095159,
+          "mean_predicted": 0.100317,
+          "n": 69,
+          "observed": 0.101449
+        },
+        {
+          "hi": 0.118741,
+          "lo": 0.104951,
+          "mean_predicted": 0.110709,
+          "n": 69,
+          "observed": 0.115942
+        },
+        {
+          "hi": 0.137721,
+          "lo": 0.119294,
+          "mean_predicted": 0.128323,
+          "n": 69,
+          "observed": 0.144928
+        },
+        {
+          "hi": 0.156211,
+          "lo": 0.137727,
+          "mean_predicted": 0.146898,
+          "n": 68,
+          "observed": 0.147059
+        },
+        {
+          "hi": 0.182464,
+          "lo": 0.156213,
+          "mean_predicted": 0.166549,
+          "n": 68,
+          "observed": 0.117647
+        },
+        {
+          "hi": 0.225791,
+          "lo": 0.182704,
+          "mean_predicted": 0.200695,
+          "n": 68,
+          "observed": 0.176471
+        },
+        {
+          "hi": 0.684163,
+          "lo": 0.226487,
+          "mean_predicted": 0.302994,
+          "n": 68,
+          "observed": 0.308824
+        }
+      ],
+      "slope": 0.746117
+    },
+    "ci_note": "500 test-record resamples; not an individual confidence interval",
+    "decision_curve": [
+      {
+        "model": 0.100813,
+        "threshold": 0.05,
+        "treat_all": 0.100813,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.043408,
+        "threshold": 0.1,
+        "treat_all": 0.050858,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.01835,
+        "threshold": 0.15,
+        "treat_all": -0.004973,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.016764,
+        "threshold": 0.2,
+        "treat_all": -0.067784,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.000972,
+        "threshold": 0.25,
+        "treat_all": -0.13897,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.001249,
+        "threshold": 0.3,
+        "treat_all": -0.220325,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.002579,
+        "threshold": 0.35,
+        "treat_all": -0.314196,
+        "treat_none": 0.0
+      },
+      {
+        "model": 0.002915,
+        "threshold": 0.4,
+        "treat_all": -0.423712,
+        "treat_none": 0.0
+      }
+    ],
+    "model": "calibrated_logistic",
+    "n": 686,
+    "positives": 100,
+    "prevalence": 0.145773,
+    "roc_auc": 0.597679,
+    "top_20_percent": {
+      "flagged": 137,
+      "fraction": 0.2,
+      "positives": 100,
+      "precision": 0.240876,
+      "recall": 0.33,
+      "true_positives": 33
+    }
+  },
+  "training_source_digest": "3bf048debc9675ce886ec324dadec5b57b6221417f6aa077dd4a95d4b66824cf",
+  "validation": {
+    "calibrated_forest": {
+      "average_precision": 0.205563,
+      "brier": 0.110072,
+      "roc_auc": 0.616958
+    },
+    "calibrated_logistic": {
+      "average_precision": 0.217685,
+      "brier": 0.109705,
+      "roc_auc": 0.651607
+    },
+    "operational_heuristic": {
+      "average_precision": 0.186506,
+      "roc_auc": 0.631575
+    },
+    "prevalence": {
+      "average_precision": 0.129412
+    }
+  }
+}
