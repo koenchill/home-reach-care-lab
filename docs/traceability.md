@@ -58,7 +58,7 @@ Status values:
 | 25 | Claims/utilization/quality unused | 0/5 | `domain.caregap` | Scaffold | Measures need owners (`draft_needs_owner`) |
 | 26 | Minors/proxies | 0 | H0.2, `domain.clinical_review` | Scaffold | Scope decision is H0.2 |
 | 27 | Single-revision conflicts | 2/4 | version checks in `persistence.services`, `domain.reservations` | Done | |
-| 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Retention period not set; reset not disabled in production (see retention doc) |
+| 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Retention period not set; reset refused in production and keeps disclosure/audit logs |
 | 29 | Stray "wallet" text | 1 | verified absent | Scaffold | No dedicated CI guard |
 | 30 | Graphic corrections | 1 | `docs/architecture.md` | Done | |
 | 31 | Live prototype review | 1 | H1.1 | Human | |
@@ -71,7 +71,7 @@ Status values:
 | 38 | Shared-resource reservations | 4 | `domain.reservations` | Done | |
 | 39 | Closed-loop notifications, lone-worker | 4 | `domain.notifications`, `domain.safety`, `runbooks/lone-worker.md` | Scaffold | Drill is H4.1 |
 | 40 | Risk ranking vs. benefit | 5/6 | `science.experiment`, `scoring.experiment` | Scaffold | Needs real pilot |
-| 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | **No recovery-epoch check in code**; procedure rotates `job_key` |
+| 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers (`policy.matrix`, `jobs`); epoch value is operator-set, not stored in the DB |
 | 42 | Audit integrity, correlation | 2 | `homereach.audit`, `persistence.audit_sink` | Done | |
 | 43 | Artifact provenance | 2 | CI SBOM, `scoring.artifact` signature | Scaffold | Dev signing key; real KMS is H2.1 |
 | 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Scaffold | No breaking-change diff check yet |
@@ -81,9 +81,13 @@ Status values:
 
 These are real follow-ups, not paperwork:
 
-1. `POST /api/v1/workspace/reset` deletes disclosure and score-display logs and is not disabled in production.
-2. No recovery-epoch fencing check (only claim expiry and `job_key` rotation).
-3. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
-4. No automated breaking-change check on the OpenAPI contract.
-5. No purge job or legal-hold flag.
-6. No dedicated CI guard for stray "wallet" text.
+Fixed since this table was written: workspace reset is refused in production and keeps the disclosure log, score display log and
+audit chain; job claims carry a signed recovery epoch that the API and workers enforce (epoch is still an operator-set value).
+
+Still open:
+
+1. The recovery epoch is not stored in the database; operators must set the same value on every instance.
+2. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
+3. No automated breaking-change check on the OpenAPI contract.
+4. No purge job or legal-hold flag.
+5. No dedicated CI guard for stray "wallet" text.

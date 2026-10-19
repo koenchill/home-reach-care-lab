@@ -183,11 +183,15 @@ def initialize(ctx: CtxDep, body: EmptyIn) -> dict:
 
 @router.post("/workspace/reset")
 def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
+    """Demo/test only. Refused in production. Deliberately keeps the disclosure log, score display log and audit chain:
+    who saw what is a record about people, not workspace data."""
     ctx.authorize("admin.reset_workspace", None, PM.ADMIN)
+    if ctx.app_state.settings.env == "production":
+        raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "workspace reset is disabled in production")
     for model in (M.InterventionLog, M.ExperimentAssignment, M.ExperimentDef, M.ScoreInstance,
                   M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay,
                   M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
-                  M.ScoreDisplayLog, M.AccessDisclosureLog, M.Referral, M.PatientIdentity, M.ResourcePool, M.Clinician):
+                  M.Referral, M.PatientIdentity, M.ResourcePool, M.Clinician):
         ctx.session.execute(delete(model).where(model.tenant_id == ctx.tenant))
     t = ctx.session.get(M.Tenant, ctx.tenant)
     if t:

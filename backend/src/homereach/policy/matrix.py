@@ -210,23 +210,29 @@ class JobClaim:
     command: str
     expires_at: datetime
     signature: str = ""
+    epoch: int = 0  # recovery epoch the claim was issued under; part of the signed payload
 
     def payload(self) -> bytes:
         return json.dumps(
-            {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat()},
+            {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat(),
+             "epoch": self.epoch},
             sort_keys=True,
         ).encode()
 
 
 def sign_claim(claim: JobClaim, key: bytes) -> JobClaim:
     sig = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
-    return JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, sig)
+    return JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, sig, claim.epoch)
 
 
-def principal_from_claim(claim: JobClaim, key: bytes, now: datetime) -> Principal:
+def principal_from_claim(claim: JobClaim, key: bytes, now: datetime, min_epoch: int = 0) -> Principal:
+    """`min_epoch` is the current recovery epoch. Restores advance it, so a claim issued before the restore is refused even
+    if it is validly signed and unexpired (recovery fencing, Appendix A #41). The epoch is signed, so it cannot be raised by hand."""
     expected = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, claim.signature):
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim signature invalid")
+    if claim.epoch < min_epoch:
+        raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim predates the current recovery epoch")
     if claim.expires_at <= now:
         raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "job claim expired")
     return Principal(

@@ -41,7 +41,8 @@ def mint_token(key: bytes, sub: str, tenant: str, roles: list[str], ttl_seconds:
 def encode_claim(claim: JobClaim) -> str:
     """Wire form of a signed job claim (header `X-Job-Claim`)."""
     return _b64(json.dumps({"job_id": claim.job_id, "tenant_id": claim.tenant_id, "command": claim.command,
-                            "expires_at": claim.expires_at.isoformat(), "signature": claim.signature},
+                            "expires_at": claim.expires_at.isoformat(), "signature": claim.signature,
+                            "epoch": claim.epoch},
                            separators=(",", ":"), sort_keys=True).encode())
 
 
@@ -51,7 +52,10 @@ def decode_claim(header: str) -> JobClaim:
         exp = datetime.fromisoformat(d["expires_at"])
         if exp.tzinfo is None:
             raise ValueError("naive expiry")
-        return JobClaim(str(d["job_id"]), str(d["tenant_id"]), str(d["command"]), exp, str(d["signature"]))
+        epoch = d.get("epoch", 0)
+        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+            raise ValueError("bad epoch")
+        return JobClaim(str(d["job_id"]), str(d["tenant_id"]), str(d["command"]), exp, str(d["signature"]), epoch)
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "invalid job claim") from None
 

@@ -2274,6 +2274,7 @@
     },
     "/api/v1/workspace/reset": {
       "post": {
+        "description": "Demo/test only. Refused in production. Deliberately keeps the disclosure log, score display log and audit chain:\nwho saw what is a record about people, not workspace data.",
         "operationId": "reset_workspace_api_v1_workspace_reset_post",
         "requestBody": {
           "content": {
