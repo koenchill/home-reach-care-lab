@@ -105,3 +105,31 @@ def test_exclusion_constraint_blocks_overlapping_active_appointments(pg):
             start=base.start, end=base.end, state="cancelled_patient", referral_version_at_booking=1)
         s.add(ok)
         s.flush()
+
+
+def test_ingest_writeback_and_rls_on_integration_tables(pg):
+    from homereach.integration.fakes import FakeScheduler, FakeSource
+    from homereach.integration.jobs import run_ingest, run_writebacks
+
+    from .test_integration import TEAM, claim, event, jc
+
+    e = Env(url=PG_URL)
+    e.init()
+    src = FakeSource()
+    src.publish(event("SR-PG-1"))
+    src.publish(event("SR-PG-1", 2, priority=1))
+    assert run_ingest(jc(e), claim("job.ingest_source_event"), src, TEAM).applied == 2
+    slot = e.first_slot("S-101", "C-1")
+    assert e.book("S-101", slot).status_code == 202
+    assert run_writebacks(jc(e), claim("job.writeback_schedule"), FakeScheduler()).confirmed == 1
+
+    _app_role(pg)
+    with pg.begin() as c:
+        c.exec_driver_sql("SET LOCAL ROLE app_rls")
+        c.exec_driver_sql("SELECT set_config('app.tenant_id', 't1', true)")
+        assert c.execute(text("SELECT count(*) FROM inbound_event")).scalar() == 2
+    with pg.begin() as c:
+        c.exec_driver_sql("SET LOCAL ROLE app_rls")
+        c.exec_driver_sql("SELECT set_config('app.tenant_id', 't2', true)")
+        for table in ("inbound_event", "patient_identity", "ingest_cursor", "identity_review", "reconciliation_finding"):
+            assert c.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0
