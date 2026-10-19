@@ -45,9 +45,24 @@ jobs:
           print("hygiene ok")
           PY
 
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.d.outputs.backend }}
+      science: ${{ steps.d.outputs.science }}
+      frontend: ${{ steps.d.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: d
+        run: |
+          [ -f backend/pyproject.toml ] && echo "backend=true" >> "$GITHUB_OUTPUT" || echo "backend=false" >> "$GITHUB_OUTPUT"
+          [ -f science/pyproject.toml ] && echo "science=true" >> "$GITHUB_OUTPUT" || echo "science=false" >> "$GITHUB_OUTPUT"
+          [ -f frontend/package.json ] && echo "frontend=true" >> "$GITHUB_OUTPUT" || echo "frontend=false" >> "$GITHUB_OUTPUT"
+
   backend:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('backend/pyproject.toml') != '' }}
+    needs: detect
+    if: ${{ needs.detect.outputs.backend == 'true' }}
     services:
       postgres:
         image: postgres:16
@@ -84,7 +99,8 @@ jobs:
 
   science:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('science/pyproject.toml') != '' }}
+    needs: detect
+    if: ${{ needs.detect.outputs.science == 'true' }}
     defaults:
       run:
         working-directory: science
@@ -103,7 +119,8 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('frontend/package.json') != '' }}
+    needs: detect
+    if: ${{ needs.detect.outputs.frontend == 'true' }}
     defaults:
       run:
         working-directory: frontend
