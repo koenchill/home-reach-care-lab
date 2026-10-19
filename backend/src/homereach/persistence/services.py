@@ -115,7 +115,7 @@ def transition_referral(session: Session, ref: Referral, command: str, role: str
 
 
 def enqueue_outbox(session: Session, tenant_id: str, topic: str, key: str, payload: dict[str, Any], correlation_id: str,
-                   causation_id: str | None = None) -> OutboxEvent:
+                   causation_id: str | None = None, now: datetime | None = None) -> OutboxEvent:
     existing = session.execute(
         select(OutboxEvent).where(OutboxEvent.tenant_id == tenant_id, OutboxEvent.idempotency_key == key)
     ).scalars().first()
@@ -123,6 +123,8 @@ def enqueue_outbox(session: Session, tenant_id: str, topic: str, key: str, paylo
         return existing
     ev = OutboxEvent(id=new_id("ob"), tenant_id=tenant_id, topic=topic, idempotency_key=key, payload=payload,
                      correlation_id=correlation_id, causation_id=causation_id)
+    if now is not None:  # injected clock (never the wall clock) so workers and tests agree on due times
+        ev.available_at = ev.created_at = now
     session.add(ev)
     return ev
 
@@ -314,7 +316,8 @@ def book_appointment(session: Session, *, tenant_id: str, referral_id: str, clin
     record_event(session, tenant_id, "appointment", appt.id, None, "reservation_pending", "book", actor, now, rationale,
                  {"referral_id": ref.id, "clinician_id": clinician_id}, correlation_id)
     enqueue_outbox(session, tenant_id, "schedule.writeback", f"book:{appt.id}:1",
-                   {"appointment_id": appt.id, "referral_id": ref.id, "source_version": ref.source_version}, correlation_id)
+                   {"appointment_id": appt.id, "referral_id": ref.id, "source_version": ref.source_version}, correlation_id,
+                   now=now)
     ref.version += 1
     return appt
 
@@ -333,7 +336,7 @@ def cancel_appointment(session: Session, appt: Appointment, *, category: str, ro
                  {"reason": rationale}, correlation_id)
     # capacity is NOT released here: only after source reconciliation (worker). Record the intent via the outbox.
     enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.change_seq}",
-                   {"appointment_id": appt.id, "category": category}, correlation_id)
+                   {"appointment_id": appt.id, "category": category}, correlation_id, now=now)
     return appt
 
 
@@ -347,6 +350,72 @@ def apply_appointment_command(session: Session, appt: Appointment, command: str,
         appt.lease_expires_at = None
     record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, command, actor, now, rationale,
                  evidence, correlation_id)
+    return appt
+
+
+def raise_appointment_exception(session: Session, appt: Appointment, source_fact: dict[str, Any], local_fact: dict[str, Any],
+                                actor: str, now: datetime, rationale: str, correlation_id: str,
+                                role: str = R.SYSTEM) -> bool:
+    """Move an appointment to `unresolved`: both facts are retained, capacity stays held, a reconciliation task is created.
+    Returns False if the appointment is not in a state that can raise the exception (already unresolved or terminal)."""
+    if appt.state not in ("reservation_pending", "source_confirmed", "checked_in", "documentation_pending"):
+        return False
+    t = APPOINTMENT.apply(appt.state, "raise_exception", role, {"source_fact": source_fact, "local_fact": local_fact})
+    prev = appt.state
+    appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
+    record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "raise_exception", actor, now, rationale,
+                 {"source_fact": source_fact, "local_fact": local_fact}, correlation_id)
+    enqueue_outbox(session, appt.tenant_id, "reconciliation.task", f"recon:{appt.id}:{appt.version}",
+                   {"appointment_id": appt.id}, correlation_id, now=now)
+    return True
+
+
+def _schedule_referral(session: Session, appt: Appointment, actor: str, role: str, now: datetime, correlation_id: str) -> None:
+    ref = session.get(Referral, appt.referral_id)
+    if ref is not None and ref.state == "ready":
+        transition_referral(session, ref, "schedule", role, actor, now, "appointment confirmed by the authoritative scheduler",
+                            {"appointment_id": appt.id}, correlation_id)
+
+
+def confirm_appointment(session: Session, appt: Appointment, *, external_id: str, source_version: int, actor: str,
+                        now: datetime, correlation_id: str, role: str = R.SYSTEM) -> Appointment:
+    """The authoritative scheduler acknowledged the booking: appointment -> source_confirmed, referral -> scheduled."""
+    apply_appointment_command(session, appt, "confirm", role, actor, now, "source acknowledged the booking",
+                              {"external_id": external_id, "source_version": source_version}, correlation_id)
+    _schedule_referral(session, appt, actor, role, now, correlation_id)
+    return appt
+
+
+def resolve_appointment(session: Session, appt: Appointment, *, resolution: str, finding_kind: str, external_id: str | None,
+                        source_version: int | None, resolution_ref: str, actor: str, role: str, now: datetime,
+                        rationale: str, correlation_id: str) -> Appointment:
+    """A named reconciliation owner closes an `unresolved` exception, citing the evidence they relied on."""
+    if not rationale.strip() or not resolution_ref.strip():
+        raise DomainError(ProblemCode.MISSING_EVIDENCE, "a rationale and a resolution reference are required")
+    if resolution == "confirm":
+        if finding_kind != "remote_found" or not external_id or source_version is None:
+            raise DomainError(ProblemCode.MISSING_EVIDENCE, "confirming requires a reconciliation finding that the source holds it")
+        to = "source_confirmed"
+    elif resolution == "cancel":
+        if finding_kind == "remote_found":
+            raise DomainError(ProblemCode.VALIDATION_ERROR, "the source holds this booking; confirm it or cancel it at the source first")
+        to = "cancelled_operational"
+    else:
+        raise DomainError(ProblemCode.VALIDATION_ERROR, "resolution must be 'confirm' or 'cancel'")
+    evidence = {"source_fact": {"finding": finding_kind, "external_id": external_id},
+                "local_fact": {"state_before": appt.state}, "resolution_ref": resolution_ref}
+    t = APPOINTMENT.apply(appt.state, "resolve", role, evidence, to=to)
+    prev = appt.state
+    appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
+    if to == "source_confirmed":
+        appt.external_id, appt.source_version, appt.lease_expires_at = external_id, source_version, None
+    record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "resolve", actor, now, rationale,
+                 evidence, correlation_id)
+    if to == "source_confirmed":
+        _schedule_referral(session, appt, actor, R.SYSTEM, now, correlation_id)
+    else:
+        enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.version}",
+                       {"appointment_id": appt.id, "category": "operational"}, correlation_id, now=now)
     return appt
 
 

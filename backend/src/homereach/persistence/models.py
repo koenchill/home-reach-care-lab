@@ -257,7 +257,85 @@ class ScoreDisplayLog(Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
 
+class PatientIdentity(Base):
+    """Opaque source-issued tokens only (no names, DOB, SSN). A patient may hold several alias rows after a reviewed link."""
+
+    __tablename__ = "patient_identity"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    patient_ref: Mapped[str] = mapped_column(String(64), index=True)
+    identifier_token: Mapped[str] = mapped_column(String(128))
+    demographic_token: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    __table_args__ = (
+        Index("uq_identity_identifier", "tenant_id", "identifier_token", unique=True),
+        Index("ix_identity_demographic", "tenant_id", "demographic_token"),
+    )
+
+
+class InboundEvent(Base):
+    """Append-only record of everything received from a source system, including quarantined and superseded events.
+    Quarantined events keep only a payload hash and the offending key names (never the payload)."""
+
+    __tablename__ = "inbound_event"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(64))
+    source_ref: Mapped[str] = mapped_column(String(128))
+    source_version: Mapped[int] = mapped_column(Integer)
+    event_type: Mapped[str] = mapped_column(String(48))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)  # normalized, minimum-necessary fields only
+    status: Mapped[str] = mapped_column(String(16))  # applied|superseded|duplicate|quarantined|pending_identity
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    cursor: Mapped[str] = mapped_column(String(128), default="")
+    received_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    __table_args__ = (
+        Index("ix_inbound_ref", "tenant_id", "source_system", "source_ref", "source_version"),
+        Index("ix_inbound_status", "tenant_id", "status"),
+    )
+
+
+class IngestCursor(Base):
+    __tablename__ = "ingest_cursor"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_system: Mapped[str] = mapped_column(String(64), primary_key=True)
+    cursor: Mapped[str] = mapped_column(String(128), default="")
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+
+class IdentityReview(Base):
+    """Possible duplicate or conflicting identity. Never auto-merged: a human decides link vs distinct."""
+
+    __tablename__ = "identity_review"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(ForeignKey("referral.id"), index=True)
+    candidate_patient_ref: Mapped[str] = mapped_column(String(64))
+    identifier_token: Mapped[str] = mapped_column(String(128))
+    demographic_token: Mapped[str] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|linked|distinct
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    rationale: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+
+class ReconciliationFinding(Base):
+    """Evidence gathered by the reconcile worker about an `unresolved` appointment. A human owner resolves it."""
+
+    __tablename__ = "reconciliation_finding"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    appointment_id: Mapped[str] = mapped_column(ForeignKey("appointment.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # remote_found|remote_absent|still_unknown
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
+    "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
 )

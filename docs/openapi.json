@@ -130,6 +130,34 @@
         "title": "ClinicalClearIn",
         "type": "object"
       },
+      "CloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "closure_reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Closure Reason",
+            "type": "string"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "closure_reason",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "CloseIn",
+        "type": "object"
+      },
       "EmptyIn": {
         "additionalProperties": false,
         "properties": {},
@@ -175,6 +203,27 @@
           "expected_version"
         ],
         "title": "HoldIn",
+        "type": "object"
+      },
+      "IdentityDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "rationale"
+        ],
+        "title": "IdentityDecisionIn",
         "type": "object"
       },
       "LeaseIn": {
@@ -260,6 +309,39 @@
           "occurred_at"
         ],
         "title": "QueuedIn",
+        "type": "object"
+      },
+      "ResolveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resolution_ref": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Resolution Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution",
+          "resolution_ref",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "ResolveIn",
         "type": "object"
       },
       "SyncIn": {
@@ -551,6 +633,57 @@
         "summary": "Cancel"
       }
     },
+    "/api/v1/appointments/{appointment_id}/resolve": {
+      "post": {
+        "operationId": "resolve_exception_api_v1_appointments__appointment_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resolve Exception Api V1 Appointments  Appointment Id  Resolve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Exception"
+      }
+    },
     "/api/v1/evaluation": {
       "get": {
         "operationId": "evaluation_api_v1_evaluation_get",
@@ -613,6 +746,77 @@
           }
         },
         "summary": "Downtime Schedule"
+      }
+    },
+    "/api/v1/identity-reviews": {
+      "get": {
+        "operationId": "list_identity_reviews_api_v1_identity_reviews_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Identity Reviews Api V1 Identity Reviews Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Identity Reviews"
+      }
+    },
+    "/api/v1/identity-reviews/{review_id}/decision": {
+      "post": {
+        "operationId": "decide_identity_api_v1_identity_reviews__review_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Decide Identity Api V1 Identity Reviews  Review Id  Decision Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Identity"
       }
     },
     "/api/v1/jobs/{job_id}": {
@@ -797,6 +1001,26 @@
         "summary": "Disclosures"
       }
     },
+    "/api/v1/reconciliation/report": {
+      "get": {
+        "operationId": "reconciliation_report_api_v1_reconciliation_report_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconciliation Report Api V1 Reconciliation Report Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reconciliation Report"
+      }
+    },
     "/api/v1/referrals": {
       "get": {
         "operationId": "list_referrals_api_v1_referrals_get",
@@ -963,6 +1187,57 @@
           }
         },
         "summary": "Clinical Clear"
+      }
+    },
+    "/api/v1/referrals/{referral_id}/close": {
+      "post": {
+        "operationId": "close_referral_api_v1_referrals__referral_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Close Referral Api V1 Referrals  Referral Id  Close Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Referral"
       }
     },
     "/api/v1/referrals/{referral_id}/holds": {
