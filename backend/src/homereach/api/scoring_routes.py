@@ -109,7 +109,7 @@ def open_job_ctx(request: Request) -> Iterator[Ctx]:
     if not header:
         raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "a signed job claim is required")
     claim = decode_claim(header)
-    principal = PM.principal_from_claim(claim, st.settings.job_key, now)
+    principal = PM.principal_from_claim(claim, st.settings.job_key, now, st.settings.recovery_epoch)
     corr = request.state.request_id
     with tenant_session(st.session_factory, principal.tenant_id) as s:
         yield Ctx(request, s, principal, now, corr)

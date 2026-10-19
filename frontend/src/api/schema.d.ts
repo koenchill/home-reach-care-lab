@@ -634,7 +634,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reset Workspace */
+        /**
+         * Reset Workspace
+         * @description Demo/test only. Refused in production. Deliberately keeps the disclosure log, score display log and audit chain:
+         *     who saw what is a record about people, not workspace data.
+         */
         post: operations["reset_workspace_api_v1_workspace_reset_post"];
         delete?: never;
         options?: never;

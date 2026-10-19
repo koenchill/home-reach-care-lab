@@ -32,11 +32,12 @@ class JobContext:
     claim_key: bytes
     now: datetime
     correlation_id: str
+    min_epoch: int = 0  # current recovery epoch; claims issued under an older one are refused
 
 
 def _authorize(ctx: JobContext, claim: PM.JobClaim, action: str) -> PM.Principal:
     try:
-        principal = PM.principal_from_claim(claim, ctx.claim_key, ctx.now)
+        principal = PM.principal_from_claim(claim, ctx.claim_key, ctx.now, ctx.min_epoch)
         PM.authorize(principal, action, None, PM.OPERATIONS, ctx.now, ctx.correlation_id)
     except DomainError as e:
         with tenant_session(ctx.factory, claim.tenant_id) as s:  # denial survives; nothing else was touched

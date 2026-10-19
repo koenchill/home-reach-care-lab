@@ -24,6 +24,8 @@ class Settings:
     score_display_mode: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCORE_DISPLAY_MODE", "shadow"))
     job_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_JOB_KEY", "dev-only-job-key").encode())
     score_ttl_hours: int = 24
+    # Advanced by an operator at every restore (docs/runbooks/backup-restore.md). Job claims issued under a lower epoch are refused.
+    recovery_epoch: int = field(default_factory=lambda: int(os.environ.get("HOMEREACH_RECOVERY_EPOCH", "0")))
 
     def validate_for_production(self) -> None:
         if self.score_display_mode not in ("shadow", "display"):
