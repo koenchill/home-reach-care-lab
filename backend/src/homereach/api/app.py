@@ -73,14 +73,15 @@ def create_app(
     st.settings = settings
     st.engine = engine
     st.session_factory = session_factory(engine)
-    st.audit_sink = SqlAuditSink(settings.audit_key)
+    st.keys = settings.load_keyrings()  # validate_for_production already proved they load; key ids travel with everything they sign
+    st.audit_sink = SqlAuditSink(st.keys["audit"])
     st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))
     st.limiter = RateLimiter(monotonic)
     st.model = None
     if settings.enable_pilot_prediction:
         # Fail closed: a model that fails verification or environment policy stops startup; nothing else is served in its place.
-        st.model = load_model(settings.registry_dir, st.clock(), settings.env)
+        st.model = load_model(settings.registry_dir, st.clock(), settings.env, st.keys["artifact"])
 
     app.add_middleware(GuardMiddleware, settings=settings)
     app.include_router(router)

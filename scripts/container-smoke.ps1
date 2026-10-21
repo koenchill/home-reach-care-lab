@@ -7,7 +7,8 @@
     - it contains no test or lint tooling, and runs as a non-root user with a read-only filesystem
     - `alembic upgrade head` works from the image and the schema check agrees
     - production mode starts, reports healthy on /healthz and ready on /readyz
-    - production refuses to start with unsafe settings (including the development token identity), and on a database that was never migrated
+    - production refuses to start with unsafe settings (including the development token identity and key material in the environment),
+      and on a database that was never migrated. Production keys are random key rings mounted read-only from a throwaway folder (ID-2).
 
   Needs Docker. Uses only throwaway containers named hr-smoke-*, removes them at the end, and leaves the built image
   (default tag homereach-api:smoke) in place so CI can scan it. Synthetic values only; keys are random per run.
@@ -36,11 +37,26 @@ function Check($name, [bool] $ok, $detail = "") {
     if ($ok) { Write-Host "ok    $name" } else { Write-Host "FAIL  $name $detail"; $failures.Add($name) }
 }
 function Key { [guid]::NewGuid().ToString("N") }
+$keysDir = Join-Path ([IO.Path]::GetTempPath()) ("hr-smoke-keys-" + [guid]::NewGuid().ToString("N"))
+function New-KeyRings {
+    # One ring per purpose in the layout the files provider reads (ID-2): <dir>/<purpose>/keyring.json and <id>.key (base64, random per run).
+    param([string] $Dir)
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    foreach ($purpose in "audit", "lease", "job") {
+        $d = Join-Path $Dir $purpose
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+        $bytes = New-Object byte[] 48
+        $rng.GetBytes($bytes)
+        [IO.File]::WriteAllText((Join-Path $d "k1.key"), [Convert]::ToBase64String($bytes), (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText((Join-Path $d "keyring.json"), '{"active": "k1", "keys": ["k1"]}', (New-Object Text.UTF8Encoding($false)))
+    }
+}
 
 function Cleanup {
     Quiet { docker rm -f $api $pg } | Out-Null
     Quiet { docker network rm $net } | Out-Null
     Remove-Item Env:HOMEREACH_OIDC_ROLE_MAP -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $keysDir -ErrorAction SilentlyContinue
 }
 
 try {
@@ -68,6 +84,7 @@ try {
     Start-Sleep -Seconds 2  # the init phase restarts the server once; wait it out
     Dk exec $pg psql -U homereach -d postgres -c "CREATE DATABASE homereach_empty" | Out-Null
 
+    New-KeyRings $keysDir
     $dbUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach"
     $emptyUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach_empty"
     $env:HOMEREACH_OIDC_ROLE_MAP = '{"coordinators":"coordinator"}'
@@ -75,8 +92,7 @@ try {
         "-e", "HOMEREACH_ENV=production",
         "-e", "HOMEREACH_IDENTITY=oidc", "-e", "HOMEREACH_OIDC_ISSUER=https://idp.example.org", "-e", "HOMEREACH_OIDC_AUDIENCE=homereach-api",
         "-e", "HOMEREACH_OIDC_JWKS_URL=https://idp.example.org/jwks.json", "-e", "HOMEREACH_OIDC_ROLE_MAP",  # value comes from this process (JSON quotes do not survive native argument passing in Windows PowerShell)
-        "-e", "HOMEREACH_AUDIT_HMAC_KEY=$(Key)$(Key)",
-        "-e", "HOMEREACH_LEASE_KEY=$(Key)$(Key)", "-e", "HOMEREACH_JOB_KEY=$(Key)$(Key)",
+        "-e", "HOMEREACH_KEY_SOURCE=files", "-e", "HOMEREACH_KEYS_DIR=/run/homereach/keys", "-v", "${keysDir}:/run/homereach/keys:ro",
         "-e", "HOMEREACH_ALLOWED_ORIGINS=https://app.example.org"
     )
     $hardening = @("--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
@@ -108,11 +124,17 @@ try {
 
     Write-Host "== refusals"
     $unsafe = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e "HOMEREACH_DATABASE_URL=sqlite+pysqlite:///x.db" $Image }
-    Check "production refuses SQLite and development keys" ($unsafe -match "PostgreSQL" -and $unsafe -match "development keys") $unsafe
+    Check "production refuses SQLite and keys that are not from mounted rings" ($unsafe -match "PostgreSQL" -and $unsafe -match "HOMEREACH_KEY_SOURCE=files") $unsafe
     $unmigrated = Quiet { docker run --rm --network $net @prod -e "HOMEREACH_DATABASE_URL=$emptyUrl" $Image }
     Check "production refuses a database that was never migrated" ($unmigrated -match "not at the expected version") $unmigrated
     $devtoken = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e "HOMEREACH_DATABASE_URL=$dbUrl" -e "HOMEREACH_AUTH_KEY=$(Key)$(Key)" -e "HOMEREACH_AUDIT_HMAC_KEY=$(Key)$(Key)" -e "HOMEREACH_LEASE_KEY=$(Key)$(Key)" -e "HOMEREACH_JOB_KEY=$(Key)$(Key)" $Image }
     Check "production refuses the development token identity" ($devtoken -match "requires HOMEREACH_IDENTITY=oidc") $devtoken
+    $envkey = Quiet { docker run --rm --network $net @prod -e "HOMEREACH_DATABASE_URL=$dbUrl" -e "HOMEREACH_JOB_KEY=$(Key)$(Key)" $Image }
+    Check "production refuses key material in the environment" ($envkey -match "must not be in the environment; remove HOMEREACH_JOB_KEY") $envkey
+    $nokeys = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/nowhere -e "HOMEREACH_DATABASE_URL=$dbUrl" $Image }
+    Check "production refuses a missing key directory" ($nokeys -match "key\s+rings:\s+audit: cannot read") $nokeys
+    $ring = Quiet { docker run --rm -v "${keysDir}:/keys:ro" --entrypoint python $Image -m homereach.security.keyring check /keys }
+    Check "the key tool runs from the image and prints ids only" ($ring -match "audit: active=k1 keys=k1" -and $ring -notmatch "[A-Za-z0-9+/]{40,}") $ring
     $names = Quiet { docker run --rm -e HOMEREACH_ENV=prod $Image }
     Check "an unknown environment name is rejected" ($names -match "HOMEREACH_ENV must be one of") $names
 }

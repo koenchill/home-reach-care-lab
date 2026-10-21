@@ -10,7 +10,6 @@ activation. The canonicalization below mirrors `homereach_science.registry` and 
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import math
 import os
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.security.keyring import KeyRing, as_ring
 
 SCHEMA = "homereach.model-artifact/1"
 REGISTRY_FILE = "booking_model.json"
@@ -126,15 +126,15 @@ def _score(a: dict, v: dict[str, int]) -> float:
     return 1.0 / (1.0 + math.exp(-t))
 
 
-def verify(artifact: dict, key: bytes) -> None:
+def verify(artifact: dict, key: bytes | KeyRing) -> None:
     body = {k: v for k, v in artifact.items() if k not in ("digest_sha256", "signature")}
     if artifact.get("schema") != SCHEMA:
         raise ModelLoadError("unknown artifact schema")
     if canonical_digest(body) != artifact.get("digest_sha256"):
         raise ModelLoadError("artifact digest mismatch (content changed)")
     sig = str(artifact.get("signature", {}).get("value", ""))
-    expected = hmac.new(key, artifact["digest_sha256"].encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(sig, expected):
+    kid = str(artifact.get("signature", {}).get("key_id", ""))  # picks the key; the digest it signs is what is trusted
+    if not as_ring(key, "artifact").verify(kid, artifact["digest_sha256"].encode(), sig):
         raise ModelLoadError("artifact signature invalid")
     for g in artifact["golden_vectors"]:
         got = _score(artifact, {f: int(g["features"][f]) for f in artifact["features"]})
@@ -142,7 +142,7 @@ def verify(artifact: dict, key: bytes) -> None:
             raise ModelLoadError("golden vector mismatch (serving math drifted from training)")
 
 
-def load_model(registry_dir: str | Path, now: datetime, env: str, key: bytes | None = None) -> LoadedModel:
+def load_model(registry_dir: str | Path, now: datetime, env: str, key: bytes | KeyRing | None = None) -> LoadedModel:
     path = Path(registry_dir) / REGISTRY_FILE
     try:
         artifact = json.loads(path.read_text(encoding="utf-8"))

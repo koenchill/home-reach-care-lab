@@ -9,6 +9,8 @@ import pytest
 
 from homereach.api.settings import Settings
 
+from .keyfiles import shared_key_dir
+
 BACKEND = Path(__file__).resolve().parents[1]
 DOC = BACKEND.parent / "docs" / "configuration.md"
 
@@ -21,7 +23,7 @@ def prod(**changes) -> Settings:
         "env": "production",
         "database_url": "postgresql+psycopg://svc@db.internal/homereach",
         "allowed_origins": ("https://app.example.org",),
-        "auth_key": b"a" * 32, "audit_key": b"b" * 32, "lease_key": b"c" * 32, "job_key": b"d" * 32,
+        "key_source": "files", "keys_dir": shared_key_dir(),
         "identity": "oidc", "oidc_issuer": "https://idp.example.org", "oidc_audience": "homereach-api",
         "oidc_jwks_url": "https://idp.example.org/jwks.json", "oidc_role_map": ROLE_MAP,
     }
@@ -37,9 +39,7 @@ def test_valid_production_settings_pass():
 @pytest.mark.parametrize(("change", "message"), [
     ({"database_url": "sqlite+pysqlite:///./x.sqlite"}, "PostgreSQL"),
     ({"database_url": "sqlite+pysqlite://"}, "PostgreSQL"),
-    ({"audit_key": b"dev-only-audit-key" + b"x" * 20}, "development keys"),
-    ({"audit_key": b"short"}, "at least 32 bytes: audit"),
-    ({"job_key": b"b" * 32}, "must all be different"),
+    ({"key_source": "env", "keys_dir": ""}, "HOMEREACH_KEY_SOURCE=files"),
     ({"identity": "dev-token"}, "requires HOMEREACH_IDENTITY=oidc"),
     ({"oidc_issuer": "http://idp.example.org"}, "oidc issuer must use https"),
     ({"oidc_jwks_url": "http://idp.example.org/jwks.json"}, "oidc jwks url must use https"),
@@ -66,9 +66,9 @@ def test_production_refuses_unsafe_settings(change, message):
 
 def test_production_reports_every_problem_at_once():
     with pytest.raises(RuntimeError) as e:
-        prod(database_url="sqlite+pysqlite://", allowed_origins=("http://localhost",), audit_key=b"x").validate_for_production()
+        prod(database_url="sqlite+pysqlite://", allowed_origins=("http://localhost",), keys_dir="/nonexistent").validate_for_production()
     msg = str(e.value)
-    assert "PostgreSQL" in msg and "must use https" in msg and "at least 32 bytes" in msg
+    assert "PostgreSQL" in msg and "must use https" in msg and "key rings" in msg
     assert "postgresql" not in msg.replace("PostgreSQL", "")  # names the problem, never echoes configured values
 
 
@@ -117,8 +117,8 @@ def test_non_numeric_limit_fails_clearly(monkeypatch):
 
 def test_production_with_oidc_does_not_need_the_development_token_key():
     prod(auth_key=b"short").validate_for_production()  # unused with OIDC, so not checked
-    with pytest.raises(RuntimeError, match="at least 32 bytes: auth"):
-        prod(identity="dev-token", auth_key=b"short").validate_for_production()
+    with pytest.raises(RuntimeError, match="requires HOMEREACH_IDENTITY=oidc"):
+        prod(identity="dev-token").validate_for_production()
 
 
 def test_oidc_configuration_is_checked_in_every_environment():

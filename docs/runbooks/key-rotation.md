@@ -1,0 +1,66 @@
+# Runbook: rotating signing keys
+
+Status: **draft, unapproved.** Owner: platform lead with the security lead (H0.3). Practised only in automated tests
+(`backend/tests/test_key_rotation.py`); a drill in a real environment against the chosen key service is still outstanding.
+Design and limits: `../adr/0005-key-management.md`. Settings: `../configuration.md` (Keys).
+
+Applies to the four key rings: `audit`, `lease`, `job`, `artifact`. Examples use the folder the rings are mounted from
+(`$KEYS`, for example `/run/homereach/keys`). Generate and edit rings with the tool; it prints key ids, never key material.
+
+```text
+python -m homereach.security.keyring check  $KEYS
+python -m homereach.security.keyring add    $KEYS <purpose> <new-id>     # verify-only until activated
+python -m homereach.security.keyring activate $KEYS <purpose> <id>
+python -m homereach.security.keyring remove $KEYS <purpose> <id>         # refuses the active key
+```
+
+Choose ids that say when (for example `2026-10`). Ids are never reused.
+
+## Planned rotation (no compromise)
+
+Order matters. Instances restart one at a time, so for a while some instances know the new key and some do not. If an instance
+signs with the new key before every instance holds it, the others will refuse what it signed (a test shows this).
+
+1. **Add** the new key to the ring of every instance and worker (`add`). It is verify-only. Roll the restart through. Nothing
+   changes for users. Check `/readyz` and the audit chain.
+2. **Activate** it (`activate`) on every instance. Roll the restart through. New values carry the new key id; old values still
+   verify because the old key is still in the ring.
+3. **Retire** the old key once nothing signed with it can still be presented:
+   - `job`: after the longest claim lifetime (one hour by default) plus a restart cycle.
+   - `lease`: after the longest shift (eight hours) plus a restart cycle. Devices holding older leases must re-authenticate.
+   - `artifact`: after every model artifact signed with it has been replaced. Check `signature.key_id` in the registry.
+   - **`audit`: do not retire.** Old audit keys stay in the ring as verify-only for the whole retention period. Removing one makes
+     the records it sealed unverifiable (verification fails at the first such record).
+
+After each step: verify the audit chain (`SqlAuditSink.verify`, or the existing operations check), confirm a new job claim and
+a new lease work, and keep the previous ring files until the step is confirmed.
+
+## Suspected compromise of a key
+
+Follow `breach-response.md` as well. Then, per purpose:
+
+- `job` or `lease`: add a new key and activate it as above, then **remove the old key immediately** (do not wait out the lifetime).
+  Everything signed by the old key stops working at once: workers need new claims, devices need new leases. Advance the recovery
+  epoch (`backup-restore.md`) if claims may already be in the wrong hands.
+- `artifact`: add and activate a new key, re-sign the artifact (release pipeline), remove the old key. The API refuses an
+  artifact signed by a removed key and stays in whatever mode the model rollback runbook sets (`model-rollback.md`).
+- `audit`: do **not** remove the key and do not rewrite records. Add and activate a new key so new records are safe. Treat every
+  record sealed by the exposed key as unverified: someone holding it could have rewritten the chain from the first record it
+  sealed. Compare against off-system copies of the chain head (not available until anchoring exists, see the ADR). Record the
+  window in the incident file.
+
+## Moving to key files from the single unnamed key
+
+Existing records and claims carry no key id. Create the audit ring with the old key under the id `legacy` first (oldest), then
+add the new key and activate it. Records sealed before the change then keep verifying, and nothing new is signed by `legacy`.
+Do the same for `job` and `lease` if values signed before the move may still be in use. Never put a production key in the
+environment to do this: production refuses it.
+
+## Things that go wrong
+
+| Symptom | Likely cause |
+| --- | --- |
+| Instance refuses to start: `key rings: <purpose>: cannot read ...` | Mount missing, or `keyring.json` does not list the key file. Run `check` |
+| Instance refuses to start: `key material must not be in the environment` | A key variable is set. Remove it; use the mounted ring |
+| Some requests fail with 401 right after activation | An instance that did not yet have the new key refused what another instance signed. Finish adding the key everywhere |
+| Audit verification fails at one record | That record was sealed by a key the ring does not hold, or it was altered. Restore the key (if removed in error) before assuming tampering |

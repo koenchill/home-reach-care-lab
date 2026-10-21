@@ -7,8 +7,6 @@ Details are redacted before they are written: no raw clinical text enters the au
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import threading
 from dataclasses import asdict, dataclass
@@ -16,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from homereach.observability.redaction import redact
+from homereach.security.keyring import KeyRing, as_ring
 
 GENESIS = "0" * 64
 REQUIRED_EVENT_KINDS = (
@@ -39,24 +38,28 @@ class AuditRecord:
     details: dict[str, Any]
     prev_hash: str
     hash: str
+    key_id: str = ""  # which key sealed this record (ID-2). Part of the sealed body when set; empty for the single unnamed key.
 
 
 def _canonical(d: dict[str, Any]) -> bytes:
     return json.dumps(d, sort_keys=True, separators=(",", ":"), default=str).encode()
 
 
-def build_record(key: bytes, seq: int, prev_hash: str, ts: str, fields: dict[str, Any]) -> AuditRecord:
+def build_record(key: bytes | KeyRing, seq: int, prev_hash: str, ts: str, fields: dict[str, Any]) -> AuditRecord:
     """Shared by the in-memory log and the SQL sink so both produce verifiable, identical chains."""
+    ring = as_ring(key, "audit")
     body = {"seq": seq, "ts": ts, **fields, "details": redact(fields.get("details") or {}), "prev_hash": prev_hash}
-    digest = hmac.new(key, prev_hash.encode() + _canonical(body), hashlib.sha256).hexdigest()
+    if ring.active_id:  # left out when empty, so records sealed before key ids existed keep verifying
+        body["key_id"] = ring.active_id
+    digest = ring.mac(ring.active_id, prev_hash.encode() + _canonical(body))
     return AuditRecord(**body, hash=digest)
 
 
 class AuditLog:
-    def __init__(self, key: bytes, clock: Any = None) -> None:
+    def __init__(self, key: bytes | KeyRing, clock: Any = None) -> None:
         if not key:
             raise ValueError("audit key required")
-        self._key = key
+        self._key = as_ring(key, "audit")
         self._records: list[AuditRecord] = []
         self._lock = threading.Lock()
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -91,7 +94,9 @@ class AuditLog:
                 "details": redact(details or {}),
                 "prev_hash": prev,
             }
-            digest = hmac.new(self._key, prev.encode() + _canonical(body), hashlib.sha256).hexdigest()
+            if self._key.active_id:
+                body["key_id"] = self._key.active_id
+            digest = self._key.mac(self._key.active_id, prev.encode() + _canonical(body))
             rec = AuditRecord(**body, hash=digest)
             self._records.append(rec)
             return rec
@@ -108,15 +113,24 @@ class AuditLog:
         return [r for r in self._records if r.correlation_id == correlation_id]
 
 
-def verify_records(records: list[AuditRecord], key: bytes) -> int | None:
+def verify_records(records: list[AuditRecord], key: bytes | KeyRing) -> int | None:
+    """None if intact, else the seq of the first bad record. A record sealed by a key the ring does not hold fails, and so does
+    one that goes back to an older key after a newer key has been used (a chain only moves forward through the ring)."""
+    ring = as_ring(key, "audit")
     prev = GENESIS
+    newest = -1
     for i, r in enumerate(records, start=1):
         body = asdict(r)
         stored = body.pop("hash")
+        if not body["key_id"]:
+            del body["key_id"]
         if r.seq != i or r.prev_hash != prev:
             return r.seq
-        expected = hmac.new(key, prev.encode() + _canonical(body), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(stored, expected):
+        rank = ring.rank(r.key_id)
+        if rank < 0 or rank < newest:
+            return r.seq
+        newest = rank
+        if not ring.verify(r.key_id, prev.encode() + _canonical(body), stored):
             return r.seq
         prev = stored
     return None

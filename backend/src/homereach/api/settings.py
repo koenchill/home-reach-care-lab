@@ -5,10 +5,15 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from homereach.security.keyring import KeyRing, KeyringError, load_rings_dir
+
 # "production" is the only hardened value. A staging environment should also run with env=production so that it is tested
 # with the same refusals. Any other spelling (for example "prod") is rejected rather than silently running unhardened.
 ENVIRONMENTS = ("dev", "test", "production")
 IDENTITY_MODES = ("dev-token", "oidc")
+KEY_SOURCES = ("env", "files")
+# Variables that would put key material in the process environment. Production refuses them (ID-2): keys come from mounted files.
+KEY_ENV_VARS = ("HOMEREACH_AUTH_KEY", "HOMEREACH_AUDIT_HMAC_KEY", "HOMEREACH_LEASE_KEY", "HOMEREACH_JOB_KEY", "HOMEREACH_REGISTRY_SIGNING_KEY")
 MIN_PRODUCTION_KEY_BYTES = 32
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
@@ -48,6 +53,10 @@ class Settings:
     auth_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_AUTH_KEY", "dev-only-auth-key").encode())
     audit_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_AUDIT_HMAC_KEY", "dev-only-audit-key").encode())
     lease_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_LEASE_KEY", "dev-only-lease-key").encode())
+    # Where signing keys come from (ID-2). "env" is the single-key development arrangement above; "files" reads key rings with key ids
+    # from a directory of mounted secrets and is required in production. Reference: docs/adr/0005-key-management.md.
+    key_source: str = field(default_factory=lambda: os.environ.get("HOMEREACH_KEY_SOURCE", "env"))
+    keys_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_KEYS_DIR", ""))
     # Browser origins allowed to make state-changing requests. Same-host requests are always allowed. Comma-separated in the environment.
     allowed_origins: tuple[str, ...] = field(default_factory=lambda: _env_origins(("http://localhost:5173", "http://127.0.0.1:5173")))
     idempotency_ttl_hours: int = field(default_factory=lambda: _env_int("HOMEREACH_IDEMPOTENCY_TTL_HOURS", 48))
@@ -100,6 +109,22 @@ class Settings:
             leeway_seconds=self.oidc_leeway_seconds, max_token_lifetime_seconds=self.oidc_max_token_lifetime_seconds,
         )
 
+    def load_keyrings(self) -> dict[str, KeyRing]:
+        """One key ring per purpose. Raises RuntimeError naming the problem (key ids and purposes only, never key material)."""
+        from homereach.scoring.artifact import signing_key
+
+        if self.key_source == "env":
+            return {
+                "audit": KeyRing.single("audit", self.audit_key), "lease": KeyRing.single("lease", self.lease_key),
+                "job": KeyRing.single("job", self.job_key), "artifact": KeyRing.single("artifact", signing_key()),
+            }
+        if not self.keys_dir.strip():
+            raise RuntimeError("HOMEREACH_KEYS_DIR is required when HOMEREACH_KEY_SOURCE=files")
+        purposes = ("audit", "lease", "job", "artifact") if self.enable_pilot_prediction else ("audit", "lease", "job")
+        try:
+            return load_rings_dir(self.keys_dir, purposes)
+        except KeyringError as exc:
+            raise RuntimeError(f"key rings: {exc}") from None
     def validate_for_production(self) -> None:
         """Fail at startup, not at first use. Basic sanity applies everywhere; the hardening below applies when env == production."""
         from homereach.retention.purge import RetentionPolicy
@@ -121,13 +146,20 @@ class Settings:
                 self.oidc_config()
             except ValueError as exc:
                 raise RuntimeError(str(exc)) from None
+        if self.key_source not in KEY_SOURCES:
+            raise RuntimeError(f"HOMEREACH_KEY_SOURCE must be one of {', '.join(KEY_SOURCES)}")
+        ring_problem: str | None = None
+        rings: dict[str, KeyRing] = {}
+        if self.key_source == "files":
+            try:
+                rings = self.load_keyrings()
+            except RuntimeError as exc:
+                ring_problem = str(exc)
         if self.env != "production":
+            if ring_problem:
+                raise RuntimeError(ring_problem)
             return
 
-        # With OIDC the development token key is unused, so it is not required (or checked) in production.
-        keys = {"audit": self.audit_key, "lease": self.lease_key, "job": self.job_key}
-        if self.identity != "oidc":
-            keys["auth"] = self.auth_key
         problems: list[str] = []
         if self.identity != "oidc":
             problems.append("production requires HOMEREACH_IDENTITY=oidc (the development token provider is for local use only)")
@@ -137,13 +169,19 @@ class Settings:
                     problems.append(f"oidc {name} must use https")
             if not self.oidc_require_mfa:
                 problems.append("production requires HOMEREACH_OIDC_REQUIRE_MFA to stay on")
-        if any(k.startswith(b"dev-only") for k in keys.values()):
+        # Keys (ID-2): rings loaded from mounted files, never from the environment.
+        if self.key_source != "files":
+            problems.append("production requires HOMEREACH_KEY_SOURCE=files (key rings from mounted secrets, not the environment)")
+        in_env = [n for n in KEY_ENV_VARS if os.environ.get(n)]
+        if in_env:
+            problems.append(f"key material must not be in the environment; remove {', '.join(in_env)}")
+        if ring_problem:
+            problems.append(ring_problem)
+        material = [(p, kid, m) for p, ring in rings.items() for kid, m in ring.material_for_checks()]
+        if any(m.startswith(b"dev-only") for _, _, m in material):
             problems.append("development keys are not allowed in production")
-        short = sorted(n for n, k in keys.items() if len(k) < MIN_PRODUCTION_KEY_BYTES)
-        if short:
-            problems.append(f"keys must be at least {MIN_PRODUCTION_KEY_BYTES} bytes: {', '.join(short)}")
-        if len(set(keys.values())) < len(keys):
-            problems.append(f"{', '.join(sorted(keys))} keys must all be different")
+        if len({m for _, _, m in material}) < len(material):
+            problems.append("every key in every ring must be different (a key must not be reused across purposes or ids)")
         if urlparse(self.database_url).scheme.split("+")[0] not in ("postgresql", "postgres"):
             problems.append("production requires a PostgreSQL database (SQLite is for local development and tests)")
         problems.extend(p for o in self.allowed_origins if (p := _origin_problem(o)) is not None)

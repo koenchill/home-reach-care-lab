@@ -11,6 +11,7 @@ exercised against a real environment.
 | [lone-worker.md](lone-worker.md) | Missed safety check-in escalation | #10, #39 |
 | [reconciliation.md](reconciliation.md) | Counts mismatch, pending bookings, identity reviews | #24, #33 |
 | [backup-restore.md](backup-restore.md) | Restore, recovery fencing, RPO/RTO | #22, #41 |
+| [key-rotation.md](key-rotation.md) | Planned and emergency rotation of signing keys | #43 |
 | [model-rollback.md](model-rollback.md) | Turn scoring off or back to shadow | #18, #37 |
 | [degraded-modes.md](degraded-modes.md) | What to do per failed dependency | #22 |
 

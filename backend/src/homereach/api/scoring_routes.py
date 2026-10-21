@@ -112,7 +112,7 @@ def open_job_ctx(request: Request) -> Iterator[Ctx]:
     claim = decode_claim(header)
     with st.session_factory() as s:  # the epoch is deployment-wide, so no tenant context is needed to read it
         min_epoch = epoch.effective_epoch(s, st.settings.recovery_epoch)
-    principal = PM.principal_from_claim(claim, st.settings.job_key, now, min_epoch)
+    principal = PM.principal_from_claim(claim, st.keys["job"], now, min_epoch)
     corr = request.state.request_id
     with tenant_session(st.session_factory, principal.tenant_id) as s:
         yield Ctx(request, s, principal, now, corr)

@@ -7,8 +7,6 @@ wrong-assignment actions, revoked sessions and altered job claims, with no side 
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -16,6 +14,7 @@ from typing import Any
 
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.security.keyring import KeyRing, as_ring
 
 SENSITIVITY_ORDER = {"standard": 0, "restricted": 1, "specially_protected": 2}
 MAX_EMERGENCY = timedelta(hours=4)
@@ -219,25 +218,29 @@ class JobClaim:
     expires_at: datetime
     signature: str = ""
     epoch: int = 0  # recovery epoch the claim was issued under; part of the signed payload
+    kid: str = ""  # id of the key that signed it (ID-2); part of the signed payload, empty for the single unnamed development key
 
     def payload(self) -> bytes:
-        return json.dumps(
-            {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat(),
-             "epoch": self.epoch},
-            sort_keys=True,
-        ).encode()
+        body = {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat(),
+                "epoch": self.epoch}
+        if self.kid:  # absent when empty, so claims signed before key ids existed still verify
+            body["kid"] = self.kid
+        return json.dumps(body, sort_keys=True).encode()
 
 
-def sign_claim(claim: JobClaim, key: bytes) -> JobClaim:
-    sig = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
-    return JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, sig, claim.epoch)
+def sign_claim(claim: JobClaim, key: bytes | KeyRing) -> JobClaim:
+    """Sign with the ring's active key (or the single key given). The key id travels inside the signed payload."""
+    ring = as_ring(key, "job")
+    unsigned = JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, "", claim.epoch, ring.active_id)
+    _, sig = ring.sign(unsigned.payload())
+    return JobClaim(unsigned.job_id, unsigned.tenant_id, unsigned.command, unsigned.expires_at, sig, unsigned.epoch, unsigned.kid)
 
 
-def principal_from_claim(claim: JobClaim, key: bytes, now: datetime, min_epoch: int = 0) -> Principal:
+def principal_from_claim(claim: JobClaim, key: bytes | KeyRing, now: datetime, min_epoch: int = 0) -> Principal:
     """`min_epoch` is the current recovery epoch. Restores advance it, so a claim issued before the restore is refused even
-    if it is validly signed and unexpired (recovery fencing, Appendix A #41). The epoch is signed, so it cannot be raised by hand."""
-    expected = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, claim.signature):
+    if it is validly signed and unexpired (recovery fencing, Appendix A #41). The epoch is signed, so it cannot be raised by hand.
+    A claim signed by a key that has been removed from the ring is refused like any other bad signature."""
+    if not as_ring(key, "job").verify(claim.kid, claim.payload(), claim.signature):
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim signature invalid")
     if claim.epoch < min_epoch:
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim predates the current recovery epoch")

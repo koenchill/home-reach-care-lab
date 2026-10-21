@@ -19,9 +19,17 @@ from homereach.persistence import scores as SC
 from homereach.policy import matrix as PM
 from homereach.scoring import experiment as EX
 from homereach.scoring import monitoring as MON
-from homereach.scoring.artifact import REGISTRY_FILE, LoadedModel, ModelLoadError, load_model
+from homereach.scoring.artifact import (
+    DEV_KEY_ID,
+    DEV_SIGNING_KEY,
+    REGISTRY_FILE,
+    LoadedModel,
+    ModelLoadError,
+    load_model,
+)
 
 from .apihelp import JOB_KEY, NOW, TENANT, Env
+from .keyfiles import make_key_dir, write_ring
 
 REG = str(Path(__file__).resolve().parents[2] / "science" / "artifacts" / "registry")
 PRED = "/internal/v1/predictions"
@@ -85,13 +93,15 @@ def test_tampering_wrong_key_and_policy_failures_are_refused(tmp_path):
         load_model(tmp_path / "missing", NOW, "dev")
 
 
-def test_production_app_refuses_to_start_with_demo_model():
+def test_production_app_refuses_to_start_with_demo_model(tmp_path):
+    keys = make_key_dir(tmp_path, purposes=("audit", "lease", "job"))
+    write_ring(keys, "artifact", DEV_KEY_ID, DEV_SIGNING_KEY)  # the artifact verifies, so it is the approval policy that must refuse
     engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    s = Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(), auth_key=b"a" * 32,
-                 audit_key=b"b" * 32, lease_key=b"c" * 32, job_key=b"d" * 32, enable_pilot_prediction=True, registry_dir=REG,
+    s = Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(),
+                 key_source="files", keys_dir=str(keys), enable_pilot_prediction=True, registry_dir=REG,
                  identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
                  oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
-    with pytest.raises(ModelLoadError):
+    with pytest.raises(ModelLoadError, match="independent approval"):
         create_app(s, engine=engine, check_schema=False)  # the schema check has its own tests; here the model must be what refuses
 
 
