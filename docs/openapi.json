@@ -1,6 +1,28 @@
 {
   "components": {
     "schemas": {
+      "AdvanceEpochIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_epoch": {
+            "minimum": 0.0,
+            "title": "Expected Epoch",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_epoch",
+          "rationale"
+        ],
+        "title": "AdvanceEpochIn",
+        "type": "object"
+      },
       "ArmIn": {
         "additionalProperties": false,
         "properties": {
@@ -2159,6 +2181,68 @@
           }
         },
         "summary": "Degraded Modes"
+      }
+    },
+    "/api/v1/system/recovery-epoch": {
+      "get": {
+        "description": "Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value.",
+        "operationId": "get_recovery_epoch_api_v1_system_recovery_epoch_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Recovery Epoch Api V1 System Recovery Epoch Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Recovery Epoch"
+      }
+    },
+    "/api/v1/system/recovery-epoch/advance": {
+      "post": {
+        "description": "Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.\n`expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.",
+        "operationId": "advance_recovery_epoch_api_v1_system_recovery_epoch_advance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvanceEpochIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Advance Recovery Epoch Api V1 System Recovery Epoch Advance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Advance Recovery Epoch"
       }
     },
     "/api/v1/visits/{appointment_id}/check-ins": {

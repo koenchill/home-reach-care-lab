@@ -141,3 +141,16 @@ def test_scoring_tables_have_forced_row_level_security(pg):
             "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN "
             "('score_instance','experiment_def','experiment_assignment','intervention_log')").all()
     assert len(rows) == 4 and all(r[1] and r[2] for r in rows), rows
+
+
+def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
+    e = Env(url=PG_URL)
+    e.init()
+    r = e.call("POST", "/system/recovery-epoch/advance", "admin", json={"expected_epoch": 0, "rationale": "pg check"})
+    assert r.status_code == 200 and r.json()["stored"] == 1
+    assert e.call("POST", "/system/recovery-epoch/advance", "admin", json={"expected_epoch": 0, "rationale": "x"}).status_code == 409
+    with pg.connect() as c:
+        cols = {row[0] for row in c.exec_driver_sql(
+            "SELECT column_name FROM information_schema.columns WHERE table_name='system_state'")}
+        assert "tenant_id" not in cols
+        assert c.exec_driver_sql("SELECT value FROM system_state WHERE key='recovery_epoch'").scalar() == 1

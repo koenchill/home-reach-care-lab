@@ -18,6 +18,7 @@ from homereach.domain import offline as OFF
 from homereach.domain import readiness as RD
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence import services as svc
 from homereach.policy import matrix as PM
@@ -115,6 +116,11 @@ class EmptyIn(Strict):
     pass
 
 
+class AdvanceEpochIn(Strict):
+    expected_epoch: int = Field(ge=0)
+    rationale: str = Field(min_length=1, max_length=500)
+
+
 # ---- views ---------------------------------------------------------------------------------------
 def _age_days(ref: M.Referral, now: datetime) -> float:
     return round((now - ref.received_at).total_seconds() / 86400, 1)
@@ -197,6 +203,26 @@ def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
     if t:
         t.initialized_at = None
     return {"reset": True}
+
+
+@router.get("/system/recovery-epoch")
+def get_recovery_epoch(ctx: CtxDep) -> dict:
+    """Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value."""
+    ctx.authorize("admin.recovery_epoch_read", None, PM.ADMIN)
+    stored = epoch.stored_epoch(ctx.session)
+    floor = ctx.app_state.settings.recovery_epoch
+    return {"epoch": max(stored, floor), "stored": stored, "configured_floor": floor}
+
+
+@router.post("/system/recovery-epoch/advance")
+def advance_recovery_epoch(body: AdvanceEpochIn, ctx: CtxDep) -> dict:
+    """Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.
+    `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice."""
+    ctx.authorize("admin.recovery_epoch_advance", None, PM.ADMIN,
+                  details={"expected_epoch": body.expected_epoch, "rationale": body.rationale})
+    new = epoch.advance_epoch(ctx.session, body.expected_epoch, ctx.actor, ctx.now)
+    floor = ctx.app_state.settings.recovery_epoch
+    return {"epoch": max(new, floor), "stored": new, "configured_floor": floor}
 
 
 # ---- referrals -----------------------------------------------------------------------------------
