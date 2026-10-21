@@ -17,16 +17,23 @@ Secrets (keys, database URL) come from a secret manager or the platform's secret
 | `HOMEREACH_DATABASE_URL` | local SQLite file | Must be PostgreSQL (`postgresql+psycopg://...`). SQLite is refused |
 | `HOMEREACH_MIGRATIONS_DIR` | `./migrations`, then the source checkout | Folder with Alembic `versions/`. If none is found the API cannot verify the schema and refuses to start |
 
-## Keys
+## Keys (ID-2)
 
-| Variable | Default | Production rule |
+Every key that signs something (audit records, offline leases, job claims, model artifacts) lives in a **key ring**: one or more keys with ids, one of them active. New values are signed by the active key and carry its id, so a key can be rotated without invalidating what it already signed. Design and limits: `docs/adr/0005-key-management.md`. Procedure: `docs/runbooks/key-rotation.md`.
+
+| Variable | Default | Rule |
 | --- | --- | --- |
-| `HOMEREACH_AUTH_KEY` | `dev-only-auth-key` | Signs the **development** token port only. Not used, and not required, when `HOMEREACH_IDENTITY=oidc` |
-| `HOMEREACH_AUDIT_HMAC_KEY` | `dev-only-audit-key` | At least 32 bytes, not starting with `dev-only`, different from the other keys |
-| `HOMEREACH_LEASE_KEY` | `dev-only-lease-key` | Same |
-| `HOMEREACH_JOB_KEY` | `dev-only-job-key` | Same |
-| `HOMEREACH_REGISTRY_SIGNING_KEY` | development signing key | Model artifacts signed with the development key are refused in production |
+| `HOMEREACH_KEY_SOURCE` | `env` | `env` is one unnamed key per purpose, for development and tests. `files` reads key rings from `HOMEREACH_KEYS_DIR`. **Production requires `files`** |
+| `HOMEREACH_KEYS_DIR` | none | Folder of mounted secrets, one sub-folder per purpose (`audit`, `lease`, `job`, and `artifact` when `HOMEREACH_ENABLE_PILOT_PREDICTION=1`). Each holds `keyring.json` (`{"active": "<id>", "keys": ["<id>", ...]}`, oldest first) and one `<id>.key` file per key (base64, at least 32 bytes decoded). Manage it with `python -m homereach.security.keyring` |
+| `HOMEREACH_AUTH_KEY` | `dev-only-auth-key` | Signs the **development** token port only. Not used when `HOMEREACH_IDENTITY=oidc` |
+| `HOMEREACH_AUDIT_HMAC_KEY` | `dev-only-audit-key` | `env` source only: the audit key |
+| `HOMEREACH_LEASE_KEY` | `dev-only-lease-key` | `env` source only: the offline lease key |
+| `HOMEREACH_JOB_KEY` | `dev-only-job-key` | `env` source only: the job claim key |
+| `HOMEREACH_REGISTRY_SIGNING_KEY` | development signing key | `env` source only: the model artifact key. Artifacts signed with the development key are refused in production |
 
+In production, none of the four key variables above may be set at all (startup names the variable and refuses). Startup also
+refuses a ring that cannot be read, a key shorter than 32 bytes, a key starting with `dev-only`, and any key used twice
+(across purposes or ids). Rings are read at startup, so a rotation takes effect on restart.
 ## Identity (ID-1)
 
 `HOMEREACH_IDENTITY=dev-token` (default) is the local HS256 port and is **refused in production**. `oidc` validates tokens from
@@ -103,8 +110,8 @@ docker build -t homereach-api backend
 docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api alembic upgrade head
 # 2. check
 docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api python -m homereach.persistence.schema_version
-# 3. serve (settings per the tables above; production refuses unsafe ones)
-docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e HOMEREACH_ENV=production ... homereach-api
+# 3. serve (settings per the tables above; production refuses unsafe ones). Key rings are mounted read-only, never passed as variables:
+docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -v /path/to/keys:/run/homereach/keys:ro -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/run/homereach/keys -e HOMEREACH_ENV=production ... homereach-api
 ```
 
 - One process per container; scale with replicas. Rate limits are per instance until OPS-4.

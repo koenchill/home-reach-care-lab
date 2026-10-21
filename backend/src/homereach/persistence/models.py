@@ -239,6 +239,7 @@ class AuditEventRow(Base):
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+    key_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # which ring key sealed the record (ID-2)
 
 
 class AccessDisclosureLog(Base):

@@ -15,6 +15,7 @@ from homereach.api.settings import Settings
 from homereach.persistence import schema_version as sv
 
 from .apihelp import Env
+from .keyfiles import shared_key_dir
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
@@ -99,7 +100,7 @@ def test_describe_names_revisions_only():
 # ---- startup refusal -----------------------------------------------------------------------------------------------
 def prod_settings() -> Settings:
     return Settings(env="production", database_url="postgresql+psycopg://svc@db.internal/homereach", allowed_origins=(),
-                    auth_key=b"a" * 32, audit_key=b"b" * 32, lease_key=b"c" * 32, job_key=b"d" * 32,
+                    key_source="files", keys_dir=shared_key_dir(),
                     identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
                     oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
 

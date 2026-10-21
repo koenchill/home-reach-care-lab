@@ -1,0 +1,43 @@
+"""Helpers: key-ring directories in the layout the files provider reads (ID-2). Keys are random per call."""
+
+from __future__ import annotations
+
+import base64
+import json
+import tempfile
+from pathlib import Path
+
+from homereach.security.keyring import PURPOSES, add_key
+
+
+def make_key_dir(root: Path, kid: str = "k1", purposes: tuple[str, ...] = PURPOSES) -> Path:
+    for purpose in purposes:
+        add_key(root, purpose, kid)
+    return root
+
+
+def manifest(root: Path, purpose: str) -> dict:
+    return json.loads((root / purpose / "keyring.json").read_text(encoding="utf-8"))
+
+
+def key_text(root: Path, purpose: str, kid: str) -> str:
+    return (root / purpose / f"{kid}.key").read_text(encoding="ascii")
+
+
+_SHARED: Path | None = None
+
+
+def shared_key_dir() -> str:
+    """One throwaway directory of valid key rings for tests that only need production settings to be valid."""
+    global _SHARED
+    if _SHARED is None:
+        _SHARED = make_key_dir(Path(tempfile.mkdtemp(prefix="homereach-keys-")))
+    return str(_SHARED)
+
+
+def write_ring(root: Path, purpose: str, kid: str, material: bytes) -> None:
+    """A ring holding exactly this key (for tests that need a particular key, such as the development artifact key)."""
+    directory = root / purpose
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{kid}.key").write_text(base64.b64encode(material).decode(), encoding="ascii")
+    (directory / "keyring.json").write_text(json.dumps({"active": kid, "keys": [kid]}), encoding="utf-8")
