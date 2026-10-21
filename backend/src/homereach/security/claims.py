@@ -22,9 +22,6 @@ audit store is a deployment step, and attributing a claim to an authenticated pe
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
-import os
 import re
 import sys
 from datetime import UTC, datetime, timedelta
@@ -33,6 +30,7 @@ from pathlib import Path
 from homereach.domain.errors import DomainError
 from homereach.policy import matrix as PM
 
+from . import chainlog
 from .keyring import BaseRing, KeyringError, load_ring_dir
 
 MAX_TTL = timedelta(hours=1)  # claims are for minutes; the ADR says up to an hour
@@ -59,57 +57,22 @@ def issue_claim(ring: BaseRing, *, job_id: str, tenant: str, command: str, ttl: 
     return PM.sign_claim(PM.JobClaim(job_id, tenant, command, now + ttl, epoch=epoch), ring)
 
 
-# ---- issuance log: append-only, hash-chained ---------------------------------------------------------------------
-def _digest(body: dict) -> str:
-    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
-def _last_hash(path: Path) -> tuple[int, str]:
-    if not path.exists():
-        return 0, ""
-    last = None
-    with path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            if line.strip():
-                last = line
-    if last is None:
-        return 0, ""
-    rec = json.loads(last)
-    return int(rec["seq"]), str(rec["hash"])
-
-
+# ---- issuance log: append-only, hash-chained (security/chainlog.py) -------------------------------------------------
 def log_issue(path: str | Path, claim: PM.JobClaim, operator: str, now: datetime) -> dict:
     """Append one record. The log never holds the claim's signature, only what was granted."""
-    path = Path(path)
-    seq, prev = _last_hash(path)
-    body = {"seq": seq + 1, "at": now.isoformat(), "operator": operator, "job": claim.job_id, "tenant": claim.tenant_id,
-            "command": claim.command, "expires": claim.expires_at.isoformat(), "epoch": claim.epoch, "kid": claim.kid, "prev": prev}
-    rec = {**body, "hash": _digest(body)}
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec, sort_keys=True) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
-    return rec
+    try:
+        return chainlog.append(path, {"at": now.isoformat(), "operator": operator, "job": claim.job_id, "tenant": claim.tenant_id,
+                                      "command": claim.command, "expires": claim.expires_at.isoformat(), "epoch": claim.epoch,
+                                      "kid": claim.kid})
+    except chainlog.ChainLogError as exc:
+        raise ClaimIssueError(str(exc)) from None
 
 
 def verify_log(path: str | Path) -> int:
-    """Number of records, or raises ClaimIssueError naming the first record that does not chain."""
-    prev, count = "", 0
-    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            rec = json.loads(line)
-            claimed = rec.pop("hash")
-        except (ValueError, KeyError, AttributeError):
-            raise ClaimIssueError(f"line {n}: not a log record") from None
-        count += 1
-        if rec.get("seq") != count or rec.get("prev") != prev or _digest(rec) != claimed:
-            raise ClaimIssueError(f"record {count} (line {n}) does not chain: the log was changed, reordered or truncated before it")
-        prev = claimed
-    return count
-
+    try:
+        return chainlog.verify(path)
+    except chainlog.ChainLogError as exc:
+        raise ClaimIssueError(str(exc)) from None
 
 # ---- command line -------------------------------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:

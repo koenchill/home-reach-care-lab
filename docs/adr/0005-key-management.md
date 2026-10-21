@@ -10,7 +10,7 @@ Status: accepted for the synthetic prototype as an **interim** design. The manag
 | `audit` | Each audit record is sealed with an HMAC chained to the previous record | API and jobs (append), auditors (verify) | Years: the chain must verify for the whole retention period |
 | `lease` | Offline authorization leases for field devices | API | One shift |
 | `job` | Job claims for background workers (command, tenant, expiry, recovery epoch) | The claim issuer signs (private key); API and workers verify (public keys only) | Minutes to an hour |
-| `artifact` | The model artifact digest | Release pipeline (sign), API (verify) | Until the model expires (90 days) |
+| `artifact` | The model artifact digest | Release pipeline signs (private key); API verifies (public keys only) | Until the model expires (90 days) |
 
 The development token key (`HOMEREACH_AUTH_KEY`) is not a production key: production uses the identity provider (ADR-0004).
 
@@ -64,7 +64,16 @@ to replace it and lose the ability to verify anything it had signed, which for t
    against an API-side folder and `verify-log` checks the chain. Tests show that holding everything the API holds (its public
    keys, its key ids) is not enough to make an accepted claim. Issuer key rotation is the same add, activate, retire order, with
    the public key copied to the API side first (`add-public`).
-12. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
+12. **Model artifacts are signed by the release pipeline's private key (GOV-7 mechanism).** In production the `artifact` ring must be
+   Ed25519 and unable to sign, and `load_model` refuses any other ring, an artifact whose signature algorithm label does not match
+   the ring, the development key, and any model without an `approved` status. `python -m homereach.scoring.release sign` is the
+   pipeline's step: it checks the artifact would load (digest, feature contract, golden vectors), refuses an `approved` model whose
+   record lacks `approved_by` and `approved_at`, signs the digest, and logs the signature in a hash-chained log before writing the
+   file. The approval record is part of the signed digest, so it cannot be edited after release. A signed artifact still has to be
+   *earned*: the tool does not approve anything, and the independent review that produces the approval record is a human gate
+   (GOV-7) that no code here replaces. The committed demo artifact stays HMAC-signed with the development key, so development and
+   the frozen digest are unchanged, and it is refused in production by the ring rule before approval is even looked at.
+13. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
    key, never reuses an id, refuses to remove the active key, and prints ids only.
 
 ## What this does not solve
@@ -75,9 +84,9 @@ to replace it and lose the ability to verify anything it had signed, which for t
 - **Audit history depends on old keys staying secret.** An attacker who gets a retired audit key can rewrite the chain from the
   first record sealed with it, unless the chain head is anchored somewhere they cannot reach. Anchoring (periodic head hashes
   to write-once storage) is the fix and is listed in the roadmap.
-- **Model signing is still symmetric.** Anyone who can verify can also sign. The better design is a signature the API can check
-  but not make (public-key signatures, private key only in the release pipeline). It needs a change to the artifact format and
-  the independent model review (GOV-7), so it is left for then. The key id mechanism here carries over unchanged.
+- **A signature is only as good as the review behind it.** Signing proves that the release key holder released these exact bytes. It does
+  not prove the model is safe: that is GOV-7 (independent clinical, privacy and model review), which is not done and not replaceable by
+  code. Until a real reviewer's approval record exists, production refuses every model.
 - **Reload depends on the mount.** A secrets mount may take a while to show a changed file, so allow for that between the steps of a rotation.
 - **Claims are not tied to a particular worker.** A compromised worker or API can no longer make claims, but a stolen claim works for
   whoever presents it until it expires (an hour at most, one command, one tenant). Binding a claim to an authenticated worker needs a

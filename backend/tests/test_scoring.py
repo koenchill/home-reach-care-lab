@@ -21,8 +21,6 @@ from homereach.policy import matrix as PM
 from homereach.scoring import experiment as EX
 from homereach.scoring import monitoring as MON
 from homereach.scoring.artifact import (
-    DEV_KEY_ID,
-    DEV_SIGNING_KEY,
     REGISTRY_FILE,
     LoadedModel,
     ModelLoadError,
@@ -30,7 +28,7 @@ from homereach.scoring.artifact import (
 )
 
 from .apihelp import JOB_KEY, NOW, TENANT, Env
-from .keyfiles import make_key_dir, write_ring
+from .keyfiles import make_key_dir
 
 REG = str(Path(__file__).resolve().parents[2] / "science" / "artifacts" / "registry")
 PRED = "/internal/v1/predictions"
@@ -94,17 +92,48 @@ def test_tampering_wrong_key_and_policy_failures_are_refused(tmp_path):
         load_model(tmp_path / "missing", NOW, "dev")
 
 
-def test_production_app_refuses_to_start_with_demo_model(tmp_path):
-    keys = make_key_dir(tmp_path, purposes=("audit", "lease", "job"), production=True)
-    write_ring(keys, "artifact", DEV_KEY_ID, DEV_SIGNING_KEY)  # the artifact verifies, so it is the approval policy that must refuse
-    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    s = Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(),
-                 key_source="files", keys_dir=str(keys), enable_pilot_prediction=True, registry_dir=REG,
-                 identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
-                 oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
-    with pytest.raises(ModelLoadError, match="independent approval"):
-        create_app(s, engine=engine, check_schema=False)  # the schema check has its own tests; here the model must be what refuses
+def _released(tmp_path: Path, keys: Path, **approval) -> str:
+    """A copy of the committed artifact, optionally with an approval record, signed by the release pipeline's private key."""
+    from homereach.scoring import release
+    from homereach.security import keyring as kr
 
+    from .keyfiles import issuer_dir
+
+    artifact = json.loads((Path(REG) / REGISTRY_FILE).read_text(encoding="utf-8"))
+    artifact["approval"] = {**artifact["approval"], **approval}
+    signed = release.sign_artifact(artifact, kr.load_ring_dir(issuer_dir(keys), "artifact"), recompute_digest=True)
+    out = tmp_path / "registry"
+    out.mkdir()
+    (out / REGISTRY_FILE).write_text(json.dumps(signed), encoding="utf-8")
+    return str(out)
+
+
+def _production_settings(keys: Path, registry: str) -> Settings:
+    return Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(),
+                    key_source="files", keys_dir=str(keys), enable_pilot_prediction=True, registry_dir=registry,
+                    identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
+                    oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
+
+
+def test_production_app_refuses_to_start_with_demo_model(tmp_path):
+    keys = make_key_dir(tmp_path / "keys", purposes=("audit", "lease", "job", "artifact"), production=True)
+    registry = _released(tmp_path, keys)  # properly signed, so it is the approval policy that must refuse
+    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    with pytest.raises(ModelLoadError, match="independent approval"):
+        create_app(_production_settings(keys, registry), engine=engine, check_schema=False)  # the schema check has its own tests
+
+
+def test_production_app_serves_a_released_approved_model_and_only_that(tmp_path):
+    keys = make_key_dir(tmp_path / "keys", purposes=("audit", "lease", "job", "artifact"), production=True)
+    registry = _released(tmp_path, keys, status="approved", approved_by="reviewer-1", approved_at="2026-10-01T00:00:00+00:00")
+    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    app = create_app(_production_settings(keys, registry), engine=engine, check_schema=False)
+    assert app.state.model is not None and not app.state.model.demo_only
+    assert not app.state.keys["artifact"].can_sign
+
+    # the development-signed artifact, which anyone with the repository could have made, is refused by the same deployment
+    with pytest.raises(ModelLoadError, match="signature"):
+        create_app(_production_settings(keys, REG), engine=engine, check_schema=False)
 
 def test_model_expires_and_validates_inputs():
     m = load_model(REG, NOW, "dev")

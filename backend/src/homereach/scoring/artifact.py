@@ -21,7 +21,7 @@ from typing import Any
 import homereach_features as FL
 
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.security.keyring import KeyRing, as_ring
+from homereach.security.keyring import BaseRing, as_ring
 
 SCHEMA = "homereach.model-artifact/1"
 REGISTRY_FILE = "booking_model.json"
@@ -117,16 +117,18 @@ def _score(a: dict, v: dict[str, int]) -> float:
     return 1.0 / (1.0 + math.exp(-t))
 
 
-def verify(artifact: dict, key: bytes | KeyRing) -> None:
+SIGNATURE_ALGS = {"hmac-sha256": "HMAC-SHA256", "ed25519": "Ed25519"}  # ring algorithm -> the name the artifact records
+
+
+def check_content(artifact: dict) -> str:
+    """Everything about an artifact that does not depend on a key: schema, content digest, the feature contract and that the serving
+    math reproduces the golden vectors. Returns the digest. Used by `verify` and by the release signer, so a model is never signed
+    unless it would load."""
     body = {k: v for k, v in artifact.items() if k not in ("digest_sha256", "signature")}
     if artifact.get("schema") != SCHEMA:
         raise ModelLoadError("unknown artifact schema")
     if canonical_digest(body) != artifact.get("digest_sha256"):
         raise ModelLoadError("artifact digest mismatch (content changed)")
-    sig = str(artifact.get("signature", {}).get("value", ""))
-    kid = str(artifact.get("signature", {}).get("key_id", ""))  # picks the key; the digest it signs is what is trusted
-    if not as_ring(key, "artifact").verify(kid, artifact["digest_sha256"].encode(), sig):
-        raise ModelLoadError("artifact signature invalid")
     try:  # the model must have been trained against the feature definition this service serves
         FL.check_artifact_contract(artifact)
     except FL.FeatureError as e:
@@ -135,19 +137,39 @@ def verify(artifact: dict, key: bytes | KeyRing) -> None:
         got = _score(artifact, {f: int(g["features"][f]) for f in artifact["features"]})
         if abs(got - g["expected_probability"]) > 5e-6:
             raise ModelLoadError("golden vector mismatch (serving math drifted from training)")
+    return artifact["digest_sha256"]
 
 
-def load_model(registry_dir: str | Path, now: datetime, env: str, key: bytes | KeyRing | None = None) -> LoadedModel:
+def verify(artifact: dict, key: bytes | BaseRing) -> None:
+    body = {k: v for k, v in artifact.items() if k not in ("digest_sha256", "signature")}
+    if artifact.get("schema") != SCHEMA:
+        raise ModelLoadError("unknown artifact schema")
+    if canonical_digest(body) != artifact.get("digest_sha256"):
+        raise ModelLoadError("artifact digest mismatch (content changed)")
+    ring = as_ring(key, "artifact")
+    signature = artifact.get("signature", {})
+    sig = str(signature.get("value", ""))
+    kid = str(signature.get("key_id", ""))  # picks the key; the digest it signs is what is trusted
+    if not ring.verify(kid, artifact["digest_sha256"].encode(), sig):
+        raise ModelLoadError("artifact signature invalid")
+    if signature.get("alg") != SIGNATURE_ALGS.get(ring.algorithm):
+        raise ModelLoadError("artifact signature algorithm does not match the key ring")
+    check_content(artifact)
+
+def load_model(registry_dir: str | Path, now: datetime, env: str, key: bytes | BaseRing | None = None) -> LoadedModel:
     path = Path(registry_dir) / REGISTRY_FILE
     try:
         artifact = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise ModelLoadError(f"cannot read model artifact: {type(e).__name__}") from None
-    verify(artifact, key or signing_key())
+    ring = as_ring(key or signing_key(), "artifact")
+    verify(artifact, ring)
     status = artifact.get("approval", {}).get("status")
     if status not in SERVABLE_STATUSES:
         raise ModelLoadError(f"approval status '{status}' is not servable")
     if env == "production":
+        if ring.algorithm != "ed25519" or ring.can_sign:
+            raise ModelLoadError("production refuses model signatures that are not public-key signatures checked by a ring that cannot sign")
         if status != "approved":
             raise ModelLoadError("production refuses a model without an independent approval record")
         if artifact.get("signature", {}).get("key_id") == DEV_KEY_ID:
