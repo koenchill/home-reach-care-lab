@@ -95,6 +95,16 @@ groups:
           summary: "Someone took break-glass (emergency) access in the last 10 minutes"
           runbook: docs/runbooks/break-glass.md
 
+      - alert: RecoveryEpochBehind
+        # The database holds a lower epoch than the deployment has used, which is what a restore from an older backup looks like.
+        # Job claims issued in the lost period are not fenced until someone advances the epoch.
+        expr: homereach_recovery_epoch_behind > 0
+        for: 5m
+        labels: {severity: page, sli: recovery_epoch_behind}
+        annotations:
+          summary: "The database recovery epoch is behind what this deployment has used (restore not fenced)"
+          runbook: docs/runbooks/backup-restore.md
+
   - name: homereach-meta
     rules:
       # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source

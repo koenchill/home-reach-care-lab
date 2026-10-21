@@ -275,20 +275,23 @@ def release_legal_hold(hold_id: str, body: LegalHoldReleaseIn, ctx: CtxDep) -> d
 def get_recovery_epoch(ctx: CtxDep) -> dict:
     """Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value."""
     ctx.authorize("admin.recovery_epoch_read", None, PM.ADMIN)
-    stored = epoch.stored_epoch(ctx.session)
-    floor = ctx.app_state.settings.recovery_epoch
-    return {"epoch": max(stored, floor), "stored": stored, "configured_floor": floor}
+    st = epoch.check(ctx.app_state, epoch.stored_epoch(ctx.session))
+    return {"epoch": max(st.stored, st.floor), "stored": st.stored, "configured_floor": st.floor, "behind": st.behind}
 
 
 @router.post("/system/recovery-epoch/advance")
 def advance_recovery_epoch(body: AdvanceEpochIn, ctx: CtxDep) -> dict:
-    """Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.
-    `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice."""
+    """Run once after every restore, before workers start. Moves the epoch to one above the highest epoch known (the stored value,
+    the configured floor, or anything this instance has seen), which kills older job claims. After an ordinary advance that is one
+    step. `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice."""
     ctx.authorize("admin.recovery_epoch_advance", None, PM.ADMIN,
                   details={"expected_epoch": body.expected_epoch, "rationale": body.rationale})
-    new = epoch.advance_epoch(ctx.session, body.expected_epoch, ctx.actor, ctx.now)
-    floor = ctx.app_state.settings.recovery_epoch
-    return {"epoch": max(new, floor), "stored": new, "configured_floor": floor}
+    app = ctx.app_state
+    known = max(app.settings.recovery_epoch, getattr(app, "epoch_seen", 0))
+    new = epoch.advance_epoch(ctx.session, body.expected_epoch, ctx.actor, ctx.now, known)
+    app.epoch_seen = max(known, new)
+    floor = app.settings.recovery_epoch
+    return {"epoch": max(new, floor), "stored": new, "configured_floor": floor, "behind": False}
 
 
 # ---- referrals -----------------------------------------------------------------------------------

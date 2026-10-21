@@ -2826,7 +2826,7 @@
     },
     "/api/v1/system/recovery-epoch/advance": {
       "post": {
-        "description": "Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.\n`expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.",
+        "description": "Run once after every restore, before workers start. Moves the epoch to one above the highest epoch known (the stored value,\nthe configured floor, or anything this instance has seen), which kills older job claims. After an ordinary advance that is one\nstep. `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.",
         "operationId": "advance_recovery_epoch_api_v1_system_recovery_epoch_advance_post",
         "requestBody": {
           "content": {

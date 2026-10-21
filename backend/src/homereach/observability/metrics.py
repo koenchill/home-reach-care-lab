@@ -192,6 +192,9 @@ class AppMetrics:
                                           "Actions that were allowed only because of a break-glass grant.")
         self.break_glass_overdue = r.gauge("homereach_break_glass_reviews_overdue",
                                            "Break-glass grants not reviewed by their due date (all tenants).")
+        self.epoch_behind = r.gauge("homereach_recovery_epoch_behind",
+                                    "1 if the database recovery epoch is lower than the deployment has used (a restore not yet fenced), else 0.")
+        self.epoch_stored = r.gauge("homereach_recovery_epoch_stored", "The recovery epoch stored in the database.")
         self.sli_measured = r.gauge("homereach_sli_measured", "1 if the SLI is being measured on this instance, 0 if it is a gap.",
                                     ("sli",))
         self.queue_age = r.gauge("homereach_queue_oldest_age_seconds", "Age of the oldest due, unfinished outbox event (all tenants).")
