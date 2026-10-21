@@ -99,7 +99,9 @@ def test_describe_names_revisions_only():
 # ---- startup refusal -----------------------------------------------------------------------------------------------
 def prod_settings() -> Settings:
     return Settings(env="production", database_url="postgresql+psycopg://svc@db.internal/homereach", allowed_origins=(),
-                    auth_key=b"a" * 32, audit_key=b"b" * 32, lease_key=b"c" * 32, job_key=b"d" * 32)
+                    auth_key=b"a" * 32, audit_key=b"b" * 32, lease_key=b"c" * 32, job_key=b"d" * 32,
+                    identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
+                    oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
 
 
 def test_production_refuses_to_start_when_schema_is_not_at_head():

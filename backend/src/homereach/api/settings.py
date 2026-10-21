@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -7,6 +8,7 @@ from urllib.parse import urlparse
 # "production" is the only hardened value. A staging environment should also run with env=production so that it is tested
 # with the same refusals. Any other spelling (for example "prod") is rejected rather than silently running unhardened.
 ENVIRONMENTS = ("dev", "test", "production")
+IDENTITY_MODES = ("dev-token", "oidc")
 MIN_PRODUCTION_KEY_BYTES = 32
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
@@ -65,6 +67,38 @@ class Settings:
     # Optional FLOOR for the recovery epoch. The authoritative value lives in the database (see persistence/epoch.py);
     # this can only raise the bar, never lower it (docs/runbooks/backup-restore.md).
     recovery_epoch: int = field(default_factory=lambda: _env_int("HOMEREACH_RECOVERY_EPOCH", 0))
+    # Identity (ID-1). "dev-token" is the local HS256 port and is refused in production; "oidc" validates the organisation's
+    # identity-provider tokens. Reference: docs/configuration.md and docs/adr/0004-oidc-identity.md.
+    identity: str = field(default_factory=lambda: os.environ.get("HOMEREACH_IDENTITY", "dev-token"))
+    oidc_issuer: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_ISSUER", ""))
+    oidc_audience: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_AUDIENCE", ""))
+    oidc_jwks_url: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_JWKS_URL", ""))
+    oidc_algorithms: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_ALGORITHMS", "RS256,ES256"))
+    oidc_tenant_claim: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_TENANT_CLAIM", "tenant"))
+    oidc_roles_claim: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_ROLES_CLAIM", "roles"))
+    oidc_role_map: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_ROLE_MAP", ""))
+    oidc_require_mfa: bool = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_REQUIRE_MFA", "1") != "0")
+    oidc_mfa_amr: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_MFA_AMR", "mfa"))
+    oidc_leeway_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_LEEWAY_SECONDS", 60))
+    oidc_max_token_lifetime_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS", 3600))
+
+    def oidc_config(self):
+        """The validated OIDC configuration. Raises ValueError naming the problem, never echoing configured values."""
+        from .oidc import OidcConfig
+
+        try:
+            role_map = json.loads(self.oidc_role_map) if self.oidc_role_map.strip() else {}
+        except json.JSONDecodeError:
+            raise ValueError("HOMEREACH_OIDC_ROLE_MAP must be a JSON object of text to text") from None
+        if not isinstance(role_map, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in role_map.items()):
+            raise ValueError("HOMEREACH_OIDC_ROLE_MAP must be a JSON object of text to text")
+        split = lambda s: tuple(x.strip() for x in s.split(",") if x.strip())  # noqa: E731
+        return OidcConfig(
+            issuer=self.oidc_issuer, audience=self.oidc_audience, jwks_url=self.oidc_jwks_url, role_map=role_map,
+            algorithms=split(self.oidc_algorithms), tenant_claim=self.oidc_tenant_claim, roles_claim=self.oidc_roles_claim,
+            require_mfa=self.oidc_require_mfa, mfa_amr=frozenset(split(self.oidc_mfa_amr)),
+            leeway_seconds=self.oidc_leeway_seconds, max_token_lifetime_seconds=self.oidc_max_token_lifetime_seconds,
+        )
 
     def validate_for_production(self) -> None:
         """Fail at startup, not at first use. Basic sanity applies everywhere; the hardening below applies when env == production."""
@@ -80,18 +114,36 @@ class Settings:
                 raise RuntimeError(f"{name} must be at least 1")
         if self.recovery_epoch < 0:
             raise RuntimeError("recovery_epoch must not be negative")
+        if self.identity not in IDENTITY_MODES:
+            raise RuntimeError(f"HOMEREACH_IDENTITY must be one of {', '.join(IDENTITY_MODES)}")
+        if self.identity == "oidc":
+            try:
+                self.oidc_config()
+            except ValueError as exc:
+                raise RuntimeError(str(exc)) from None
         if self.env != "production":
             return
 
-        keys = {"auth": self.auth_key, "audit": self.audit_key, "lease": self.lease_key, "job": self.job_key}
+        # With OIDC the development token key is unused, so it is not required (or checked) in production.
+        keys = {"audit": self.audit_key, "lease": self.lease_key, "job": self.job_key}
+        if self.identity != "oidc":
+            keys["auth"] = self.auth_key
         problems: list[str] = []
+        if self.identity != "oidc":
+            problems.append("production requires HOMEREACH_IDENTITY=oidc (the development token provider is for local use only)")
+        else:
+            for name, url in (("issuer", self.oidc_issuer), ("jwks url", self.oidc_jwks_url)):
+                if urlparse(url).scheme != "https":
+                    problems.append(f"oidc {name} must use https")
+            if not self.oidc_require_mfa:
+                problems.append("production requires HOMEREACH_OIDC_REQUIRE_MFA to stay on")
         if any(k.startswith(b"dev-only") for k in keys.values()):
             problems.append("development keys are not allowed in production")
         short = sorted(n for n, k in keys.items() if len(k) < MIN_PRODUCTION_KEY_BYTES)
         if short:
             problems.append(f"keys must be at least {MIN_PRODUCTION_KEY_BYTES} bytes: {', '.join(short)}")
         if len(set(keys.values())) < len(keys):
-            problems.append("auth, audit, lease and job keys must all be different")
+            problems.append(f"{', '.join(sorted(keys))} keys must all be different")
         if urlparse(self.database_url).scheme.split("+")[0] not in ("postgresql", "postgres"):
             problems.append("production requires a PostgreSQL database (SQLite is for local development and tests)")
         problems.extend(p for o in self.allowed_origins if (p := _origin_problem(o)) is not None)

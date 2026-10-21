@@ -26,6 +26,7 @@ from homereach.scoring.artifact import load_model
 from . import readiness
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
+from .oidc import identity_from_settings
 from .routes import router
 from .scoring_routes import internal_router
 from .scoring_routes import router as scoring_router
@@ -73,7 +74,7 @@ def create_app(
     st.engine = engine
     st.session_factory = session_factory(engine)
     st.audit_sink = SqlAuditSink(settings.audit_key)
-    st.identity = identity or HmacIdentity(settings.auth_key)
+    st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))
     st.limiter = RateLimiter(monotonic)
     st.model = None

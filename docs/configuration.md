@@ -21,11 +21,32 @@ Secrets (keys, database URL) come from a secret manager or the platform's secret
 
 | Variable | Default | Production rule |
 | --- | --- | --- |
-| `HOMEREACH_AUTH_KEY` | `dev-only-auth-key` | At least 32 bytes, not starting with `dev-only`, different from the other three. Dev token port only; replaced by OIDC (ID-1) |
-| `HOMEREACH_AUDIT_HMAC_KEY` | `dev-only-audit-key` | Same |
+| `HOMEREACH_AUTH_KEY` | `dev-only-auth-key` | Signs the **development** token port only. Not used, and not required, when `HOMEREACH_IDENTITY=oidc` |
+| `HOMEREACH_AUDIT_HMAC_KEY` | `dev-only-audit-key` | At least 32 bytes, not starting with `dev-only`, different from the other keys |
 | `HOMEREACH_LEASE_KEY` | `dev-only-lease-key` | Same |
 | `HOMEREACH_JOB_KEY` | `dev-only-job-key` | Same |
 | `HOMEREACH_REGISTRY_SIGNING_KEY` | development signing key | Model artifacts signed with the development key are refused in production |
+
+## Identity (ID-1)
+
+`HOMEREACH_IDENTITY=dev-token` (default) is the local HS256 port and is **refused in production**. `oidc` validates tokens from
+the organisation's identity provider; design and limits are in `adr/0004-oidc-identity.md`. The settings below are checked at
+startup in every environment when `oidc` is selected (a problem is named, values are never echoed).
+
+| Variable | Default | Production rule / notes |
+| --- | --- | --- |
+| `HOMEREACH_IDENTITY` | `dev-token` | `dev-token` or `oidc`. Production requires `oidc` |
+| `HOMEREACH_OIDC_ISSUER` | empty | Required. Must equal the token's `iss`. Production: https |
+| `HOMEREACH_OIDC_AUDIENCE` | empty | Required. The token's `aud` must contain it |
+| `HOMEREACH_OIDC_JWKS_URL` | empty | Required. Where the provider publishes signing keys. Production: https; never redirected |
+| `HOMEREACH_OIDC_ROLE_MAP` | empty | Required JSON object `{"<provider group>": "<internal role>"}`. Unmapped groups grant nothing. Targets must be human roles (`system` is refused) |
+| `HOMEREACH_OIDC_ALGORITHMS` | `RS256,ES256` | Comma-separated; only asymmetric algorithms (RS*, PS*, ES*) are accepted |
+| `HOMEREACH_OIDC_TENANT_CLAIM` | `tenant` | Claim holding the tenant id (letters, digits, `.`, `_`, `-`; at most 63 characters) |
+| `HOMEREACH_OIDC_ROLES_CLAIM` | `roles` | Claim holding the provider's groups or roles (a list, or a space-separated string) |
+| `HOMEREACH_OIDC_REQUIRE_MFA` | `1` | `0` turns the MFA check off for local development. Production refuses `0` |
+| `HOMEREACH_OIDC_MFA_AMR` | `mfa` | Comma-separated `amr` values that count as multi-factor. Check what your provider emits |
+| `HOMEREACH_OIDC_LEEWAY_SECONDS` | `60` | Clock-skew allowance, 0 to 300 |
+| `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS` | `3600` | Rejects tokens whose `exp - iat` is longer (bounds how long a revoked session can keep working). 60 to 86400 |
 
 ## Request limits and browser access
 

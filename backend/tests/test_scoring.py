@@ -88,7 +88,9 @@ def test_tampering_wrong_key_and_policy_failures_are_refused(tmp_path):
 def test_production_app_refuses_to_start_with_demo_model():
     engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     s = Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(), auth_key=b"a" * 32,
-                 audit_key=b"b" * 32, lease_key=b"c" * 32, job_key=b"d" * 32, enable_pilot_prediction=True, registry_dir=REG)
+                 audit_key=b"b" * 32, lease_key=b"c" * 32, job_key=b"d" * 32, enable_pilot_prediction=True, registry_dir=REG,
+                 identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
+                 oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
     with pytest.raises(ModelLoadError):
         create_app(s, engine=engine, check_schema=False)  # the schema check has its own tests; here the model must be what refuses
 
