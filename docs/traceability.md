@@ -73,7 +73,7 @@ Status values:
 | 40 | Risk ranking vs. benefit | 5/6 | `science.experiment`, `scoring.experiment` | Scaffold | Needs real pilot |
 | 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers; stored in the DB (`persistence.epoch`), advanced via audited admin endpoint. Restore-from-older-backup needs the floor step |
 | 42 | Audit integrity, correlation | 2 | `homereach.audit`, `persistence.audit_sink` | Done | |
-| 43 | Artifact provenance | 2 | CI SBOM, `scoring.artifact` signature | Scaffold | Dev signing key; real KMS is H2.1 |
+| 43 | Artifact provenance | 2 | CI SBOM per component, hashed lockfiles, `pip-audit`, pinned actions, `scoring.artifact` signature | Scaffold | Dependencies and workflow actions are locked and scanned; the committed model artifact is dev-signed (production refuses it); real KMS is H2.1 |
 | 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Done | Structural breaking-change check against the base branch in CI (`api.openapi_compat`) |
 | 45 | Locales and translation governance | 0/2/4 | `frontend/src/i18n`, `docs/governance/localization.md` | Scaffold | English only; locales are H0.7 |
 
@@ -91,5 +91,7 @@ Still open:
 2. The retention purge job and legal holds exist, but no retention period is set and nothing schedules the job.
 3. A restored backup can carry an older epoch than claims issued after it; the runbook handles this with the configured floor,
    which is an operator step, not automatic.
+
+The remaining work toward production is organised in [roadmap.md](roadmap.md).
 
 (The OpenAPI breaking-change check and the "wallet" text guard are now in CI.)

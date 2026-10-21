@@ -1,0 +1,10 @@
+# Review ownership. Replace the placeholder owner with named people or teams as roles are filled (docs/human-gates.md).
+# Paths that change safety, privacy or authorization behaviour must be seen by an owner.
+*                                   @koenchill
+/backend/src/homereach/policy/      @koenchill
+/backend/src/homereach/api/auth.py  @koenchill
+/backend/migrations/                @koenchill
+/backend/src/homereach/retention/   @koenchill
+/docs/human-gates.md                @koenchill
+/docs/governance/                   @koenchill
+/.github/                           @koenchill

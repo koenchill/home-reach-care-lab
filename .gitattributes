@@ -3,3 +3,4 @@ science/artifacts/** -text
 docs/openapi.json text eol=lf
 docs/evaluation/* text eol=lf
 frontend/src/api/schema.d.ts text eol=lf
+*/requirements.lock text eol=lf
