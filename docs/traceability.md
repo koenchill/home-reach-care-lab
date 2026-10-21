@@ -54,7 +54,7 @@ Status values:
 | 21 | Hosting no BAA; upload blocking | 1 | `api.guards`, `governance/subprocessors.md` | Done | No hosting chosen |
 | 22 | RPO/RTO, degraded modes | 2/7 | `domain.degraded`, `docs/runbooks/` | Scaffold | Catalog done; RPO/RTO blank (H0.8) |
 | 23 | Shared-device, MDM, WCAG | 2/4 | `frontend` (axe tests, in-memory token), `api.guards` | Scaffold | MDM is organizational |
-| 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md` | Scaffold | No purge job; periods not set |
+| 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md`, `retention.purge`, legal holds | Scaffold | Purge job and legal holds built and tested (dry run by default, holds win); **no periods set and job not scheduled** (H0.2/H0.3) |
 | 25 | Claims/utilization/quality unused | 0/5 | `domain.caregap` | Scaffold | Measures need owners (`draft_needs_owner`) |
 | 26 | Minors/proxies | 0 | H0.2, `domain.clinical_review` | Scaffold | Scope decision is H0.2 |
 | 27 | Single-revision conflicts | 2/4 | version checks in `persistence.services`, `domain.reservations` | Done | |
@@ -88,7 +88,7 @@ audit chain; job claims carry a signed recovery epoch that the API and workers e
 Still open:
 
 1. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
-2. No purge job or legal-hold flag.
+2. The retention purge job and legal holds exist, but no retention period is set and nothing schedules the job.
 3. A restored backup can carry an older epoch than claims issued after it; the runbook handles this with the configured floor,
    which is an operator step, not automatic.
 

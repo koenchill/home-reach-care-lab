@@ -154,3 +154,27 @@ def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
             "SELECT column_name FROM information_schema.columns WHERE table_name='system_state'")}
         assert "tenant_id" not in cols
         assert c.exec_driver_sql("SELECT value FROM system_state WHERE key='recovery_epoch'").scalar() == 1
+
+
+def test_legal_hold_has_forced_rls_and_purge_respects_foreign_keys_on_postgres(pg):
+    from homereach.retention.purge import RetentionPolicy
+
+    from .test_retention_legal_hold import close_old, purge
+
+    with pg.connect() as c:
+        row = c.exec_driver_sql("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname='legal_hold'").one()
+    assert tuple(row) == (True, True)
+    e = Env(url=PG_URL)
+    e.init()
+    e.add_ready_referral("S-900")
+    assert e.book("S-900", e.first_slot("S-900", "C-1")).status_code == 202
+    close_old(e, "S-900")
+    policy = RetentionPolicy({"closed_referral": 30})
+    assert e.call("POST", "/legal-holds", "priv", json={"scope_kind": "referral", "scope_ref": "S-900",
+                                                         "matter_ref": "MATTER-001", "rationale": "hold"}).status_code == 201
+    assert purge(e, policy, dry_run=False).blocked["legal_hold"] == 1
+    hold_id = e.call("GET", "/legal-holds", "priv").json()["items"][0]["id"]
+    assert e.call("POST", f"/legal-holds/{hold_id}/release", "priv", json={"release_ref": "REL-001", "rationale": "done"}).status_code == 200
+    assert purge(e, policy, dry_run=False).counts["closed_referral"] == 1  # appointment, verifications, events removed in FK order
+    with e.session() as s:
+        assert s.get(M.Referral, "S-900") is None

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from homereach.domain import roles as R
-from homereach.domain.errors import DomainError
+from homereach.domain.errors import DomainError, ProblemCode
 from homereach.domain.machines import APPOINTMENT
 from homereach.persistence import epoch
 from homereach.persistence import services as svc
@@ -19,6 +19,7 @@ from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
 from homereach.persistence.models import Appointment, OutboxEvent, ReconciliationFinding, Referral
 from homereach.policy import matrix as PM
+from homereach.retention.purge import RetentionPolicy, run_purge
 
 from .ingest import IngestResult, ingest_batch
 from .ports import SchedulerPort, SourceAdapter
@@ -165,3 +166,19 @@ def run_reconcile(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort)
                                         created_at=ctx.now))
             out[kind] += 1
     return out
+
+
+# ---- retention purge ---------------------------------------------------------------------------
+def run_retention(ctx: JobContext, claim: PM.JobClaim, policy: RetentionPolicy, dry_run: bool = True,
+                  approval_ref: str | None = None) -> dict:
+    """Dry run by default. Executing requires pproval_ref, the reference of the compliance approval of the periods in policy.
+    Legal holds always win. The audit entry carries counts and reasons only, never identifiers."""
+    principal = _authorize(ctx, claim, "job.purge")
+    if not dry_run and (approval_ref is None or len(approval_ref.strip()) < 4):
+        raise DomainError(ProblemCode.MISSING_EVIDENCE, "purging requires the approval reference for the retention periods")
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        rep = run_purge(s, claim.tenant_id, policy, ctx.now, dry_run=dry_run)
+        ctx.sink.append(s, kind="purge", actor=principal.subject, tenant=claim.tenant_id, action="job.purge",
+                        purpose=PM.OPERATIONS, result="dry_run" if dry_run else "executed", correlation_id=ctx.correlation_id,
+                        details={**rep.as_dict(), "approval_ref": approval_ref, "periods": dict(policy.days)})
+    return rep.as_dict()
