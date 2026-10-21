@@ -116,7 +116,8 @@ jobs:
         run: |
           pip install uv==0.11.8
           uv pip compile pyproject.toml --extra dev --python-version 3.12 --universal --generate-hashes -o requirements.lock
-          git diff --exit-code -- requirements.lock || { echo "backend/requirements.lock is stale; see CONTRIBUTING.md (Dependencies)"; exit 1; }
+          uv pip compile pyproject.toml --python-version 3.12 --universal --generate-hashes -o requirements-runtime.lock
+          git diff --exit-code -- requirements.lock requirements-runtime.lock || { echo "a backend lockfile is stale; see CONTRIBUTING.md (Dependencies)"; exit 1; }
       - name: Install from the hashed lockfile
         run: |
           pip install --require-hashes -r requirements.lock
@@ -213,3 +214,22 @@ jobs:
         with:
           name: sbom-frontend
           path: frontend/sbom-frontend.json
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: detect
+    if: ${{ needs.detect.outputs.backend == 'true' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the API image and run the container smoke test
+        shell: pwsh
+        run: ./scripts/container-smoke.ps1
+      - name: Image vulnerability scan (fixed HIGH and CRITICAL findings fail the build)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: homereach-api:smoke
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table

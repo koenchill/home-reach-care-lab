@@ -39,6 +39,8 @@ change `dependencies` or the `dev` extra in a `pyproject.toml`, regenerate that 
 ```powershell
 cd backend   # or science
 uv pip compile pyproject.toml --extra dev --python-version 3.12 --universal --generate-hashes -o requirements.lock
+# backend only: the smaller lock the container image installs (no test or lint tools)
+uv pip compile pyproject.toml --python-version 3.12 --universal --generate-hashes -o requirements-runtime.lock
 ```
 
 To pick up newer versions of everything, add `--upgrade`. CI fails if the lock does not match `pyproject.toml`, installs with

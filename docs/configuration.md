@@ -69,3 +69,28 @@ Secrets (keys, database URL) come from a secret manager or the platform's secret
 
 Schema changes use expand, then migrate, then contract: a release must work with the schema before and after its own
 migration, so the previous release keeps running while the new one rolls out and a rollback does not need a down-migration.
+
+## Running the container
+
+The image is built from `backend/Dockerfile` (context `backend/`). It holds the API and the migration scripts, runs as a
+non-root user (uid 10001) and works with a read-only filesystem, so run it with `--read-only --tmpfs /tmp`, all capabilities
+dropped and `no-new-privileges`. It has no test or lint tools: it installs from `backend/requirements-runtime.lock` with hashes.
+
+```powershell
+docker build -t homereach-api backend
+# 1. migrate (same image, one-off)
+docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api alembic upgrade head
+# 2. check
+docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api python -m homereach.persistence.schema_version
+# 3. serve (settings per the tables above; production refuses unsafe ones)
+docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e HOMEREACH_ENV=production ... homereach-api
+```
+
+- One process per container; scale with replicas. Rate limits are per instance until OPS-4.
+- Probes: liveness `/healthz`, readiness `/readyz`. The image's built-in health check uses `/healthz` only.
+- The signed model and evaluation report are **not** in the image (the committed model is development-signed and production
+  refuses it). To enable scoring, supply a production-signed artifact and set `HOMEREACH_REGISTRY_DIR` and
+  `HOMEREACH_EVALUATION_REPORT` to mounted paths.
+- The base image is pinned by digest. Dependabot proposes updates; CI builds the image, runs `scripts/container-smoke.ps1`
+  (needs Docker, also runnable locally) and scans it with Trivy.
+- Not yet covered: image signing and provenance, and where images are published. That needs the hosting decision (H2.1).
