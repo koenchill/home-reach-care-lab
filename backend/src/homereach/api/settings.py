@@ -144,6 +144,10 @@ class Settings:
             problems.append("development keys are not allowed in production")
         if len({m for _, _, m in material}) < len(material):
             problems.append("every key in every ring must be different (a key must not be reused across purposes or ids)")
+        job = rings.get("job")
+        if job is not None and (job.algorithm != "ed25519" or job.can_sign):
+            problems.append("job claims must be checked with a public-key (Ed25519) ring that cannot sign; "
+                            "the private key belongs to the claim issuer only (python -m homereach.security.claims)")
         return problems
 
     def key_store(self) -> KeyStore:

@@ -9,7 +9,7 @@ Status: accepted for the synthetic prototype as an **interim** design. The manag
 | --- | --- | --- | --- |
 | `audit` | Each audit record is sealed with an HMAC chained to the previous record | API and jobs (append), auditors (verify) | Years: the chain must verify for the whole retention period |
 | `lease` | Offline authorization leases for field devices | API | One shift |
-| `job` | Job claims for background workers (command, tenant, expiry, recovery epoch) | API and workers | Minutes to an hour |
+| `job` | Job claims for background workers (command, tenant, expiry, recovery epoch) | The claim issuer signs (private key); API and workers verify (public keys only) | Minutes to an hour |
 | `artifact` | The model artifact digest | Release pipeline (sign), API (verify) | Until the model expires (90 days) |
 
 The development token key (`HOMEREACH_AUTH_KEY`) is not a production key: production uses the identity provider (ADR-0004).
@@ -56,7 +56,15 @@ to replace it and lose the ability to verify anything it had signed, which for t
    `/readyz` then shows `keys: stale` (the instance keeps serving, since its old keys still work) and the log says why, with
    ids only. Fixing the files recovers on the next check. The order rule in item 5 still applies: add everywhere, then activate;
    reload removes the restart from each step, not the ordering.
-11. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
+11. **Job claims are made by an issuer that holds a private key (ID-3).** In production the `job` ring on the API and workers must
+   be an Ed25519 ring that cannot sign; startup and every reload refuse anything else (an HMAC ring, or an Ed25519 ring that holds a
+   private key). `python -m homereach.security.claims issue` is the issuer's tool: it signs with the private key, accepts only
+   machine-only commands from the policy matrix and a lifetime of at most an hour, and writes an append-only, hash-chained
+   issuance log (who, which job, tenant, command, expiry, epoch, key id) before it prints the claim. `verify` checks a claim
+   against an API-side folder and `verify-log` checks the chain. Tests show that holding everything the API holds (its public
+   keys, its key ids) is not enough to make an accepted claim. Issuer key rotation is the same add, activate, retire order, with
+   the public key copied to the API side first (`add-public`).
+12. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
    key, never reuses an id, refuses to remove the active key, and prints ids only.
 
 ## What this does not solve
@@ -71,8 +79,12 @@ to replace it and lose the ability to verify anything it had signed, which for t
   but not make (public-key signatures, private key only in the release pipeline). It needs a change to the artifact format and
   the independent model review (GOV-7), so it is left for then. The key id mechanism here carries over unchanged.
 - **Reload depends on the mount.** A secrets mount may take a while to show a changed file, so allow for that between the steps of a rotation.
-- **Job claims still share one key** between the API (issuer) and workers (verifiers), so a worker that is compromised can mint
-  claims. Per-worker identity is ID-3.
+- **Claims are not tied to a particular worker.** A compromised worker or API can no longer make claims, but a stolen claim works for
+  whoever presents it until it expires (an hour at most, one command, one tenant). Binding a claim to an authenticated worker needs a
+  workload identity from the platform (H2.1).
+- **The issuer is a person with a shell, for now.** The issuance log records the operator name they give, which this tool cannot
+  verify, and the log is local to the issuer: truncating its tail is not visible to the chain alone, so it must be shipped to storage
+  the issuer cannot rewrite. Replacing the operator with a service that authenticates its callers is part of the platform work.
 - **No automated rotation schedule or alert** for key age (OPS-5 metrics).
 
 ## Consequences

@@ -234,7 +234,7 @@ def prod(tmp_path: Path, **changes) -> Settings:
 def test_production_accepts_key_rings_from_files(tmp_path, monkeypatch):
     for name in KEY_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
-    make_key_dir(tmp_path)
+    make_key_dir(tmp_path, production=True)
     prod(tmp_path).validate_for_production()
     prod(tmp_path, enable_pilot_prediction=True).validate_for_production()
 
