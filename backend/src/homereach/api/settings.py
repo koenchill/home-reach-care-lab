@@ -5,7 +5,14 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from homereach.security.keyring import KeyRing, KeyringError, load_rings_dir
+from homereach.security.keyring import (
+    BaseRing,
+    KeyRing,
+    KeyringError,
+    KeyStore,
+    dir_fingerprint,
+    load_rings_dir,
+)
 
 # "production" is the only hardened value. A staging environment should also run with env=production so that it is tested
 # with the same refusals. Any other spelling (for example "prod") is rejected rather than silently running unhardened.
@@ -57,6 +64,8 @@ class Settings:
     # from a directory of mounted secrets and is required in production. Reference: docs/adr/0005-key-management.md.
     key_source: str = field(default_factory=lambda: os.environ.get("HOMEREACH_KEY_SOURCE", "env"))
     keys_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_KEYS_DIR", ""))
+    # Seconds between checks of the key files for a rotation (files source only). 0 turns reloading off: keys are read at startup.
+    key_reload_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_KEY_RELOAD_SECONDS", 5))
     # Browser origins allowed to make state-changing requests. Same-host requests are always allowed. Comma-separated in the environment.
     allowed_origins: tuple[str, ...] = field(default_factory=lambda: _env_origins(("http://localhost:5173", "http://127.0.0.1:5173")))
     idempotency_ttl_hours: int = field(default_factory=lambda: _env_int("HOMEREACH_IDEMPOTENCY_TTL_HOURS", 48))
@@ -109,7 +118,10 @@ class Settings:
             leeway_seconds=self.oidc_leeway_seconds, max_token_lifetime_seconds=self.oidc_max_token_lifetime_seconds,
         )
 
-    def load_keyrings(self) -> dict[str, KeyRing]:
+    def _ring_purposes(self) -> tuple[str, ...]:
+        return ("audit", "lease", "job", "artifact") if self.enable_pilot_prediction else ("audit", "lease", "job")
+
+    def load_keyrings(self) -> dict[str, BaseRing]:
         """One key ring per purpose. Raises RuntimeError naming the problem (key ids and purposes only, never key material)."""
         from homereach.scoring.artifact import signing_key
 
@@ -120,11 +132,33 @@ class Settings:
             }
         if not self.keys_dir.strip():
             raise RuntimeError("HOMEREACH_KEYS_DIR is required when HOMEREACH_KEY_SOURCE=files")
-        purposes = ("audit", "lease", "job", "artifact") if self.enable_pilot_prediction else ("audit", "lease", "job")
         try:
-            return load_rings_dir(self.keys_dir, purposes)
+            return load_rings_dir(self.keys_dir, self._ring_purposes())
         except KeyringError as exc:
             raise RuntimeError(f"key rings: {exc}") from None
+    def ring_problems(self, rings: dict[str, BaseRing]) -> list[str]:
+        """What is wrong with these rings for production. Checked at startup and again before any reload is applied."""
+        problems: list[str] = []
+        material = [(p, kid, m) for p, ring in rings.items() for kid, m in ring.material_for_checks()]
+        if any(m.startswith(b"dev-only") for _, _, m in material):
+            problems.append("development keys are not allowed in production")
+        if len({m for _, _, m in material}) < len(material):
+            problems.append("every key in every ring must be different (a key must not be reused across purposes or ids)")
+        return problems
+
+    def key_store(self) -> KeyStore:
+        """The live key rings. With the files source they are re-read when the files change (HOMEREACH_KEY_RELOAD_SECONDS)."""
+        def load() -> dict[str, BaseRing]:
+            rings = self.load_keyrings()
+            if self.env == "production":
+                problems = self.ring_problems(rings)
+                if problems:
+                    raise RuntimeError("; ".join(problems))
+            return rings
+
+        watch = self.key_source == "files" and self.key_reload_seconds > 0
+        fingerprint = (lambda: dir_fingerprint(self.keys_dir, self._ring_purposes())) if watch else None
+        return KeyStore(load, fingerprint, min_interval=float(self.key_reload_seconds))
     def validate_for_production(self) -> None:
         """Fail at startup, not at first use. Basic sanity applies everywhere; the hardening below applies when env == production."""
         from homereach.retention.purge import RetentionPolicy
@@ -137,6 +171,8 @@ class Settings:
         for name in ("idempotency_ttl_hours", "max_body_bytes", "max_string_chars", "command_rate_per_minute", "prediction_rate_per_minute"):
             if getattr(self, name) < 1:
                 raise RuntimeError(f"{name} must be at least 1")
+        if self.key_reload_seconds < 0:
+            raise RuntimeError("key_reload_seconds must not be negative")
         if self.recovery_epoch < 0:
             raise RuntimeError("recovery_epoch must not be negative")
         if self.identity not in IDENTITY_MODES:
@@ -177,11 +213,7 @@ class Settings:
             problems.append(f"key material must not be in the environment; remove {', '.join(in_env)}")
         if ring_problem:
             problems.append(ring_problem)
-        material = [(p, kid, m) for p, ring in rings.items() for kid, m in ring.material_for_checks()]
-        if any(m.startswith(b"dev-only") for _, _, m in material):
-            problems.append("development keys are not allowed in production")
-        if len({m for _, _, m in material}) < len(material):
-            problems.append("every key in every ring must be different (a key must not be reused across purposes or ids)")
+        problems.extend(self.ring_problems(rings))
         if urlparse(self.database_url).scheme.split("+")[0] not in ("postgresql", "postgres"):
             problems.append("production requires a PostgreSQL database (SQLite is for local development and tests)")
         problems.extend(p for o in self.allowed_origins if (p := _origin_problem(o)) is not None)

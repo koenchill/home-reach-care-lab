@@ -38,7 +38,25 @@ to replace it and lose the ability to verify anything it had signed, which for t
 7. **Existing data keeps verifying.** Audit records sealed before this change have no key id (`NULL` in the new column) and hash
    exactly as before. A ring can take them over by holding a key named `legacy`. Unnamed claims and leases verify the same way.
    Migration `0006` only adds a nullable column.
-8. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
+8. **Provider contract (executable).** Every signer or verifier is a `BaseRing`: `ids`, `active_id`, `can_sign`, `knows`, `rank`,
+   `sign(data) -> (key id, signature)`, `verify(key id, data, signature)`, and `mac` for shared-secret rings. A provider is
+   acceptable when it passes `backend/tests/ring_contract.py` (changed payload, changed signature, wrong key, unknown key id,
+   empty or malformed signature all fail closed without raising; a verify-only ring cannot sign). The tests run it against
+   HMAC rings, Ed25519 rings, a verify-only Ed25519 ring, a live (reloading) ring, and a test double that holds no key bytes at all,
+   which is the shape of a managed key service. Choosing the service (H2.1) is then writing one subclass that passes the same checks.
+9. **Public-key rings.** `"algorithm": "ed25519"` in a ring's manifest makes it a public-key ring. An entry is a private seed plus
+   a `.pub` file, or only a `.pub` file (verify-only). A ring with only public keys has `"active": null` and cannot sign: the
+   process holding it can check signatures and cannot make them. One ring never mixes algorithms, and a reload cannot change a
+   ring's algorithm. Production use of these rings for job claims and for model artifacts is described in the ADR sections for ID-3
+   and GOV-7 as they land.
+10. **Rotation without a restart.** With the files source, a `KeyStore` checks the key folder every `HOMEREACH_KEY_RELOAD_SECONDS`
+   (default 5; `0` turns it off) and, when files changed, loads the whole new set and applies it as a unit. The same production
+   rules as startup apply. A reload is **refused** and the previous keys keep working if the new set does not load, fails the
+   production rules, changes a ring's algorithm, adds or removes a whole ring, or (audit ring) drops a key that sealed history.
+   `/readyz` then shows `keys: stale` (the instance keeps serving, since its old keys still work) and the log says why, with
+   ids only. Fixing the files recovers on the next check. The order rule in item 5 still applies: add everywhere, then activate;
+   reload removes the restart from each step, not the ordering.
+11. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
    key, never reuses an id, refuses to remove the active key, and prints ids only.
 
 ## What this does not solve
@@ -52,14 +70,14 @@ to replace it and lose the ability to verify anything it had signed, which for t
 - **Model signing is still symmetric.** Anyone who can verify can also sign. The better design is a signature the API can check
   but not make (public-key signatures, private key only in the release pipeline). It needs a change to the artifact format and
   the independent model review (GOV-7), so it is left for then. The key id mechanism here carries over unchanged.
-- **Rotation needs a restart.** Rings are read once at startup. A reload on signal is possible later.
+- **Reload depends on the mount.** A secrets mount may take a while to show a changed file, so allow for that between the steps of a rotation.
 - **Job claims still share one key** between the API (issuer) and workers (verifiers), so a worker that is compromised can mint
   claims. Per-worker identity is ID-3.
 - **No automated rotation schedule or alert** for key age (OPS-5 metrics).
 
 ## Consequences
 
-- One new table column (`audit_event.key_id`), one new package (`homereach.security`), and two new settings.
+- One new table column (`audit_event.key_id`), one new package (`homereach.security`), and three new settings.
 - Production deployments now need a secrets mount. `docs/configuration.md` and the container smoke test show it.
 - The rotation drill runs in CI as a test (`backend/tests/test_key_rotation.py`). A real drill in staging against the chosen key
   service is still needed before ID-2 can be called done.

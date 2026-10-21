@@ -18,6 +18,9 @@ from homereach.persistence.schema_version import schema_status
 log = logging.getLogger("homereach")
 
 OK, FAIL, SKIPPED = "ok", "fail", "skipped"
+# A key rotation was refused and the previous keys are still in use. The instance keeps serving (the old keys still work),
+# but the check is visible so someone fixes the key folder before the old keys are retired.
+STALE = "stale"
 
 
 def run_checks(state: Any) -> dict[str, str]:
@@ -51,6 +54,12 @@ def run_checks(state: Any) -> dict[str, str]:
             log.error("readiness: recovery epoch unreadable (%s)", type(exc).__name__)
             checks["recovery_epoch"] = FAIL
 
+    keys = getattr(state, "keys", None)
+    last_error = getattr(keys, "last_error", None)
+    if last_error:
+        log.error("readiness: key reload refused, still using the previous keys")
+    checks["keys"] = STALE if last_error else OK
+
     if settings.enable_pilot_prediction:
         checks["model"] = OK if state.model is not None else FAIL
     else:
@@ -59,4 +68,4 @@ def run_checks(state: Any) -> dict[str, str]:
 
 
 def is_ready(checks: dict[str, str]) -> bool:
-    return all(v in (OK, SKIPPED) for v in checks.values())
+    return all(v in (OK, SKIPPED, STALE) for v in checks.values())

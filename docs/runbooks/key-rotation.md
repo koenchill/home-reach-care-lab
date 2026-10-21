@@ -1,7 +1,7 @@
 # Runbook: rotating signing keys
 
 Status: **draft, unapproved.** Owner: platform lead with the security lead (H0.3). Practised only in automated tests
-(`backend/tests/test_key_rotation.py`); a drill in a real environment against the chosen key service is still outstanding.
+(`backend/tests/test_key_rotation.py`, `test_key_reload.py`); a drill in a real environment against the chosen key service is still outstanding.
 Design and limits: `../adr/0005-key-management.md`. Settings: `../configuration.md` (Keys).
 
 Applies to the four key rings: `audit`, `lease`, `job`, `artifact`. Examples use the folder the rings are mounted from
@@ -18,12 +18,13 @@ Choose ids that say when (for example `2026-10`). Ids are never reused.
 
 ## Planned rotation (no compromise)
 
-Order matters. Instances restart one at a time, so for a while some instances know the new key and some do not. If an instance
+Order matters. Instances pick up the new files at slightly different moments (and a rolling restart is slower still), so for a while some instances know the new key and some do not. If an instance
 signs with the new key before every instance holds it, the others will refuse what it signed (a test shows this).
 
-1. **Add** the new key to the ring of every instance and worker (`add`). It is verify-only. Roll the restart through. Nothing
-   changes for users. Check `/readyz` and the audit chain.
-2. **Activate** it (`activate`) on every instance. Roll the restart through. New values carry the new key id; old values still
+1. **Add** the new key to the ring of every instance and worker (`add`). It is verify-only. Running instances pick it up within
+   `HOMEREACH_KEY_RELOAD_SECONDS` (default 5) of the mount updating; no restart is needed. Wait until every instance has it
+   (`/readyz` shows `keys: ok`, and the log line `key rings reloaded`). Nothing changes for users. Check the audit chain.
+2. **Activate** it (`activate`) on every instance, and wait the same way. New values carry the new key id; old values still
    verify because the old key is still in the ring.
 3. **Retire** the old key once nothing signed with it can still be presented:
    - `job`: after the longest claim lifetime (one hour by default) plus a restart cycle.
@@ -63,4 +64,5 @@ environment to do this: production refuses it.
 | Instance refuses to start: `key rings: <purpose>: cannot read ...` | Mount missing, or `keyring.json` does not list the key file. Run `check` |
 | Instance refuses to start: `key material must not be in the environment` | A key variable is set. Remove it; use the mounted ring |
 | Some requests fail with 401 right after activation | An instance that did not yet have the new key refused what another instance signed. Finish adding the key everywhere |
+| `/readyz` shows `keys: stale` | A reload was refused (bad file, development or duplicate key, algorithm change, or an audit key removed). The instance is still on its previous keys. The log says why, by key id. Fix the files; the next check recovers |
 | Audit verification fails at one record | That record was sealed by a key the ring does not hold, or it was altered. Restore the key (if removed in error) before assuming tampering |
