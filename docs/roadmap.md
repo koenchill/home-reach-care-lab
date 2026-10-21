@@ -11,7 +11,7 @@ How to read it:
 - **Done when**: the evidence that closes the item. Each closed item should also update `traceability.md`.
 
 CI and engineering hygiene (lockfiles, vulnerability scan, SBOMs, pinned actions, Dependabot, CODEOWNERS, SECURITY.md, PR template)
-is finished and not repeated here. One hygiene item remains for the repository owner: see OPS-11.
+is finished and not repeated here. Branch protection is applied; the rest of OPS-11 is still open.
 
 ## Sequencing
 
@@ -45,7 +45,7 @@ The rate limiter is in memory per instance, and `allowed_origins` is hard-coded 
 | OPS-8 | Infrastructure as code for staging and production: network, TLS, secrets, WAF, logging, private database | Code | H2.1 (hosting and BAA) | `plan` reviewed; staging stands up from scratch from the repo |
 | OPS-9 | Backup and restore automation, plus the restore drill. Make the older-epoch-after-restore case automatic (startup compares the database epoch with the configured floor and alerts) | Code, then Human | H0.8 (RPO/RTO), H2.1 | Drill meets RPO/RTO and is recorded (closes H2.2) |
 | OPS-10 | Load and soak tests, capacity sizing | Code | H0.8, OPS-1 | Report with p95 latency and error rate at the agreed load |
-| OPS-11 | Release controls on the repository: branch protection on `main` and `dev` (require PRs and the four CI checks, block force-push), enable private vulnerability reporting, tag releases with a changelog and a rollback note. **Neither branch is protected today.** | Human (repo owner) | | Settings screenshot or API output attached to the release PR |
+| OPS-11 | Release controls on the repository. **Done in part:** branch protection on `main` and `dev` (pull request required, five CI checks required, no force-push or deletion, administrators included), applied by `scripts/apply-repo-settings.ps1` and described in `governance/repo-settings.md`. **Still open:** private vulnerability reporting (not available while the repository is private; `SECURITY.md` says to contact the owner), a second reviewer so approvals can be required, and release tags with a changelog and rollback note | Human (repo owner) | | Raise approvals above 0 once a second reviewer exists; enable reporting when the repository is public; first tagged release |
 | OPS-12 | Penetration test and incident exercise | Human | Staging (OPS-8) | Findings closed or accepted in writing (closes H7.1) |
 
 ## Workstream B: Identity and integrations
