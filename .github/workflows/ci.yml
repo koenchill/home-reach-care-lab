@@ -44,6 +44,19 @@ jobs:
               print("\n".join(bad)); sys.exit(1)
           print("hygiene ok")
           PY
+      - name: README topology diagram matches docs/architecture.md
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          def block(path):
+              m = re.search(r"```mermaid\r?\n(.*?)```", open(path, encoding="utf-8").read(), re.S)
+              return None if m is None else [l.rstrip() for l in m.group(1).strip().splitlines()]
+          a, r = block("docs/architecture.md"), block("README.md")
+          if a is None or r is None or a != r:
+              print("README.md topology diagram differs from docs/architecture.md (edit architecture.md first, then copy it)")
+              sys.exit(1)
+          print("diagram in sync")
+          PY
       - name: No stray "wallet" wording in product code (Appendix A #29)
         run: |
           if grep -rniw --include='*.py' --include='*.ts' --include='*.tsx' --include='*.css' wallet backend/src frontend/src science/src 2>/dev/null; then
