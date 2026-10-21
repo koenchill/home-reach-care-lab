@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "homereach"
 version = "0.1.0"
-description = "HomeReach Care Lab: synthetic-data care coordination domain, API and scoring service"
+description = "Apt Referral Platform: synthetic-data care coordination domain, API and scoring service"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",

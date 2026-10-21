@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# HomeReach Care Lab API. SYNTHETIC DATA ONLY; this image is not approved for real patient data (docs/human-gates.md).
+# Apt Referral Platform API. SYNTHETIC DATA ONLY; this image is not approved for real patient data (docs/human-gates.md).
 #
 # Build context is backend/, plus the shared feature library (INT-4) as a named context:
 #   docker build --build-context features=libs/features -t homereach-api backend
@@ -26,7 +26,7 @@ RUN pip install --no-deps .
 # ---- runtime ----------------------------------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="homereach-api" \
-      org.opencontainers.image.description="HomeReach Care Lab API (synthetic data only)" \
+      org.opencontainers.image.description="Apt Referral Platform API (synthetic data only)" \
       org.opencontainers.image.source="https://github.com/koenchill/home-reach-care-lab"
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
