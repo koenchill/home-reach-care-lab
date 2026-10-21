@@ -85,8 +85,9 @@ token URL's origin.
 | `HOMEREACH_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated origins allowed to make state-changing requests. Same-host requests are always allowed. Set to an empty value for same-origin only. Production: each must be plain `https://host[:port]`, no wildcard, no path, no localhost |
 | `HOMEREACH_MAX_BODY_BYTES` | `65536` | At least 1 |
 | `HOMEREACH_MAX_STRING_CHARS` | `600` | At least 1 |
-| `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and **per instance** until a shared limiter exists (OPS-4) |
-| `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same caveat |
+| `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and bucket in any rolling minute; shared by every instance when the store is `database` |
+| `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same |
+| `HOMEREACH_RATE_LIMIT_STORE` | empty | `database` or `memory`. Empty means `database` on PostgreSQL and `memory` on SQLite. **Production requires `database`** (the counts are then shared across instances and survive restarts). `memory` is per process. `database` on a SQLite file is refused. Needs migration 0008; see `adr/0007-shared-rate-limiting.md` |
 | `HOMEREACH_IDEMPOTENCY_TTL_HOURS` | `48` | At least 1 |
 
 ## Data lifecycle and recovery
@@ -147,7 +148,7 @@ docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api python -m homereach.
 docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -v /path/to/keys:/run/homereach/keys:ro -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/run/homereach/keys -e HOMEREACH_ENV=production ... homereach-api
 ```
 
-- One process per container; scale with replicas. Rate limits are per instance until OPS-4.
+- One process per container; scale with replicas. Rate limits are shared through the database (`HOMEREACH_RATE_LIMIT_STORE`), so replicas share one budget per user.
 - Probes: liveness `/healthz`, readiness `/readyz`. The image's built-in health check uses `/healthz` only.
 - The signed model and evaluation report are **not** in the image (the committed model is development-signed and production
   refuses it). To enable scoring, supply a production-signed artifact and set `HOMEREACH_REGISTRY_DIR` and

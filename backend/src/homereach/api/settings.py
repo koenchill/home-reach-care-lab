@@ -20,6 +20,7 @@ from homereach.security.keyring import (
 ENVIRONMENTS = ("dev", "test", "production")
 IDENTITY_MODES = ("dev-token", "oidc")
 KEY_SOURCES = ("env", "files")
+RATE_LIMIT_STORES = ("memory", "database")
 # Variables that would put key material in the process environment. Production refuses them (ID-2): keys come from mounted files.
 KEY_ENV_VARS = ("HOMEREACH_AUTH_KEY", "HOMEREACH_AUDIT_HMAC_KEY", "HOMEREACH_LEASE_KEY", "HOMEREACH_JOB_KEY", "HOMEREACH_REGISTRY_SIGNING_KEY")
 MIN_PRODUCTION_KEY_BYTES = 32
@@ -78,6 +79,9 @@ class Settings:
     max_string_chars: int = field(default_factory=lambda: _env_int("HOMEREACH_MAX_STRING_CHARS", 600))
     command_rate_per_minute: int = field(default_factory=lambda: _env_int("HOMEREACH_COMMAND_RATE_PER_MINUTE", 30))
     prediction_rate_per_minute: int = field(default_factory=lambda: _env_int("HOMEREACH_PREDICTION_RATE_PER_MINUTE", 20))
+    # Where rate-limit counts live (OPS-4): "database" is shared by every instance and survives restarts; "memory" is per process.
+    # Empty means database on PostgreSQL and memory on SQLite (local development). Production requires database.
+    rate_limit_store: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RATE_LIMIT_STORE", ""))
     evaluation_report: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EVALUATION_REPORT", "docs/evaluation/report.json"))
     registry_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_REGISTRY_DIR", "science/artifacts/registry"))
     enable_pilot_prediction: bool = field(default_factory=lambda: os.environ.get("HOMEREACH_ENABLE_PILOT_PREDICTION", "0") == "1")
@@ -104,6 +108,11 @@ class Settings:
     oidc_mfa_amr: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_MFA_AMR", "mfa"))
     oidc_leeway_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_LEEWAY_SECONDS", 60))
     oidc_max_token_lifetime_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS", 3600))
+
+    @property
+    def effective_rate_limit_store(self) -> str:
+        postgres = urlparse(self.database_url).scheme.split("+")[0] in ("postgresql", "postgres")
+        return self.rate_limit_store or ("database" if postgres else "memory")
 
     @property
     def effective_log_format(self) -> str:
@@ -190,6 +199,8 @@ class Settings:
                 raise RuntimeError(f"{name} must be at least 1")
         if self.key_reload_seconds < 0:
             raise RuntimeError("key_reload_seconds must not be negative")
+        if self.rate_limit_store not in ("", *RATE_LIMIT_STORES):
+            raise RuntimeError(f"HOMEREACH_RATE_LIMIT_STORE must be one of {', '.join(RATE_LIMIT_STORES)} (or empty)")
         if self.log_format not in ("", *LOG_FORMATS):
             raise RuntimeError(f"HOMEREACH_LOG_FORMAT must be one of {', '.join(LOG_FORMATS)} (or empty)")
         if self.metrics_token and self.env == "production" and (len(self.metrics_token) < MIN_PRODUCTION_KEY_BYTES
@@ -238,6 +249,8 @@ class Settings:
         problems.extend(self.ring_problems(rings))
         if urlparse(self.database_url).scheme.split("+")[0] not in ("postgresql", "postgres"):
             problems.append("production requires a PostgreSQL database (SQLite is for local development and tests)")
+        if self.effective_rate_limit_store != "database":
+            problems.append("production requires HOMEREACH_RATE_LIMIT_STORE=database (rate limits must hold across instances and restarts)")
         problems.extend(p for o in self.allowed_origins if (p := _origin_problem(o)) is not None)
         if problems:
             raise RuntimeError("; ".join(problems))
