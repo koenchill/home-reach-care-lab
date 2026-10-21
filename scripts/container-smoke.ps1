@@ -108,8 +108,9 @@ try {
     $dbUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach"
     $emptyUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach_empty"
     $env:HOMEREACH_OIDC_ROLE_MAP = '{"coordinators":"coordinator"}'
+    $metricsToken = (Key) + (Key)
     $prod = @(
-        "-e", "HOMEREACH_ENV=production",
+        "-e", "HOMEREACH_ENV=production", "-e", "HOMEREACH_METRICS_TOKEN=$metricsToken",
         "-e", "HOMEREACH_IDENTITY=oidc", "-e", "HOMEREACH_OIDC_ISSUER=https://idp.example.org", "-e", "HOMEREACH_OIDC_AUDIENCE=homereach-api",
         "-e", "HOMEREACH_OIDC_JWKS_URL=https://idp.example.org/jwks.json", "-e", "HOMEREACH_OIDC_ROLE_MAP",  # value comes from this process (JSON quotes do not survive native argument passing in Windows PowerShell)
         "-e", "HOMEREACH_KEY_SOURCE=files", "-e", "HOMEREACH_KEYS_DIR=/run/homereach/keys", "-v", "${keysDir}:/run/homereach/keys:ro",
@@ -137,6 +138,12 @@ try {
     if ($status -ne "200") { Write-Host (Quiet { docker logs $api }) }
     Check "/healthz is 200" ((Quiet { docker exec $api python -c $probe healthz }).Trim() -eq "200")
     Check "docs are not served in production" ((Quiet { docker exec $api python -c $probe api/docs }).Trim() -eq "404")
+    $mprobe = "import urllib.request as u, urllib.error as e, sys`nreq = u.Request('http://127.0.0.1:8000/metrics', headers={'Authorization': 'Bearer ' + sys.argv[1]})`ntry:`n    r = u.urlopen(req, timeout=15); print(r.status); print(r.read().decode())`nexcept e.HTTPError as x:`n    print(x.code)"
+    $scrape = Quiet { docker exec $api python -c $mprobe $metricsToken }
+    Check "/metrics answers with the token and reports the SLIs" ($scrape -match "(?m)^200" -and $scrape -match 'homereach_sli_measured\{sli="queue_lag"\} 1' -and $scrape -match 'homereach_sli_measured\{sli="audit_chain_integrity"\} 1') $scrape
+    Check "/metrics refuses a wrong token" ((Quiet { docker exec $api python -c $mprobe wrong }).Trim() -eq "401")
+    $logs = Quiet { docker logs $api }
+    Check "production logs are JSON, one line per request, with the route template and no URL" ($logs -match '"msg":"request"' -and $logs -match '"route":"unmatched"' -and $logs -notmatch "api/docs") $logs
     $health = ""
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     do { Start-Sleep -Seconds 2; $health = (Quiet { docker inspect --format "{{.State.Health.Status}}" $api }).Trim() } until ($health -eq "healthy" -or (Get-Date) -gt $deadline)
