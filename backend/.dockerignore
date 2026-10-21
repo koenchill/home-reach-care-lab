@@ -1,0 +1,11 @@
+# Keep the build context small and free of local state or secrets.
+**
+!pyproject.toml
+!requirements-runtime.lock
+!alembic.ini
+!src/**
+!migrations/**
+**/__pycache__
+**/*.pyc
+**/*.sqlite
+**/.env*

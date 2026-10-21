@@ -26,3 +26,8 @@ updates:
     target-branch: dev
     schedule: { interval: weekly }
     labels: [dependencies]
+  - package-ecosystem: docker
+    directory: /backend
+    target-branch: dev
+    schedule: { interval: weekly }
+    labels: [dependencies]

@@ -17,7 +17,7 @@
 param(
     [string[]] $Branches = @("main", "dev"),
     # Must match the job names in .github/workflows/ci.yml.
-    [string[]] $RequiredChecks = @("detect", "repo-hygiene", "backend", "frontend", "science")
+    [string[]] $RequiredChecks = @("detect", "repo-hygiene", "backend", "frontend", "science", "container")
 )
 
 $ErrorActionPreference = "Stop"
