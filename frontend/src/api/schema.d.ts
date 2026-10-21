@@ -296,6 +296,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/legal-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Legal Holds */
+        get: operations["list_legal_holds_api_v1_legal_holds_get"];
+        put?: never;
+        /**
+         * Place Legal Hold
+         * @description A hold stops the retention purge for its scope (whole tenant, one patient, or one referral).
+         */
+        post: operations["place_legal_hold_api_v1_legal_holds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal-holds/{hold_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release Legal Hold */
+        post: operations["release_legal_hold_api_v1_legal_holds__hold_id__release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meta/problem-codes": {
         parameters: {
             query?: never;
@@ -574,6 +612,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/recovery-epoch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Recovery Epoch
+         * @description Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value.
+         */
+        get: operations["get_recovery_epoch_api_v1_system_recovery_epoch_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/recovery-epoch/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Advance Recovery Epoch
+         * @description Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.
+         *     `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.
+         */
+        post: operations["advance_recovery_epoch_api_v1_system_recovery_epoch_advance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/visits/{appointment_id}/check-ins": {
         parameters: {
             query?: never;
@@ -670,6 +749,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdvanceEpochIn */
+        AdvanceEpochIn: {
+            /** Expected Epoch */
+            expected_epoch: number;
+            /** Rationale */
+            rationale: string;
+        };
         /** ArmIn */
         ArmIn: {
             /** Interventions */
@@ -818,6 +904,24 @@ export interface components {
              * Format: date-time
              */
             shift_end: string;
+        };
+        /** LegalHoldIn */
+        LegalHoldIn: {
+            /** Matter Ref */
+            matter_ref: string;
+            /** Rationale */
+            rationale: string;
+            /** Scope Kind */
+            scope_kind: string;
+            /** Scope Ref */
+            scope_ref?: string | null;
+        };
+        /** LegalHoldReleaseIn */
+        LegalHoldReleaseIn: {
+            /** Rationale */
+            rationale: string;
+            /** Release Ref */
+            release_ref: string;
         };
         /** PowerIn */
         PowerIn: {
@@ -1537,6 +1641,111 @@ export interface operations {
             };
         };
     };
+    list_legal_holds_api_v1_legal_holds_get: {
+        parameters: {
+            query?: {
+                active_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    place_legal_hold_api_v1_legal_holds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalHoldIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_legal_hold_api_v1_legal_holds__hold_id__release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalHoldReleaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     problem_codes_api_v1_meta_problem_codes_get: {
         parameters: {
             query?: never;
@@ -2053,6 +2262,63 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    get_recovery_epoch_api_v1_system_recovery_epoch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    advance_recovery_epoch_api_v1_system_recovery_epoch_advance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceEpochIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

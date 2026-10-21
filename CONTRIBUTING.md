@@ -17,6 +17,20 @@
   schema diff reviewed, traceability updated.
 - `dev -> main` happens through a release PR after phase exit evidence is attached.
 
+## Running the PostgreSQL tests locally
+
+Row-level security, the no-double-booking exclusion constraint and the migrations are only exercised on PostgreSQL. By default
+those tests are skipped; CI runs them. To run the whole backend suite against a real PostgreSQL 16 on your machine:
+
+```powershell
+.\scripts\test-postgres.ps1          # needs Docker Desktop running; starts its own container on port 55432, then stops it
+.\scripts\test-postgres.ps1 -Keep    # leave the container up
+.\scripts\test-postgres.ps1 -- -k rls   # extra arguments go to pytest
+```
+
+The tests drop and recreate the `public` schema of their database, so the script uses a dedicated throwaway container and never
+your own database. If you run pytest yourself, set `HOMEREACH_TEST_PG_URL` to a **disposable** database only.
+
 ## Human gates
 
 Some plan items need accountable humans (clinical lead, privacy/security reviewer, statistician, legal,

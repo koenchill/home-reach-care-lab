@@ -1,6 +1,28 @@
 {
   "components": {
     "schemas": {
+      "AdvanceEpochIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_epoch": {
+            "minimum": 0.0,
+            "title": "Expected Epoch",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_epoch",
+          "rationale"
+        ],
+        "title": "AdvanceEpochIn",
+        "type": "object"
+      },
       "ArmIn": {
         "additionalProperties": false,
         "properties": {
@@ -369,6 +391,69 @@
           "shift_end"
         ],
         "title": "LeaseIn",
+        "type": "object"
+      },
+      "LegalHoldIn": {
+        "additionalProperties": false,
+        "properties": {
+          "matter_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$",
+            "title": "Matter Ref",
+            "type": "string"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "scope_kind": {
+            "pattern": "^(tenant|patient|referral)$",
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "scope_ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Ref"
+          }
+        },
+        "required": [
+          "scope_kind",
+          "matter_ref",
+          "rationale"
+        ],
+        "title": "LegalHoldIn",
+        "type": "object"
+      },
+      "LegalHoldReleaseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "release_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$",
+            "title": "Release Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release_ref",
+          "rationale"
+        ],
+        "title": "LegalHoldReleaseIn",
         "type": "object"
       },
       "PowerIn": {
@@ -1469,6 +1554,138 @@
         "summary": "Get Job"
       }
     },
+    "/api/v1/legal-holds": {
+      "get": {
+        "operationId": "list_legal_holds_api_v1_legal_holds_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Legal Holds Api V1 Legal Holds Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Legal Holds"
+      },
+      "post": {
+        "description": "A hold stops the retention purge for its scope (whole tenant, one patient, or one referral).",
+        "operationId": "place_legal_hold_api_v1_legal_holds_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegalHoldIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Place Legal Hold Api V1 Legal Holds Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Place Legal Hold"
+      }
+    },
+    "/api/v1/legal-holds/{hold_id}/release": {
+      "post": {
+        "operationId": "release_legal_hold_api_v1_legal_holds__hold_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hold_id",
+            "required": true,
+            "schema": {
+              "title": "Hold Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegalHoldReleaseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Release Legal Hold Api V1 Legal Holds  Hold Id  Release Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Legal Hold"
+      }
+    },
     "/api/v1/meta/problem-codes": {
       "get": {
         "operationId": "problem_codes_api_v1_meta_problem_codes_get",
@@ -2159,6 +2376,68 @@
           }
         },
         "summary": "Degraded Modes"
+      }
+    },
+    "/api/v1/system/recovery-epoch": {
+      "get": {
+        "description": "Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value.",
+        "operationId": "get_recovery_epoch_api_v1_system_recovery_epoch_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Recovery Epoch Api V1 System Recovery Epoch Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Recovery Epoch"
+      }
+    },
+    "/api/v1/system/recovery-epoch/advance": {
+      "post": {
+        "description": "Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.\n`expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.",
+        "operationId": "advance_recovery_epoch_api_v1_system_recovery_epoch_advance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvanceEpochIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Advance Recovery Epoch Api V1 System Recovery Epoch Advance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Advance Recovery Epoch"
       }
     },
     "/api/v1/visits/{appointment_id}/check-ins": {

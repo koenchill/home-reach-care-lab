@@ -24,10 +24,16 @@ class Settings:
     score_display_mode: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCORE_DISPLAY_MODE", "shadow"))
     job_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_JOB_KEY", "dev-only-job-key").encode())
     score_ttl_hours: int = 24
-    # Advanced by an operator at every restore (docs/runbooks/backup-restore.md). Job claims issued under a lower epoch are refused.
+    # JSON object of retention days per record class, e.g. '{"outbox_event": 30}'. No defaults: unlisted classes are never purged.
+    retention_days: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RETENTION_DAYS", ""))
+    # Optional FLOOR for the recovery epoch. The authoritative value lives in the database (see persistence/epoch.py);
+    # this can only raise the bar, never lower it (docs/runbooks/backup-restore.md).
     recovery_epoch: int = field(default_factory=lambda: int(os.environ.get("HOMEREACH_RECOVERY_EPOCH", "0")))
 
     def validate_for_production(self) -> None:
+        from homereach.retention.purge import RetentionPolicy
+
+        RetentionPolicy.from_env_value(self.retention_days)  # a malformed policy fails at startup, not at purge time
         if self.score_display_mode not in ("shadow", "display"):
             raise RuntimeError("score_display_mode must be 'shadow' or 'display'")
         if self.env == "production" and any(

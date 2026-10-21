@@ -47,6 +47,16 @@ class Tenant(Base):
     initialized_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
+class SystemState(Base):
+    """Deployment-wide integer state (not tenant data, so no row-level security). Currently only the recovery epoch."""
+
+    __tablename__ = "system_state"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
+
+
 class Referral(Base):
     __tablename__ = "referral"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -334,6 +344,24 @@ class ReconciliationFinding(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 
 
+class LegalHold(Base):
+    """A hold that blocks purging. Scope is the whole tenant, one patient (`patient_ref`) or one referral. The matter reference is
+    an opaque case/ticket id (no free text, no identifiers). Holds are never deleted; they are released with a reference."""
+
+    __tablename__ = "legal_hold"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    scope_kind: Mapped[str] = mapped_column(String(16))  # tenant | patient | referral
+    scope_ref: Mapped[str] = mapped_column(String(64), default="*")
+    matter_ref: Mapped[str] = mapped_column(String(64))
+    placed_by: Mapped[str] = mapped_column(String(64))
+    placed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    released_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    release_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    __table_args__ = (Index("ix_legal_hold_scope", "tenant_id", "scope_kind", "scope_ref"),)
+
+
 class ScoreInstance(Base):
     """One immutable support-planning score. Inputs, probability and bindings never change after creation; only the
     lifecycle fields (`status`, `invalidated_*`) may be written, and only to invalidate. A score is bound to one referral
@@ -418,5 +446,5 @@ TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
     "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
-    "score_instance", "experiment_def", "experiment_assignment", "intervention_log",
+    "score_instance", "experiment_def", "experiment_assignment", "intervention_log", "legal_hold",
 )

@@ -54,7 +54,7 @@ Status values:
 | 21 | Hosting no BAA; upload blocking | 1 | `api.guards`, `governance/subprocessors.md` | Done | No hosting chosen |
 | 22 | RPO/RTO, degraded modes | 2/7 | `domain.degraded`, `docs/runbooks/` | Scaffold | Catalog done; RPO/RTO blank (H0.8) |
 | 23 | Shared-device, MDM, WCAG | 2/4 | `frontend` (axe tests, in-memory token), `api.guards` | Scaffold | MDM is organizational |
-| 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md` | Scaffold | No purge job; periods not set |
+| 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md`, `retention.purge`, legal holds | Scaffold | Purge job and legal holds built and tested (dry run by default, holds win); **no periods set and job not scheduled** (H0.2/H0.3) |
 | 25 | Claims/utilization/quality unused | 0/5 | `domain.caregap` | Scaffold | Measures need owners (`draft_needs_owner`) |
 | 26 | Minors/proxies | 0 | H0.2, `domain.clinical_review` | Scaffold | Scope decision is H0.2 |
 | 27 | Single-revision conflicts | 2/4 | version checks in `persistence.services`, `domain.reservations` | Done | |
@@ -71,7 +71,7 @@ Status values:
 | 38 | Shared-resource reservations | 4 | `domain.reservations` | Done | |
 | 39 | Closed-loop notifications, lone-worker | 4 | `domain.notifications`, `domain.safety`, `runbooks/lone-worker.md` | Scaffold | Drill is H4.1 |
 | 40 | Risk ranking vs. benefit | 5/6 | `science.experiment`, `scoring.experiment` | Scaffold | Needs real pilot |
-| 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers (`policy.matrix`, `jobs`); epoch value is operator-set, not stored in the DB |
+| 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers; stored in the DB (`persistence.epoch`), advanced via audited admin endpoint. Restore-from-older-backup needs the floor step |
 | 42 | Audit integrity, correlation | 2 | `homereach.audit`, `persistence.audit_sink` | Done | |
 | 43 | Artifact provenance | 2 | CI SBOM, `scoring.artifact` signature | Scaffold | Dev signing key; real KMS is H2.1 |
 | 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Done | Structural breaking-change check against the base branch in CI (`api.openapi_compat`) |
@@ -82,12 +82,14 @@ Status values:
 These are real follow-ups, not paperwork:
 
 Fixed since this table was written: workspace reset is refused in production and keeps the disclosure log, score display log and
-audit chain; job claims carry a signed recovery epoch that the API and workers enforce (epoch is still an operator-set value).
+audit chain; job claims carry a signed recovery epoch that the API and workers enforce, and the epoch now lives in the database
+(`system_state`, advanced by a platform-admin endpoint).
 
 Still open:
 
-1. The recovery epoch is not stored in the database; operators must set the same value on every instance.
-2. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
-3. No purge job or legal-hold flag.
+1. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
+2. The retention purge job and legal holds exist, but no retention period is set and nothing schedules the job.
+3. A restored backup can carry an older epoch than claims issued after it; the runbook handles this with the configured floor,
+   which is an operator step, not automatic.
 
 (The OpenAPI breaking-change check and the "wallet" text guard are now in CI.)
