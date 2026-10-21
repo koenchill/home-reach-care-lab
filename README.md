@@ -1,4 +1,4 @@
-# HomeReach Care Lab
+# Apt Referral Platform
 
 Fragmented referrals, slow verification, and scheduling conflicts delay home care and leave visits incomplete.
 HomeReach gives care teams one workspace to verify referrals, match patients with available clinicians, and
