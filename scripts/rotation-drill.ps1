@@ -81,6 +81,7 @@ function Cleanup {
 try {
     Cleanup
     foreach ($d in $dirs.Values) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+    Open-Up
     if ($Build -or -not (Quiet { docker image inspect $Image }) -or $LASTEXITCODE -ne 0) {
         Write-Host "== build"
         Dk build --build-context "features=$(Join-Path $root 'libs/features')" -t $Image (Join-Path $root "backend")
