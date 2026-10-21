@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from homereach.observability.logs import LOG_FORMATS
 from homereach.security.keyring import (
     BaseRing,
     KeyRing,
@@ -66,6 +67,10 @@ class Settings:
     keys_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_KEYS_DIR", ""))
     # Seconds between checks of the key files for a rotation (files source only). 0 turns reloading off: keys are read at startup.
     key_reload_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_KEY_RELOAD_SECONDS", 5))
+    # Operations telemetry (OPS-5). `/metrics` exists only when a token is set; scrapers send it as a bearer token. Empty = off.
+    metrics_token: str = field(default_factory=lambda: os.environ.get("HOMEREACH_METRICS_TOKEN", ""))
+    # "json" (one object per line, redacted) or "text". Empty means json in production and text elsewhere.
+    log_format: str = field(default_factory=lambda: os.environ.get("HOMEREACH_LOG_FORMAT", ""))
     # Browser origins allowed to make state-changing requests. Same-host requests are always allowed. Comma-separated in the environment.
     allowed_origins: tuple[str, ...] = field(default_factory=lambda: _env_origins(("http://localhost:5173", "http://127.0.0.1:5173")))
     idempotency_ttl_hours: int = field(default_factory=lambda: _env_int("HOMEREACH_IDEMPOTENCY_TTL_HOURS", 48))
@@ -99,6 +104,10 @@ class Settings:
     oidc_mfa_amr: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_MFA_AMR", "mfa"))
     oidc_leeway_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_LEEWAY_SECONDS", 60))
     oidc_max_token_lifetime_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS", 3600))
+
+    @property
+    def effective_log_format(self) -> str:
+        return self.log_format or ("json" if self.env == "production" else "text")
 
     def oidc_config(self):
         """The validated OIDC configuration. Raises ValueError naming the problem, never echoing configured values."""
@@ -181,6 +190,11 @@ class Settings:
                 raise RuntimeError(f"{name} must be at least 1")
         if self.key_reload_seconds < 0:
             raise RuntimeError("key_reload_seconds must not be negative")
+        if self.log_format not in ("", *LOG_FORMATS):
+            raise RuntimeError(f"HOMEREACH_LOG_FORMAT must be one of {', '.join(LOG_FORMATS)} (or empty)")
+        if self.metrics_token and self.env == "production" and (len(self.metrics_token) < MIN_PRODUCTION_KEY_BYTES
+                                                                 or self.metrics_token.startswith("dev-only")):
+            raise RuntimeError(f"HOMEREACH_METRICS_TOKEN must be at least {MIN_PRODUCTION_KEY_BYTES} characters and not a development value")
         if self.recovery_epoch < 0:
             raise RuntimeError("recovery_epoch must not be negative")
         if self.identity not in IDENTITY_MODES:

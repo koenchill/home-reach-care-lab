@@ -90,6 +90,16 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `/healthz` | Liveness probe | `200` while the process runs. Never touches the database, so a database outage does not restart healthy processes |
 | `/readyz` | Readiness probe | `200` only when the database answers, the schema is at the Alembic head, the recovery epoch is readable and (if enabled) the model is loaded. Otherwise `503` with ok/fail per check and no detail |
 
+## Metrics, logs and alerts (OPS-5)
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HOMEREACH_METRICS_TOKEN` | empty | Turns on `GET /metrics` (Prometheus text format). Empty means the endpoint answers `404`. Scrapers send `Authorization: Bearer <token>`. Production: at least 32 characters, not a `dev-only` value. Keep the endpoint on the internal network as well; the token is a second lock, not the first |
+| `HOMEREACH_LOG_FORMAT` | empty | `json` (one redacted object per line) or `text`. Empty means `json` in production and `text` elsewhere |
+
+What is exported, what each SLI maps to, what is **not** measured yet, and how the alerts are built: `docs/observability.md`.
+Alert rules: `ops/alerts.yml`. Each alert links the runbook in `docs/runbooks/`.
+
 ## Deploy order
 
 1. Run `alembic upgrade head` as its own step with the new image.

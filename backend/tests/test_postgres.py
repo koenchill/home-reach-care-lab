@@ -220,3 +220,42 @@ def test_audit_chain_rotates_keys_on_postgres(pg):
         s.execute(text("UPDATE audit_event SET key_id = 'a' WHERE seq = 2"))
         s.commit()
         assert sink.verify(s) == 2
+
+
+def test_sli_measurements_read_through_row_level_security(pg):
+    """Tenant tables are empty without a tenant context, so the gauges must read them one tenant at a time. Run as a plain role,
+    which RLS applies to (the CI user is a superuser and would bypass it, proving nothing)."""
+    import re
+
+    from sqlalchemy import event
+
+    from homereach.persistence.db import session_factory
+
+    _app_role(pg)
+    e = Env(url=PG_URL, metrics_token="metrics-token-for-tests")
+    e.init()
+    with e.session() as s:
+        s.add(M.OutboxEvent(id="ob-1", tenant_id="t1", topic="writeback", idempotency_key="k-1", correlation_id="c", status="pending",
+                            available_at=e.now - timedelta(minutes=7)))
+        s.commit()
+    rls = create_engine(PG_URL)
+
+    @event.listens_for(rls, "connect")
+    def _plain_role(dbapi, _record):
+        cur = dbapi.cursor()
+        cur.execute("SET ROLE app_rls")
+        cur.close()
+        dbapi.commit()
+
+    try:
+        with session_factory(rls)() as s:
+            assert s.execute(text("SELECT count(*) FROM outbox_event")).scalar() == 0  # no tenant context: every row hidden
+        e.app.state.session_factory = session_factory(rls)
+        e.app.state.measurements.refresh(force=True)
+        body = e.client.get("/metrics", headers={"authorization": "Bearer metrics-token-for-tests"}).text
+    finally:
+        rls.dispose()
+    assert re.search(r"^homereach_queue_oldest_age_seconds 420$", body, re.M)
+    assert re.search(r'^homereach_outbox_events\{status="pending"\} [1-9]', body, re.M)
+    assert re.search(r'^homereach_sli_measured\{sli="queue_lag"\} 1$', body, re.M)
+    assert re.search(r"^homereach_audit_chain_failures 0$", body, re.M)

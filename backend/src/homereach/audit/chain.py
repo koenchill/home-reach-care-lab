@@ -116,21 +116,36 @@ class AuditLog:
 def verify_records(records: list[AuditRecord], key: bytes | KeyRing) -> int | None:
     """None if intact, else the seq of the first bad record. A record sealed by a key the ring does not hold fails, and so does
     one that goes back to an older key after a newer key has been used (a chain only moves forward through the ring)."""
+    return verify_extend(records, key, Checkpoint())[0]
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    """How far a chain has been verified: the last sequence number, its hash and the newest key rank seen. The default is the start."""
+
+    seq: int = 0
+    hash: str = GENESIS
+    rank: int = -1
+
+
+def verify_extend(records: list[AuditRecord], key: bytes | KeyRing, after: Checkpoint) -> tuple[int | None, Checkpoint]:
+    """Verify `records`, which must be the records that follow `after`, and return (first bad seq or None, the new checkpoint).
+    This is how a long chain is checked cheaply on a schedule. It trusts `after`, so a periodic full pass from the start is still needed
+    to catch an edit to an old record."""
     ring = as_ring(key, "audit")
-    prev = GENESIS
-    newest = -1
-    for i, r in enumerate(records, start=1):
+    prev, newest, last = after.hash, after.rank, after.seq
+    for i, r in enumerate(records, start=after.seq + 1):
         body = asdict(r)
         stored = body.pop("hash")
         if not body["key_id"]:
             del body["key_id"]
         if r.seq != i or r.prev_hash != prev:
-            return r.seq
+            return r.seq, after
         rank = ring.rank(r.key_id)
         if rank < 0 or rank < newest:
-            return r.seq
+            return r.seq, after
         newest = rank
         if not ring.verify(r.key_id, prev.encode() + _canonical(body), stored):
-            return r.seq
-        prev = stored
-    return None
+            return r.seq, after
+        prev, last = stored, r.seq
+    return None, Checkpoint(last, prev, newest)
