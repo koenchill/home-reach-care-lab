@@ -171,6 +171,48 @@ def test_access_governance_works_on_postgres_and_its_tables_are_row_level_secure
             assert (n > 0) == expect_rows, (table, tenant, n)
 
 
+def test_shared_rate_limit_holds_across_instances_atomically_and_under_row_level_security(pg):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import UTC, datetime
+
+    from homereach.persistence.ratelimit import database_limiter
+
+    with pg.connect() as c:
+        row = c.exec_driver_sql("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname='rate_window'").one()
+    assert tuple(row) == (True, True)
+
+    # Two API instances over one database share one budget (the roadmap's done-when for OPS-4).
+    a, b = Env(url=PG_URL), Env(url=PG_URL)
+    assert a.app.state.limiter is not b.app.state.limiter and a.settings.effective_rate_limit_store == "database"
+    a.init()
+    slot = a.first_slot("S-101", "C-1")
+    first = [a.book("S-105", slot, version=1).status_code for _ in range(20)]
+    second = [b.book("S-105", slot, version=1).status_code for _ in range(11)]
+    assert first == [409] * 20 and second[:10] == [409] * 10 and second[10] == 429
+
+    # Racing on the last slots: exactly the limit gets through, however many instances and threads ask at once.
+    fixed = datetime(2026, 10, 19, 14, 0, 30, tzinfo=UTC)
+    engines = [create_engine(PG_URL) for _ in range(2)]
+    limiters = [database_limiter(e, lambda: fixed) for e in engines]
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            results = list(pool.map(lambda i: limiters[i % 2].check("t1", "racer", "commands", 30), range(80)))
+    finally:
+        for e in engines:
+            e.dispose()
+    assert sum(r is None for r in results) == 30
+
+    # Row-level security: a tenant sees only its own counts.
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        with pg.begin() as c:
+            c.exec_driver_sql("SET LOCAL ROLE app_rls")
+            if tenant:
+                c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+            n = c.execute(text("SELECT count(*) FROM rate_window")).scalar()
+        assert (n > 0) == expect_rows, (tenant, n)
+
+
 def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
     e = Env(url=PG_URL)
     e.init()

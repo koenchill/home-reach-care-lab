@@ -499,10 +499,22 @@ class AccessAttestation(Base):
     audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class RateWindow(Base):
+    """Request counts for the shared rate limiter (OPS-4): one row per user, bucket and minute, counting requests let through.
+    Rows hold identifiers and a number, nothing else. Rows older than the previous minute are removed as new ones are made."""
+
+    __tablename__ = "rate_window"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bucket: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)  # whole minutes since the epoch
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
     "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
     "score_instance", "experiment_def", "experiment_assignment", "intervention_log", "legal_hold",
-    "access_subject", "access_grant", "access_attestation",
+    "access_subject", "access_grant", "access_attestation", "rate_window",
 )

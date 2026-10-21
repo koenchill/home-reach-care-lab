@@ -24,6 +24,7 @@ from homereach.observability.metrics import CONTENT_TYPE, AppMetrics
 from homereach.observability.redaction import redact
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import create_all, make_engine, session_factory
+from homereach.persistence.ratelimit import database_limiter
 from homereach.persistence.schema_version import schema_status
 from homereach.scoring.artifact import load_model
 
@@ -83,7 +84,7 @@ def create_app(
     st.audit_sink = SqlAuditSink(st.keys["audit"])
     st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))
-    st.limiter = RateLimiter(monotonic)
+    st.limiter = database_limiter(engine, st.clock) if settings.effective_rate_limit_store == "database" else RateLimiter(monotonic)
     st.model = None
     if settings.enable_pilot_prediction:
         # Fail closed: a model that fails verification or environment policy stops startup; nothing else is served in its place.
