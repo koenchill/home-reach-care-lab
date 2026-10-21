@@ -19,6 +19,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import func, select
 
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence import scores as SC
 from homereach.persistence import services as svc
@@ -109,7 +110,9 @@ def open_job_ctx(request: Request) -> Iterator[Ctx]:
     if not header:
         raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "a signed job claim is required")
     claim = decode_claim(header)
-    principal = PM.principal_from_claim(claim, st.settings.job_key, now, st.settings.recovery_epoch)
+    with st.session_factory() as s:  # the epoch is deployment-wide, so no tenant context is needed to read it
+        min_epoch = epoch.effective_epoch(s, st.settings.recovery_epoch)
+    principal = PM.principal_from_claim(claim, st.settings.job_key, now, min_epoch)
     corr = request.state.request_id
     with tenant_session(st.session_factory, principal.tenant_id) as s:
         yield Ctx(request, s, principal, now, corr)
