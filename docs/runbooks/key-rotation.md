@@ -16,8 +16,28 @@ python -m homereach.security.keyring remove $KEYS <purpose> <id>         # refus
 
 Choose ids that say when (for example `2026-10`). Ids are never reused.
 
-## Planned rotation (no compromise)
+## The job ring is different: the issuer signs, the API only verifies
 
+In production the `job` ring on the API and workers holds **public keys only**. The private key lives with the claim issuer
+(a separate folder, never mounted into the API or workers). Rotation, in the same order as below:
+
+```text
+# on the issuer
+python -m homereach.security.keyring add $ISSUER job <new-id> --algorithm ed25519     # not active yet
+# copy $ISSUER/job/<new-id>.pub to the API side (it is public; the .key file is never copied)
+python -m homereach.security.keyring add-public $KEYS job <new-id> <new-id>.pub       # on the API and workers, verify-only
+# wait until every instance shows keys: ok (reload), then on the issuer
+python -m homereach.security.keyring activate $ISSUER job <new-id>
+# after the longest claim lifetime (one hour), on the API and workers
+python -m homereach.security.keyring remove $KEYS job <old-id>
+```
+
+Claims are issued, checked and audited with `python -m homereach.security.claims issue|verify|verify-log` (`../adr/0005-key-management.md`
+item 11). Copy the issuance log off the issuer regularly to storage the issuer cannot rewrite, and run `verify-log` on the copy.
+If a private issuer key may be exposed: add a new key as above, activate it, **remove the old public key from the API side at once**
+(claims signed by it stop working), and advance the recovery epoch.
+
+## Planned rotation (no compromise)
 Order matters. Instances pick up the new files at slightly different moments (and a rolling restart is slower still), so for a while some instances know the new key and some do not. If an instance
 signs with the new key before every instance holds it, the others will refuse what it signed (a test shows this).
 

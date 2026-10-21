@@ -8,7 +8,7 @@
     - `alembic upgrade head` works from the image and the schema check agrees
     - production mode starts, reports healthy on /healthz and ready on /readyz
     - production refuses to start with unsafe settings (including the development token identity and key material in the environment),
-      and on a database that was never migrated. Production keys are random key rings mounted read-only from a throwaway folder (ID-2).
+      and on a database that was never migrated. Production keys are random key rings mounted read-only from a throwaway folder (ID-2). The job ring holds public keys only; the private claim-signing key stays in a separate folder (ID-3).
 
   Needs Docker. Uses only throwaway containers named hr-smoke-*, removes them at the end, and leaves the built image
   (default tag homereach-api:smoke) in place so CI can scan it. Synthetic values only; keys are random per run.
@@ -38,11 +38,14 @@ function Check($name, [bool] $ok, $detail = "") {
 }
 function Key { [guid]::NewGuid().ToString("N") }
 $keysDir = Join-Path ([IO.Path]::GetTempPath()) ("hr-smoke-keys-" + [guid]::NewGuid().ToString("N"))
+$issuerDir = $keysDir + "-issuer"   # the claim issuer's private key: never mounted into the API
+$badDir = $keysDir + "-bad"         # an API key folder that wrongly holds the private claim key
+$keygen = "hr-smoke-keygen"
 function New-KeyRings {
     # One ring per purpose in the layout the files provider reads (ID-2): <dir>/<purpose>/keyring.json and <id>.key (base64, random per run).
     param([string] $Dir)
     $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    foreach ($purpose in "audit", "lease", "job") {
+    foreach ($purpose in "audit", "lease") {
         $d = Join-Path $Dir $purpose
         New-Item -ItemType Directory -Force -Path $d | Out-Null
         $bytes = New-Object byte[] 48
@@ -52,11 +55,22 @@ function New-KeyRings {
     }
 }
 
+function New-JobRing {
+    # The job ring is Ed25519: the issuer keeps the private key, the API folder gets the public key only. Generated inside the image with the
+    # operator tool (the same commands as the runbook), then copied out.
+    param([string] $Dir, [string] $IssuerDir)
+    Dk run --name $keygen --entrypoint sh $Image -c "python -m homereach.security.keyring add /tmp/issuer job k1 --algorithm ed25519 && python -m homereach.security.keyring add-public /tmp/api job k1 /tmp/issuer/job/k1.pub" | Out-Null
+    New-Item -ItemType Directory -Force -Path $Dir, $IssuerDir | Out-Null
+    Dk cp "${keygen}:/tmp/api/job" $Dir | Out-Null
+    Dk cp "${keygen}:/tmp/issuer/job" $IssuerDir | Out-Null
+    Quiet { docker rm -f $keygen } | Out-Null
+}
+
 function Cleanup {
-    Quiet { docker rm -f $api $pg } | Out-Null
+    Quiet { docker rm -f $api $pg $keygen } | Out-Null
     Quiet { docker network rm $net } | Out-Null
     Remove-Item Env:HOMEREACH_OIDC_ROLE_MAP -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $keysDir -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $keysDir, $issuerDir, $badDir -ErrorAction SilentlyContinue
 }
 
 try {
@@ -87,6 +101,7 @@ try {
     Dk exec $pg psql -U homereach -d postgres -c "CREATE DATABASE homereach_empty" | Out-Null
 
     New-KeyRings $keysDir
+    New-JobRing $keysDir $issuerDir
     $dbUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach"
     $emptyUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach_empty"
     $env:HOMEREACH_OIDC_ROLE_MAP = '{"coordinators":"coordinator"}'
@@ -137,6 +152,22 @@ try {
     Check "production refuses a missing key directory" ($nokeys -match "key\s+rings:\s+audit: cannot read") $nokeys
     $ring = Quiet { docker run --rm -v "${keysDir}:/keys:ro" --entrypoint python $Image -m homereach.security.keyring check /keys }
     Check "the key tool runs from the image and prints ids only" ($ring -match "audit: active=k1 keys=k1" -and $ring -notmatch "[A-Za-z0-9+/]{40,}") $ring
+    $signing = Quiet { docker run --rm -v "${issuerDir}:/issuer:ro" --entrypoint python $Image -m homereach.security.keyring check /issuer --purpose job }
+    Check "the issuer's ring can sign and the API's cannot" ($signing -match "algorithm=ed25519 signing=yes" -and $ring -match "job: active=- keys=k1 algorithm=ed25519 signing=no") "$signing $ring"
+    Copy-Item -Recurse $keysDir $badDir
+    Remove-Item -Recurse -Force (Join-Path $badDir "job")
+    Copy-Item -Recurse (Join-Path $issuerDir "job") (Join-Path $badDir "job")
+    $prodBad = $prod | ForEach-Object { $_.Replace($keysDir, $badDir) }
+    $badjob = Quiet { docker run --rm --network $net @prodBad -e "HOMEREACH_DATABASE_URL=$dbUrl" $Image }
+    Check "production refuses a job ring that can sign" ($badjob -match "cannot sign") $badjob
+
+    Write-Host "== job claims"
+    $issueAndCheck = 'python -m homereach.security.claims issue --keys /issuer --log /tmp/issued.jsonl --operator smoke --job-id smoke-1 --tenant t1 --command job.reconcile --ttl-minutes 5 --epoch 0 > /tmp/claim && python -m homereach.security.claims verify --keys /keys --claim $(cat /tmp/claim) && python -m homereach.security.claims verify-log /tmp/issued.jsonl'
+    $claim = Quiet { docker run --rm --tmpfs /tmp -v "${issuerDir}:/issuer:ro" -v "${keysDir}:/keys:ro" --entrypoint sh $Image -c $issueAndCheck }
+    Check "a claim issued with the private key is accepted by the API's public ring, and the issuance log chains" ($claim -match "valid: job:smoke-1" -and $claim -match "ok: 1 records chain") $claim
+    $apiIssue = Quiet { docker run --rm --tmpfs /tmp -v "${keysDir}:/keys:ro" --entrypoint python $Image -m homereach.security.claims issue --keys /keys --log /tmp/x.jsonl --operator smoke --job-id smoke-2 --tenant t1 --command job.reconcile --ttl-minutes 5 --epoch 0 }
+    Check "the API's key folder cannot issue a claim" ($apiIssue -match "error" -and $apiIssue -notmatch "^[A-Za-z0-9_-]{60,}") $apiIssue
+
     $names = Quiet { docker run --rm -e HOMEREACH_ENV=prod $Image }
     Check "an unknown environment name is rejected" ($names -match "HOMEREACH_ENV must be one of") $names
 }

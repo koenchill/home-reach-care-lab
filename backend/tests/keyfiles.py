@@ -7,12 +7,22 @@ import json
 import tempfile
 from pathlib import Path
 
-from homereach.security.keyring import PURPOSES, add_key
+from homereach.security.keyring import PURPOSES, add_key, add_public_key
 
 
-def make_key_dir(root: Path, kid: str = "k1", purposes: tuple[str, ...] = PURPOSES) -> Path:
+def issuer_dir(root: Path) -> Path:
+    """Where the claim issuer's private key lives for a production-shaped key directory (never inside `root`)."""
+    return root.parent / f"{root.name}-issuer"
+
+
+def make_key_dir(root: Path, kid: str = "k1", purposes: tuple[str, ...] = PURPOSES, *, production: bool = False) -> Path:
+    """`production=True` builds what production requires: a job ring of public keys only (the issuer keeps the private key)."""
     for purpose in purposes:
-        add_key(root, purpose, kid)
+        if production and purpose == "job":
+            add_key(issuer_dir(root), "job", kid, algorithm="ed25519")
+            add_public_key(root, "job", kid, issuer_dir(root) / "job" / f"{kid}.pub")
+        else:
+            add_key(root, purpose, kid)
     return root
 
 
@@ -31,7 +41,7 @@ def shared_key_dir() -> str:
     """One throwaway directory of valid key rings for tests that only need production settings to be valid."""
     global _SHARED
     if _SHARED is None:
-        _SHARED = make_key_dir(Path(tempfile.mkdtemp(prefix="homereach-keys-")))
+        _SHARED = make_key_dir(Path(tempfile.mkdtemp(prefix="homereach-keys-")), production=True)
     return str(_SHARED)
 
 

@@ -268,19 +268,28 @@ def test_a_reload_cannot_change_a_rings_algorithm_or_the_set_of_rings(tmp_path):
 
 
 def test_production_rules_are_applied_to_a_reload_not_just_to_startup(tmp_path):
-    make_key_dir(tmp_path, "a", purposes=("audit", "lease", "job"))
+    make_key_dir(tmp_path, "a", purposes=("audit", "lease", "job"), production=True)
     s = Settings(env="production", key_source="files", keys_dir=str(tmp_path), key_reload_seconds=5)
     store = s.key_store()
     # a key that is only a development placeholder, or one reused across purposes, never goes live
     dev = base64.b64encode(b"dev-only-" + b"x" * 40).decode()
-    (tmp_path / "job" / "b.key").write_text(dev)
-    (tmp_path / "job" / "keyring.json").write_text(json.dumps({"active": "b", "keys": ["a", "b"]}))
+    (tmp_path / "lease" / "b.key").write_text(dev)
+    (tmp_path / "lease" / "keyring.json").write_text(json.dumps({"active": "b", "keys": ["a", "b"]}))
     assert store.refresh(force=True) is False
     assert store.last_error and "development keys" in store.last_error
-    assert store["job"].active_id == "a"
-    (tmp_path / "job" / "b.key").write_text((tmp_path / "lease" / "a.key").read_text())
+    assert store["lease"].active_id == "a"
+    (tmp_path / "lease" / "b.key").write_text((tmp_path / "audit" / "a.key").read_text())
     assert store.refresh(force=True) is False and "different" in (store.last_error or "")
 
+
+def test_a_reload_that_hands_the_api_a_signing_job_key_is_refused(tmp_path):
+    make_key_dir(tmp_path, "a", purposes=("audit", "lease", "job"), production=True)
+    store = Settings(env="production", key_source="files", keys_dir=str(tmp_path), key_reload_seconds=5).key_store()
+    issuer = tmp_path.parent / (tmp_path.name + "-issuer")
+    for f in ("a.key", "a.pub", "keyring.json"):
+        (tmp_path / "job" / f).write_text((issuer / "job" / f).read_text())  # the private key lands on the API by mistake
+    assert store.refresh(force=True) is False and "cannot sign" in (store.last_error or "")
+    assert not store["job"].can_sign
 
 def test_reloading_can_be_turned_off(tmp_path):
     make_key_dir(tmp_path, "a", purposes=("audit", "lease", "job"))

@@ -95,7 +95,7 @@ def test_tampering_wrong_key_and_policy_failures_are_refused(tmp_path):
 
 
 def test_production_app_refuses_to_start_with_demo_model(tmp_path):
-    keys = make_key_dir(tmp_path, purposes=("audit", "lease", "job"))
+    keys = make_key_dir(tmp_path, purposes=("audit", "lease", "job"), production=True)
     write_ring(keys, "artifact", DEV_KEY_ID, DEV_SIGNING_KEY)  # the artifact verifies, so it is the approval policy that must refuse
     engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     s = Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(),
