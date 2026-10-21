@@ -95,7 +95,7 @@ token URL's origin.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `HOMEREACH_RETENTION_DAYS` | empty | JSON object of days per record class. No defaults: an unlisted class is never purged. Set only after compliance approves periods |
-| `HOMEREACH_RECOVERY_EPOCH` | `0` | A floor, never the source of truth (that is in the database). Raise it after restoring a backup; see `runbooks/backup-restore.md` |
+| `HOMEREACH_RECOVERY_EPOCH` | `0` | A floor, never the source of truth (that is in the database). Raise it after restoring a backup; see `runbooks/backup-restore.md`. A database whose stored epoch is below it is reported as `behind` (readiness, metric, alert, startup log) until the epoch is advanced |
 
 ## Scoring
 
@@ -111,7 +111,7 @@ token URL's origin.
 | Path | Use | Answers |
 | --- | --- | --- |
 | `/healthz` | Liveness probe | `200` while the process runs. Never touches the database, so a database outage does not restart healthy processes |
-| `/readyz` | Readiness probe | `200` only when the database answers, the schema is at the Alembic head, the recovery epoch is readable and (if enabled) the model is loaded. Otherwise `503` with ok/fail per check and no detail |
+| `/readyz` | Readiness probe | `200` only when the database answers, the schema is at the Alembic head, the recovery epoch is readable (a database behind the floor still answers `200`, with `recovery_epoch: behind`) and (if enabled) the model is loaded. Otherwise `503` with ok/fail per check and no detail |
 
 ## Metrics, logs and alerts (OPS-5)
 

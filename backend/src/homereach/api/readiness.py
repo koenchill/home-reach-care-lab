@@ -21,6 +21,10 @@ OK, FAIL, SKIPPED = "ok", "fail", "skipped"
 # A key rotation was refused and the previous keys are still in use. The instance keeps serving (the old keys still work),
 # but the check is visible so someone fixes the key folder before the old keys are retired.
 STALE = "stale"
+# The database holds a lower recovery epoch than this deployment has used (see `persistence/epoch.py`): it was probably restored and
+# not yet fenced. The instance keeps serving, because the effective epoch is still the higher of the stored value and the floor, but
+# the check is visible and alerted until an operator advances the epoch. Failing readiness would take away the API the operator needs.
+BEHIND = "behind"
 
 
 def run_checks(state: Any) -> dict[str, str]:
@@ -48,8 +52,11 @@ def run_checks(state: Any) -> dict[str, str]:
             checks["schema"] = OK if status.ok else FAIL
         try:
             with state.session_factory() as session:
-                epoch.effective_epoch(session, settings.recovery_epoch)
-            checks["recovery_epoch"] = OK
+                status_ = epoch.check(state, epoch.stored_epoch(session))
+            if status_.behind:
+                log.error("readiness: the database recovery epoch is behind what this deployment has used; "
+                          "if it was restored, advance the epoch (docs/runbooks/backup-restore.md)")
+            checks["recovery_epoch"] = BEHIND if status_.behind else OK
         except Exception as exc:
             log.error("readiness: recovery epoch unreadable (%s)", type(exc).__name__)
             checks["recovery_epoch"] = FAIL
@@ -70,4 +77,4 @@ def run_checks(state: Any) -> dict[str, str]:
 
 
 def is_ready(checks: dict[str, str]) -> bool:
-    return all(v in (OK, SKIPPED, STALE) for v in checks.values())
+    return all(v in (OK, SKIPPED, STALE, BEHIND) for v in checks.values())

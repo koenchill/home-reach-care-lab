@@ -173,7 +173,7 @@ def test_readyz_fails_when_the_recovery_epoch_cannot_be_read(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("table is locked")
 
-    monkeypatch.setattr("homereach.api.readiness.epoch.effective_epoch", boom)
+    monkeypatch.setattr("homereach.api.readiness.epoch.stored_epoch", boom)
     r = env.client.get("/readyz")
     assert r.status_code == 503
     assert r.json()["checks"]["recovery_epoch"] == "fail" and r.json()["checks"]["database"] == "ok"

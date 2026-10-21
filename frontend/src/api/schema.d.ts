@@ -782,8 +782,9 @@ export interface paths {
         put?: never;
         /**
          * Advance Recovery Epoch
-         * @description Run once after every restore, before workers start. Raises the epoch by exactly one and kills older job claims.
-         *     `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.
+         * @description Run once after every restore, before workers start. Moves the epoch to one above the highest epoch known (the stored value,
+         *     the configured floor, or anything this instance has seen), which kills older job claims. After an ordinary advance that is one
+         *     step. `expected_epoch` must match the stored value, so a retry or a second operator cannot advance twice.
          */
         post: operations["advance_recovery_epoch_api_v1_system_recovery_epoch_advance_post"];
         delete?: never;

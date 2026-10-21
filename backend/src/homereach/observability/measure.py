@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import func, select
 
 from homereach.audit.chain import Checkpoint
+from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence.access import overdue_reviews
 from homereach.persistence.db import tenant_session
@@ -70,6 +71,7 @@ class Measurements:
             measured = dict.fromkeys((s.name for s in SLIS), False)
             measured["api_availability"] = measured["api_latency_p95"] = True  # this process is serving the scrape
             measured.update(self._operations(now))
+            measured.update(self._epoch())
             measured.update(self._audit(t))
             measured.update(self._model(now, t))
             for name, ok in measured.items():
@@ -122,6 +124,22 @@ class Measurements:
             m.source_age.set(max(0.0, (now - _aware(stalest)).total_seconds()))
             out["source_freshness_p95"] = True
         return out
+
+    # ---- recovery epoch --------------------------------------------------------------------------------------------
+    def _epoch(self) -> dict[str, bool]:
+        """Is the database behind what the deployment has used? One row from a table that is not per tenant."""
+        m = self.m
+        m.epoch_behind.clear()
+        m.epoch_stored.clear()
+        try:
+            with self._st.session_factory() as s:
+                status = epoch.check(self._st, epoch.stored_epoch(s))
+        except Exception as exc:
+            log.error("sli collection: recovery epoch could not be read (%s)", type(exc).__name__)
+            return {"recovery_epoch_behind": False}
+        m.epoch_behind.set(1.0 if status.behind else 0.0)
+        m.epoch_stored.set(status.stored)
+        return {"recovery_epoch_behind": True}
 
     # ---- audit chain -----------------------------------------------------------------------------------------------
     def _audit(self, t: float) -> dict[str, bool]:
