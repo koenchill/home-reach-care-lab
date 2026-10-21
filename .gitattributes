@@ -1,0 +1,5 @@
+# Frozen, hashed artifacts must be byte-identical on every platform.
+science/artifacts/** -text
+docs/openapi.json text eol=lf
+docs/evaluation/* text eol=lf
+frontend/src/api/schema.d.ts text eol=lf

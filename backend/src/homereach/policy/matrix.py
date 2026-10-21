@@ -68,6 +68,10 @@ RULES: dict[str, Rule] = {
         _r("appointment.check_out", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("appointment.complete", {R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True),
         _r("offline.sync", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
+        _r("referral.close", _STAFF, _TC, "phi", description="documented closure only; scores never close referrals"),
+        _r("identity.list", {R.COORDINATOR}, _TC, "phi"),
+        _r("identity.review", {R.COORDINATOR}, _TC, "phi", description="link vs distinct is always a human decision"),
+        _r("reconciliation.report", {R.RECONCILIATION_OWNER, R.OPERATIONS_LEADER}, {OPERATIONS}, "operational"),
         _r("reconciliation.resolve", {R.RECONCILIATION_OWNER}, {OPERATIONS}, "phi"),
         _r("safety.acknowledge", {R.ON_CALL_SUPERVISOR}, {OPERATIONS}, "phi", emergency_ok=True),
         _r("score.view", set(R.SCORE_VIEW_ROLES), {TREATMENT}, "phi", require_assignment=True,
@@ -76,6 +80,9 @@ RULES: dict[str, Rule] = {
         _r("evaluation.read", {R.APPLIED_SCIENTIST, R.CLINICAL_REVIEWER, R.OPERATIONS_LEADER, R.MODEL_APPROVER}, {QUALITY, RESEARCH, MODEL_GOV}, "aggregate"),
         _r("model.register", {R.APPLIED_SCIENTIST}, {MODEL_GOV}, "model"),
         _r("model.approve", {R.MODEL_APPROVER}, {MODEL_GOV}, "model"),
+        _r("monitoring.read", {R.APPLIED_SCIENTIST, R.MODEL_APPROVER, R.OPERATIONS_LEADER}, {QUALITY, MODEL_GOV}, "aggregate"),
+        _r("intervention.log", _STAFF, {TREATMENT, OPERATIONS}, "phi",
+           description="assign/log study interventions; holdout units receive usual care only"),
         _r("experiment.manage", {R.APPLIED_SCIENTIST, R.OPERATIONS_LEADER}, {RESEARCH, QUALITY}, "aggregate"),
         _r("audit.read", {R.AUDITOR, R.PRIVACY_OFFICER}, {AUDIT, PRIVACY}, "audit"),
         _r("disclosures.read", {R.PRIVACY_OFFICER}, {PRIVACY}, "audit"),
@@ -203,23 +210,29 @@ class JobClaim:
     command: str
     expires_at: datetime
     signature: str = ""
+    epoch: int = 0  # recovery epoch the claim was issued under; part of the signed payload
 
     def payload(self) -> bytes:
         return json.dumps(
-            {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat()},
+            {"job": self.job_id, "tenant": self.tenant_id, "command": self.command, "exp": self.expires_at.isoformat(),
+             "epoch": self.epoch},
             sort_keys=True,
         ).encode()
 
 
 def sign_claim(claim: JobClaim, key: bytes) -> JobClaim:
     sig = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
-    return JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, sig)
+    return JobClaim(claim.job_id, claim.tenant_id, claim.command, claim.expires_at, sig, claim.epoch)
 
 
-def principal_from_claim(claim: JobClaim, key: bytes, now: datetime) -> Principal:
+def principal_from_claim(claim: JobClaim, key: bytes, now: datetime, min_epoch: int = 0) -> Principal:
+    """`min_epoch` is the current recovery epoch. Restores advance it, so a claim issued before the restore is refused even
+    if it is validly signed and unexpired (recovery fencing, Appendix A #41). The epoch is signed, so it cannot be raised by hand."""
     expected = hmac.new(key, claim.payload(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, claim.signature):
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim signature invalid")
+    if claim.epoch < min_epoch:
+        raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "job claim predates the current recovery epoch")
     if claim.expires_at <= now:
         raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "job claim expired")
     return Principal(

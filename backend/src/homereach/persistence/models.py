@@ -1,0 +1,422 @@
+"""SQLAlchemy models. Every business table carries tenant_id, version and event/ingestion times (doc section 8).
+
+Direct identifiers never live here: `patient_ref` is a pseudonymous key into a separate access-controlled
+patient-reference boundary. Fixtures are fictional.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, TypeDecorator
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class UtcDateTime(TypeDecorator):
+    """Always timezone-aware UTC, including on SQLite (which drops tzinfo)."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("naive datetime rejected; use offset-aware timestamps")
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Tenant(Base):
+    __tablename__ = "tenant"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    initialized_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class Referral(Base):
+    __tablename__ = "referral"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenant.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    source_system: Mapped[str] = mapped_column(String(64), default="synthetic")
+    source_ref: Mapped[str] = mapped_column(String(128))
+    source_version: Mapped[int] = mapped_column(Integer, default=1)
+    patient_ref: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(32), default="received")
+    state_entered_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    service: Mapped[str] = mapped_column(String(64))
+    service_priority: Mapped[int] = mapped_column(Integer, default=3)  # assigned by source/clinician, never a model
+    region: Mapped[str] = mapped_column(String(32))
+    patient_state: Mapped[str] = mapped_column(String(2), default="NY")
+    patient_tz: Mapped[str] = mapped_column(String(64), default="America/New_York")
+    patient_location: Mapped[str] = mapped_column(String(64), default="loc")
+    language: Mapped[str] = mapped_column(String(8), default="en")
+    interpreter_ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    requires_authorization: Mapped[bool] = mapped_column(Boolean, default=False)
+    patient_windows: Mapped[list] = mapped_column(JSON, default=list)  # [[start_iso, end_iso], ...]
+    equipment: Mapped[list] = mapped_column(JSON, default=list)
+    assigned_to: Mapped[list] = mapped_column(JSON, default=list)  # care-team subjects
+    sensitivity: Mapped[str] = mapped_column(String(24), default="standard")
+    hold_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    ingested_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+    __table_args__ = (
+        Index("ix_referral_tenant_state_prio", "tenant_id", "state", "service_priority", "received_at"),
+        Index("uq_referral_source", "tenant_id", "source_system", "source_ref", unique=True),
+    )
+
+
+class Verification(Base):
+    __tablename__ = "verification"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(ForeignKey("referral.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    verified_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    effective_from: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    source_ref: Mapped[str] = mapped_column(String(128))
+    verified_by: Mapped[str] = mapped_column(String(64))
+    rationale: Mapped[str] = mapped_column(String(500))
+
+
+class Clinician(Base):
+    __tablename__ = "clinician"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_subject: Mapped[str] = mapped_column(String(64))
+    tz: Mapped[str] = mapped_column(String(64), default="America/New_York")
+    languages: Mapped[list] = mapped_column(JSON, default=list)
+    service_areas: Mapped[list] = mapped_column(JSON, default=list)
+    scope: Mapped[list] = mapped_column(JSON, default=list)
+    license_state: Mapped[str] = mapped_column(String(2))
+    license_ref: Mapped[str] = mapped_column(String(64))
+    license_expires: Mapped[date] = mapped_column(Date)
+    license_verified: Mapped[date] = mapped_column(Date)
+    shifts: Mapped[list] = mapped_column(JSON, default=list)  # [[start_iso, end_iso]]
+    home_base: Mapped[str] = mapped_column(String(64), default="depot")
+
+
+class ResourcePool(Base):
+    __tablename__ = "resource_pool"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # interpreter | equipment
+    capacity: Mapped[int] = mapped_column(Integer)
+
+
+class Appointment(Base):
+    __tablename__ = "appointment"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(ForeignKey("referral.id"), index=True)
+    clinician_id: Mapped[str] = mapped_column(ForeignKey("clinician.id"), index=True)
+    start: Mapped[datetime] = mapped_column(UtcDateTime)
+    end: Mapped[datetime] = mapped_column(UtcDateTime)
+    tz: Mapped[str] = mapped_column(String(64), default="America/New_York")
+    state: Mapped[str] = mapped_column(String(32), default="reservation_pending")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    referral_version_at_booking: Mapped[int] = mapped_column(Integer)
+    external_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    source_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    interpreter_pool: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    change_seq: Mapped[int] = mapped_column(Integer, default=1)
+    travel_version: Mapped[str] = mapped_column(String(32), default="fixed-buffer-v1")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+    __table_args__ = (Index("ix_appt_clinician_time", "tenant_id", "clinician_id", "start", "end"),)
+
+
+ACTIVE_APPT_STATES = (
+    "reservation_pending", "source_confirmed", "checked_in", "documentation_pending", "unresolved",
+)
+
+
+class CapacityDay(Base):
+    """Per clinician-day row used as an optimistic/pessimistic lock for booking (not one workspace-wide revision)."""
+
+    __tablename__ = "capacity_day"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    clinician_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class StateEventRow(Base):
+    """Append-only state history (no update/delete path in the repository layer)."""
+
+    __tablename__ = "state_event"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    machine: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[str] = mapped_column(String(64), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    from_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_state: Mapped[str] = mapped_column(String(32))
+    command: Mapped[str] = mapped_column(String(48))
+    actor: Mapped[str] = mapped_column(String(64))
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+    rationale: Mapped[str] = mapped_column(String(500))
+    evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    amends: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    correlation_id: Mapped[str] = mapped_column(String(64), default="")
+    __table_args__ = (Index("uq_state_event_seq", "tenant_id", "machine", "entity_id", "seq", unique=True),)
+
+
+class OutboxEvent(Base):
+    __tablename__ = "outbox_event"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    topic: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)  # ids and versions only; no clinical text
+    correlation_id: Mapped[str] = mapped_column(String(64))
+    causation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|processing|done|dead
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    available_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    __table_args__ = (
+        Index("uq_outbox_key", "tenant_id", "idempotency_key", unique=True),
+        Index("ix_outbox_ready", "status", "available_at"),
+    )
+
+
+class IdempotencyReceipt(Base):
+    __tablename__ = "idempotency_receipt"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(64), primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    status_code: Mapped[int] = mapped_column(Integer)
+    response: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AuditEventRow(Base):
+    __tablename__ = "audit_event"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(32))
+    actor: Mapped[str] = mapped_column(String(64))
+    tenant: Mapped[str] = mapped_column(String(64), index=True)
+    action: Mapped[str] = mapped_column(String(64))
+    object: Mapped[str | None] = mapped_column("object", String(128), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(48))
+    result: Mapped[str] = mapped_column(String(96))
+    correlation_id: Mapped[str] = mapped_column(String(64), index=True)
+    causation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class AccessDisclosureLog(Base):
+    __tablename__ = "access_disclosure_log"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    patient_ref: Mapped[str] = mapped_column(String(64), index=True)
+    disclosed_to: Mapped[str] = mapped_column(String(128))
+    purpose: Mapped[str] = mapped_column(String(64))
+    at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    by: Mapped[str] = mapped_column(String(64))
+
+
+class ScoreDisplayLog(Base):
+    """Which user saw which score and model version (doc section 8 gap fill)."""
+
+    __tablename__ = "score_display_log"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    score_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(String(64), index=True)
+    viewer: Mapped[str] = mapped_column(String(64))
+    model_version: Mapped[str] = mapped_column(String(64))
+    shown_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    used_for_action: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class PatientIdentity(Base):
+    """Opaque source-issued tokens only (no names, DOB, SSN). A patient may hold several alias rows after a reviewed link."""
+
+    __tablename__ = "patient_identity"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    patient_ref: Mapped[str] = mapped_column(String(64), index=True)
+    identifier_token: Mapped[str] = mapped_column(String(128))
+    demographic_token: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    __table_args__ = (
+        Index("uq_identity_identifier", "tenant_id", "identifier_token", unique=True),
+        Index("ix_identity_demographic", "tenant_id", "demographic_token"),
+    )
+
+
+class InboundEvent(Base):
+    """Append-only record of everything received from a source system, including quarantined and superseded events.
+    Quarantined events keep only a payload hash and the offending key names (never the payload)."""
+
+    __tablename__ = "inbound_event"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(64))
+    source_ref: Mapped[str] = mapped_column(String(128))
+    source_version: Mapped[int] = mapped_column(Integer)
+    event_type: Mapped[str] = mapped_column(String(48))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)  # normalized, minimum-necessary fields only
+    status: Mapped[str] = mapped_column(String(16))  # applied|superseded|duplicate|quarantined|pending_identity
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    cursor: Mapped[str] = mapped_column(String(128), default="")
+    received_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    __table_args__ = (
+        Index("ix_inbound_ref", "tenant_id", "source_system", "source_ref", "source_version"),
+        Index("ix_inbound_status", "tenant_id", "status"),
+    )
+
+
+class IngestCursor(Base):
+    __tablename__ = "ingest_cursor"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_system: Mapped[str] = mapped_column(String(64), primary_key=True)
+    cursor: Mapped[str] = mapped_column(String(128), default="")
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+
+class IdentityReview(Base):
+    """Possible duplicate or conflicting identity. Never auto-merged: a human decides link vs distinct."""
+
+    __tablename__ = "identity_review"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(ForeignKey("referral.id"), index=True)
+    candidate_patient_ref: Mapped[str] = mapped_column(String(64))
+    identifier_token: Mapped[str] = mapped_column(String(128))
+    demographic_token: Mapped[str] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|linked|distinct
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    rationale: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+
+class ReconciliationFinding(Base):
+    """Evidence gathered by the reconcile worker about an `unresolved` appointment. A human owner resolves it."""
+
+    __tablename__ = "reconciliation_finding"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    appointment_id: Mapped[str] = mapped_column(ForeignKey("appointment.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # remote_found|remote_absent|still_unknown
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+
+
+class ScoreInstance(Base):
+    """One immutable support-planning score. Inputs, probability and bindings never change after creation; only the
+    lifecycle fields (`status`, `invalidated_*`) may be written, and only to invalidate. A score is bound to one referral
+    source version, one appointment, its planned start, a feature cutoff, a feature version and a model version."""
+
+    __tablename__ = "score_instance"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    referral_id: Mapped[str] = mapped_column(ForeignKey("referral.id"), index=True)
+    referral_version: Mapped[int] = mapped_column(Integer)
+    source_version: Mapped[int] = mapped_column(Integer)
+    appointment_id: Mapped[str] = mapped_column(ForeignKey("appointment.id"), index=True)
+    planned_start: Mapped[datetime] = mapped_column(UtcDateTime)
+    cutoff: Mapped[datetime] = mapped_column(UtcDateTime)
+    feature_version: Mapped[str] = mapped_column(String(48))
+    model_version: Mapped[str] = mapped_column(String(64))
+    model_digest: Mapped[str] = mapped_column(String(64))
+    intended_use: Mapped[str] = mapped_column(String(300))
+    features: Mapped[dict] = mapped_column(JSON, default=dict)
+    probability: Mapped[float] = mapped_column()
+    above_operating_point: Mapped[bool] = mapped_column(Boolean, default=False)
+    computed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | invalidated
+    invalidated_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    invalidated_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    requested_by: Mapped[str] = mapped_column(String(64))
+
+
+class ExperimentDef(Base):
+    """A randomized support-intervention study. Starting one requires a recorded governance approval reference (human gate)."""
+
+    __tablename__ = "experiment_def"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | running | stopped
+    arms: Mapped[list] = mapped_column(JSON, default=list)
+    holdout_fraction: Mapped[float] = mapped_column()
+    salt: Mapped[str] = mapped_column(String(64))
+    primary_metric: Mapped[str] = mapped_column(String(160))
+    baseline_rate: Mapped[float] = mapped_column()
+    min_detectable_effect: Mapped[float] = mapped_column()
+    alpha: Mapped[float] = mapped_column()
+    power: Mapped[float] = mapped_column()
+    required_per_arm: Mapped[int] = mapped_column(Integer)
+    approval_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    stopped_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class ExperimentAssignment(Base):
+    """Deterministic arm assignment (salted hash of the unit), recorded once and never reassigned."""
+
+    __tablename__ = "experiment_assignment"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    experiment_id: Mapped[str] = mapped_column(ForeignKey("experiment_def.id"), index=True)
+    unit_id: Mapped[str] = mapped_column(String(64))  # referral id
+    arm: Mapped[str] = mapped_column(String(32))
+    bucket: Mapped[int] = mapped_column(Integer)
+    assigned_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    __table_args__ = (Index("uq_assignment_unit", "experiment_id", "unit_id", unique=True),)
+
+
+class InterventionLog(Base):
+    __tablename__ = "intervention_log"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    experiment_id: Mapped[str] = mapped_column(ForeignKey("experiment_def.id"), index=True)
+    unit_id: Mapped[str] = mapped_column(String(64), index=True)
+    arm: Mapped[str] = mapped_column(String(32))
+    intervention: Mapped[str] = mapped_column(String(48))
+    delivered_by: Mapped[str] = mapped_column(String(64))
+    delivered_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    score_informed: Mapped[bool] = mapped_column(Boolean, default=False)  # derived server-side from the display log
+
+
+TENANT_TABLES = (
+    "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
+    "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
+    "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
+    "score_instance", "experiment_def", "experiment_assignment", "intervention_log",
+)

@@ -44,6 +44,11 @@ jobs:
               print("\n".join(bad)); sys.exit(1)
           print("hygiene ok")
           PY
+      - name: No stray "wallet" wording in product code (Appendix A #29)
+        run: |
+          if grep -rniw --include='*.py' --include='*.ts' --include='*.tsx' --include='*.css' wallet backend/src frontend/src science/src 2>/dev/null; then
+            echo "found stray 'wallet' text"; exit 1
+          fi
 
   detect:
     runs-on: ubuntu-latest
@@ -91,6 +96,16 @@ jobs:
       - name: OpenAPI schema is up to date
         if: ${{ hashFiles('backend/src/homereach/api/export_openapi.py') != '' }}
         run: python -m homereach.api.export_openapi --check ../docs/openapi.json
+      - name: No breaking API changes against the base branch
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          if git cat-file -e "origin/${{ github.base_ref }}:docs/openapi.json" 2>/dev/null; then
+            git show "origin/${{ github.base_ref }}:docs/openapi.json" > /tmp/openapi.base.json
+            python -m homereach.api.openapi_compat /tmp/openapi.base.json ../docs/openapi.json
+          else
+            echo "base branch has no contract yet; skipping"
+          fi
       - name: SBOM
         run: pip install cyclonedx-bom && cyclonedx-py environment -o sbom-backend.json
       - uses: actions/upload-artifact@v4
@@ -133,6 +148,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: API types match docs/openapi.json
+        run: npm run gen:api && git diff --exit-code -- src/api/schema.d.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --run

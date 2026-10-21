@@ -1,0 +1,50 @@
+"""Ports to systems HomeReach does not own. Real connectors implement these behind a partner agreement; this repository
+ships only fakes. HomeReach never assumes a DB transaction controls a remote system: writebacks are asynchronous, keyed by an
+idempotency key, and an unknown outcome is reconciled rather than guessed."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True)
+class RawSourceEvent:
+    cursor: str
+    body: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class SourceBatch:
+    events: list[RawSourceEvent]
+    next_cursor: str
+
+
+class SourceAdapter(Protocol):
+    """Read-only, per-partner, scoped adapter. `fetch` returns events strictly after `cursor`."""
+
+    source_system: str
+
+    def fetch(self, cursor: str, limit: int) -> SourceBatch: ...
+
+
+@dataclass(frozen=True)
+class WritebackResult:
+    status: str  # confirmed | rejected | unavailable (transient; outcome unknown)
+    external_id: str | None = None
+    source_version: int | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class LookupResult:
+    status: str  # found | absent | unknown
+    external_id: str | None = None
+    source_version: int | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+
+class SchedulerPort(Protocol):
+    def writeback(self, idempotency_key: str, appointment: dict[str, Any]) -> WritebackResult: ...
+
+    def lookup(self, idempotency_key: str) -> LookupResult: ...

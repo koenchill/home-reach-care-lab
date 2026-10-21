@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homereach-science"
+version = "0.1.0"
+description = "Synthetic, reproducible baseline experiment, evaluation report, model card and signed registry artifact for HomeReach Care Lab."
+requires-python = ">=3.12"
+# Exact pins: the frozen dataset digest and artifact digest must reproduce bit-for-bit across machines.
+dependencies = ["numpy==2.5.4", "scikit-learn==1.9.1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B008"]

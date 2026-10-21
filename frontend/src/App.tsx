@@ -1,0 +1,58 @@
+import { useEffect, useState } from "react";
+import { OfflineBanner, SyntheticBanner } from "./components/Banners";
+import { t } from "./i18n";
+import { Downtime } from "./pages/Downtime";
+import { ReferralDetail } from "./pages/ReferralDetail";
+import { SignIn } from "./pages/SignIn";
+import { Workspace } from "./pages/Workspace";
+import { useOnline } from "./state/online";
+import { useSession } from "./state/session";
+
+function useHash(): string {
+  const [hash, setHash] = useState(() => window.location.hash || "#/");
+  useEffect(() => {
+    const on = () => setHash(window.location.hash || "#/");
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return hash;
+}
+
+export function App() {
+  const { signedIn, signOut } = useSession();
+  const online = useOnline();
+  const hash = useHash();
+
+  let page;
+  const m = /^#\/referrals\/([^/]+)$/.exec(hash);
+  if (!signedIn) page = <SignIn />;
+  else if (m?.[1]) page = <ReferralDetail id={decodeURIComponent(m[1])} />;
+  else if (hash === "#/downtime") page = <Downtime />;
+  else page = <Workspace />;
+
+  return (
+    <>
+      <a className="skip" href="#main">
+        {t("app.skip")}
+      </a>
+      <header>
+        <SyntheticBanner />
+        <OfflineBanner online={online} />
+        <div className="bar">
+          <span className="brand">{t("app.title")}</span>
+          {signedIn && (
+            <nav aria-label={t("app.nav.label")}>
+              <a href="#/">{t("nav.workspace")}</a> <a href="#/downtime">{t("nav.downtime")}</a>{" "}
+              <button type="button" onClick={signOut}>
+                {t("nav.signOut")}
+              </button>
+            </nav>
+          )}
+        </div>
+      </header>
+      <main id="main" tabIndex={-1}>
+        {page}
+      </main>
+    </>
+  );
+}

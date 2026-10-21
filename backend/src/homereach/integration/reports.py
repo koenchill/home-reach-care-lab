@@ -1,0 +1,62 @@
+"""Counts reconciliation: do the numbers on both sides of every handoff agree? Every figure carries its denominator and
+as-of time; discrepancies are listed explicitly instead of being smoothed away."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from homereach.persistence.models import (
+    Appointment,
+    IdentityReview,
+    InboundEvent,
+    OutboxEvent,
+    ReconciliationFinding,
+    Referral,
+)
+
+UNRESOLVED_SLA = timedelta(days=2)  # matches the appointment `raise_exception` SLA in the transition matrix
+
+
+def _counts(session: Session, col, *where) -> dict[str, int]:
+    rows = session.execute(select(col, func.count()).where(*where).group_by(col)).all()
+    return {str(k): int(v) for k, v in rows}
+
+
+def counts_report(session: Session, tenant_id: str, now: datetime) -> dict[str, Any]:
+    inbound = _counts(session, InboundEvent.status, InboundEvent.tenant_id == tenant_id)
+    applied_refs = {r for (r,) in session.execute(select(InboundEvent.source_ref).where(
+        InboundEvent.tenant_id == tenant_id, InboundEvent.status == "applied",
+        InboundEvent.event_type == "referral.created")).all()}
+    local_refs = {r for (r,) in session.execute(select(Referral.source_ref).where(Referral.tenant_id == tenant_id)).all()}
+    outbox = _counts(session, OutboxEvent.status, OutboxEvent.tenant_id == tenant_id)
+    appts = _counts(session, Appointment.state, Appointment.tenant_id == tenant_id)
+    unresolved = session.execute(select(Appointment).where(
+        Appointment.tenant_id == tenant_id, Appointment.state == "unresolved")).scalars().all()
+    findings = {a.id: session.execute(select(ReconciliationFinding.kind).where(ReconciliationFinding.appointment_id == a.id)
+                                      .order_by(ReconciliationFinding.created_at.desc()).limit(1)).scalar()
+                for a in unresolved}
+    pending_identity = session.execute(select(func.count()).select_from(IdentityReview).where(
+        IdentityReview.tenant_id == tenant_id, IdentityReview.status == "pending")).scalar() or 0
+    return {
+        "as_of": now.isoformat(),
+        "inbound_events_by_status": inbound,
+        "inbound_denominator": sum(inbound.values()),
+        "referral_discrepancies": {
+            "created_at_source_missing_locally": sorted(applied_refs - local_refs),
+            "local_without_source_event": sorted(local_refs - applied_refs),
+        },
+        "outbox_by_status": outbox,
+        "dead_letter_count": outbox.get("dead", 0),
+        "appointments_by_state": appts,
+        "unresolved": [
+            {"appointment_id": a.id, "age_hours": round((now - a.updated_at).total_seconds() / 3600, 1),
+             "sla_breached": now - a.updated_at > UNRESOLVED_SLA, "latest_finding": findings.get(a.id)}
+            for a in unresolved
+        ],
+        "identity_reviews_pending": int(pending_identity),
+        "note": "unresolved appointments hold capacity and are excluded from completed-care reporting",
+    }
