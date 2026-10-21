@@ -54,9 +54,9 @@ def append(path: str | Path, fields: dict) -> dict:
     return rec
 
 
-def verify(path: str | Path) -> int:
-    """Number of records, or raises ChainLogError naming the first record that does not chain."""
-    prev, count = "", 0
+def read(path: str | Path) -> list[dict]:
+    """The records, in order, after checking the whole chain. Raises ChainLogError naming the first record that does not chain."""
+    prev, out = "", []
     for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -65,8 +65,14 @@ def verify(path: str | Path) -> int:
             claimed = rec.pop("hash")
         except (ValueError, KeyError, AttributeError):
             raise ChainLogError(f"line {n}: not a log record") from None
-        count += 1
-        if rec.get("seq") != count or rec.get("prev") != prev or _digest(rec) != claimed:
+        count = len(out) + 1
+        if not isinstance(rec, dict) or rec.get("seq") != count or rec.get("prev") != prev or _digest(rec) != claimed:
             raise ChainLogError(f"record {count} (line {n}) does not chain: the log was changed, reordered or truncated before it")
+        out.append(rec)
         prev = claimed
-    return count
+    return out
+
+
+def verify(path: str | Path) -> int:
+    """Number of records, or raises ChainLogError naming the first record that does not chain."""
+    return len(read(path))

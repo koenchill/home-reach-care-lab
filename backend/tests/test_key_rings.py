@@ -79,7 +79,7 @@ def test_load_a_directory_written_by_the_tool(tmp_path):
     assert set(rings) == set(kr.PURPOSES)
     assert all(r.active_id == "2026-10" for r in rings.values())
     keys = [m for r in rings.values() for _, m in r.material_for_checks()]
-    assert len(keys) == len(set(keys)) == 4 and all(len(m) == kr.GENERATED_KEY_BYTES for m in keys)
+    assert len(keys) == len(set(keys)) == len(kr.PURPOSES) and all(len(m) == kr.GENERATED_KEY_BYTES for m in keys)
 
 
 def _break(root: Path, purpose: str, how: str) -> None:

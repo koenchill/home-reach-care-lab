@@ -73,7 +73,15 @@ to replace it and lose the ability to verify anything it had signed, which for t
    *earned*: the tool does not approve anything, and the independent review that produces the approval record is a human gate
    (GOV-7) that no code here replaces. The committed demo artifact stays HMAC-signed with the development key, so development and
    the frozen digest are unchanged, and it is refused in production by the ring rule before approval is even looked at.
-13. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
+13. **The audit chain head is anchored outside the system that writes it.** `python -m homereach.audit.anchor publish` signs "record N
+   has hash H" with the `anchor` ring's private key (held by that job only) and appends it to an anchor store; `check` compares every
+   anchor with the database and needs only the public key and read access to the database, not the audit key. An attacker holding a
+   retired audit key can cut the chain back to a record that key sealed and write a valid-looking tail (a test does exactly that, and
+   shows the chain's own verification passes); the anchor for a later record then no longer matches and `check` fails. `publish`
+   refuses to anchor over a store that disagrees with the database and, when given the audit ring, over a chain that does not verify.
+   The reference store is a hash-chained file; the interface (`AnchorStore`) is what an object-lock bucket or a separate-account
+   service implements.
+14. **Generation and handling.** `python -m homereach.security.keyring add|activate|remove|check` generates 48 random bytes per
    key, never reuses an id, refuses to remove the active key, and prints ids only.
 
 ## What this does not solve
@@ -81,9 +89,10 @@ to replace it and lose the ability to verify anything it had signed, which for t
 - **The key bytes are still in the process.** A file mount is better than an environment variable (not inherited by child
   processes, not shown by process listings, not in orchestrator environment dumps), but anyone who can read the container
   can read the key. Only a service that signs on our behalf removes that. That is ID-2 proper, after H2.1.
-- **Audit history depends on old keys staying secret.** An attacker who gets a retired audit key can rewrite the chain from the
-  first record sealed with it, unless the chain head is anchored somewhere they cannot reach. Anchoring (periodic head hashes
-  to write-once storage) is the fix and is listed in the roadmap.
+- **Anchoring is only as strong as where the anchors live, and as recent as the last one.** Records written after the newest anchor are not
+  covered, so the anchoring interval is the size of the window an attacker with a retired key has. The reference file store protects
+  nothing by itself: it has to be on storage the audit writers cannot modify (object storage with a retention lock, a write-once volume,
+  another account), which is a hosting decision (H2.1). Until it is, anchors are a detection aid for operators, not evidence.
 - **A signature is only as good as the review behind it.** Signing proves that the release key holder released these exact bytes. It does
   not prove the model is safe: that is GOV-7 (independent clinical, privacy and model review), which is not done and not replaceable by
   code. Until a real reviewer's approval record exists, production refuses every model.
@@ -98,7 +107,7 @@ to replace it and lose the ability to verify anything it had signed, which for t
 
 ## Consequences
 
-- One new table column (`audit_event.key_id`), one new package (`homereach.security`), and three new settings.
+- One new table column (`audit_event.key_id`), one new package (`homereach.security`), three new settings, and four small command-line tools (`keyring`, `claims`, `release`, `anchor`).
 - Production deployments now need a secrets mount. `docs/configuration.md` and the container smoke test show it.
 - The rotation drill runs in CI as a test (`backend/tests/test_key_rotation.py`). A real drill in staging against the chosen key
   service is still needed before ID-2 can be called done.
