@@ -24,6 +24,7 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `model_abstention_rate` | `homereach_score_requests_total{outcome}` | `abstained` = model unavailable or expired, or inputs outside the model's contract. Per process; use `increase()` |
 | `model_input_drift_psi` | `homereach_model_input_psi_max` | Largest PSI, last 7 days against the 30 before, per tenant, recomputed hourly. Needs 200 scores per window; below that it is **absent** |
 | `audit_chain_integrity` | `homereach_audit_chain_failures`, `homereach_audit_chain_verified_seq` | New records each scrape; a full pass every 6 hours. A failure is latched until restart |
+| `break_glass_review_overdue` | `homereach_break_glass_reviews_overdue` (also `homereach_break_glass_grants_total`, `homereach_break_glass_uses_total`) | Grants not reviewed within 72 hours of ending (ID-4). The counters give a real-time signal that emergency access was taken or used |
 | `missed_checkout_alerts` | **none** | Safety alerts exist only in memory (`domain/safety.py`). There is nothing durable to count. This is a known gap |
 
 `homereach_sli_measured{sli="..."}` is 1 or 0 for every SLI. **A 0 means "not measured", never "healthy".** The model SLIs read 0

@@ -78,6 +78,23 @@ groups:
           summary: "The audit hash chain failed verification. Treat as a suspected security incident"
           runbook: docs/runbooks/audit-integrity.md
 
+      - alert: BreakGlassReviewOverdue
+        expr: homereach_break_glass_reviews_overdue > 0
+        for: 1h
+        labels: {severity: ticket, sli: break_glass_review_overdue}
+        annotations:
+          summary: "An emergency access grant has not been reviewed within 72 hours of ending"
+          runbook: docs/runbooks/break-glass.md
+
+      - alert: BreakGlassUsed
+        # The only real-time signal that someone took emergency access. Counters reset on restart; increase() copes with that.
+        expr: increase(homereach_break_glass_grants_total[10m]) > 0
+        for: 0m
+        labels: {severity: ticket, sli: break_glass_review_overdue}
+        annotations:
+          summary: "Someone took break-glass (emergency) access in the last 10 minutes"
+          runbook: docs/runbooks/break-glass.md
+
   - name: homereach-meta
     rules:
       # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source

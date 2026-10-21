@@ -187,6 +187,11 @@ class AppMetrics:
             "homereach_score_requests_total",
             "Scoring requests by outcome: scored, or abstained (model unavailable/expired, or inputs outside the model's contract).",
             ("outcome",))
+        self.break_glass_grants = r.counter("homereach_break_glass_grants_total", "Break-glass (emergency access) grants taken.")
+        self.break_glass_uses = r.counter("homereach_break_glass_uses_total",
+                                          "Actions that were allowed only because of a break-glass grant.")
+        self.break_glass_overdue = r.gauge("homereach_break_glass_reviews_overdue",
+                                           "Break-glass grants not reviewed by their due date (all tenants).")
         self.sli_measured = r.gauge("homereach_sli_measured", "1 if the SLI is being measured on this instance, 0 if it is a gap.",
                                     ("sli",))
         self.queue_age = r.gauge("homereach_queue_oldest_age_seconds", "Age of the oldest due, unfinished outbox event (all tenants).")

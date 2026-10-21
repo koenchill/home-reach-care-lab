@@ -14,6 +14,7 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import access
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
 from homereach.persistence.models import IdempotencyReceipt
@@ -65,6 +66,14 @@ class Ctx:
                             object=f"{resource.kind}:{resource.id}" if resource else None)
             raise
         k = kind or ("export" if action in READ_ACTIONS_AUDITED_AS_EXPORT else "read" if action.endswith((".read", ".list")) else "decision")
+        if decision.audit["result"] == "allow:emergency":
+            # Break-glass was needed for this action (ID-4): its own kind in the chain, tied to the grant, counted on the grant.
+            grant_id = decision.audit.get("emergency_grant_id", "")
+            k = "emergency_access"
+            details = {**(details or {}), "grant_id": grant_id, "post_use_review_required": True}
+            if grant_id:
+                access.record_use(self.session, grant_id, self.now)
+            self.app_state.metrics.break_glass_uses.inc()
         sink.append(self.session, kind=k, actor=self.actor, tenant=self.tenant, action=action, purpose=purpose,
                     result=decision.audit["result"], correlation_id=self.correlation_id,
                     object=decision.audit.get("object"), details=details)
@@ -103,5 +112,8 @@ def open_ctx(request: Request) -> Iterator[Ctx]:
     corr = request.headers.get("x-correlation-id") or request.state.request_id
     if len(corr) > 64 or not re.match(r"^[A-Za-z0-9._-]+$", corr):
         corr = request.state.request_id
+    now = st.clock()
     with tenant_session(st.session_factory, principal.tenant_id) as s:
-        yield Ctx(request, s, principal, st.clock(), corr)
+        # Register the subject, apply a local suspension and attach any break-glass grant in force (ID-4).
+        principal = access.enrich(s, st.audit_sink, principal, now, corr)
+        yield Ctx(request, s, principal, now, corr)

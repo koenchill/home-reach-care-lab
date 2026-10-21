@@ -143,6 +143,34 @@ def test_scoring_tables_have_forced_row_level_security(pg):
     assert len(rows) == 4 and all(r[1] and r[2] for r in rows), rows
 
 
+def test_access_governance_works_on_postgres_and_its_tables_are_row_level_secured(pg):
+    tables = ("access_subject", "access_grant", "access_attestation")
+    with pg.connect() as c:
+        rows = c.exec_driver_sql(
+            "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN "
+            "('access_subject','access_grant','access_attestation')").all()
+    assert len(rows) == 3 and all(r[1] and r[2] for r in rows), rows
+    e = Env(url=PG_URL)
+    e.init()
+    reason = "Patient is unreachable and the on-call supervisor needs the referral to coordinate."
+    made = e.call("POST", "/access/break-glass", "ops", json={"reason": reason, "minutes": 30})
+    assert made.status_code == 201, made.text
+    assert e.call("GET", "/referrals/S-101", "ops").status_code == 200
+    report = e.call("GET", "/access/review-report", "tadmin").json()
+    assert report["break_glass"][0]["use_count"] == 1 and report["break_glass"][0]["uses"]
+    assert e.call("POST", "/access/subjects/coord-1/suspend", "tadmin", json={"reason": "left the team"}).status_code == 200
+    assert e.call("GET", "/referrals/S-101", "coord").status_code == 401  # session revoked
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        for table in tables[:2]:
+            with pg.begin() as c:
+                c.exec_driver_sql("SET LOCAL ROLE app_rls")
+                if tenant:
+                    c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+                n = c.execute(text(f"SELECT count(*) FROM {table}")).scalar()
+            assert (n > 0) == expect_rows, (table, tenant, n)
+
+
 def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
     e = Env(url=PG_URL)
     e.init()

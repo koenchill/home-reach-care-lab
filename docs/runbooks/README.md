@@ -19,6 +19,7 @@ exercised against a real environment.
 | [source-freshness.md](source-freshness.md) | Alert `SourceStale`: ingest has stopped advancing | OPS-5 (no Appendix A gap) |
 | [queue-lag.md](queue-lag.md) | Alert `QueueLagHigh`: outbox events waiting | OPS-5 (no Appendix A gap) |
 | [model-monitoring.md](model-monitoring.md) | Alerts for abstention rate and input drift | OPS-5 (no Appendix A gap) |
+| [break-glass.md](break-glass.md) | Emergency access taken, and its mandatory review | ID-4 (no Appendix A gap) |
 | [audit-integrity.md](audit-integrity.md) | Alert `AuditChainBroken`: the audit chain fails verification | OPS-5 (no Appendix A gap) |
 
 The machine-readable version of the degraded-mode table is served at `GET /api/v1/system/degraded-modes` and generated from

@@ -443,9 +443,66 @@ class InterventionLog(Base):
     score_informed: Mapped[bool] = mapped_column(Boolean, default=False)  # derived server-side from the display log
 
 
+class AccessSubject(Base):
+    """Everyone who has used this tenant, with the roles the identity provider asserted the last time we saw them (ID-4).
+    The identity provider owns identities and roles; this is the application's own register of what it observed, plus a local
+    deny switch (`suspended`). A subject can be suspended before it has ever been seen (offboarding)."""
+
+    __tablename__ = "access_subject"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(64), primary_key=True)
+    roles: Mapped[list] = mapped_column(JSON, default=list)
+    first_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    suspended_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    suspend_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class AccessGrant(Base):
+    """One break-glass (emergency access) grant: time-boxed, with a stated reason, and reviewed afterwards by someone else."""
+
+    __tablename__ = "access_grant"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    subject: Mapped[str] = mapped_column(String(64))
+    roles: Mapped[list] = mapped_column(JSON, default=list)  # the roles the subject held when it asked
+    reason: Mapped[str] = mapped_column(String(300))
+    granted_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)  # set when ended early
+    ended_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    use_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    granted_audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the audit chain record of the grant itself
+    review_due_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    review_outcome: Mapped[str | None] = mapped_column(String(16), nullable=True)  # appropriate | inappropriate
+    review_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    reviewed_audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    __table_args__ = (Index("ix_access_grant_subject", "tenant_id", "subject", "expires_at"),)
+
+
+class AccessAttestation(Base):
+    """A periodic sign-off that the access review report was read. Records what was reviewed, by whom and a digest of it."""
+
+    __tablename__ = "access_attestation"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    attested_by: Mapped[str] = mapped_column(String(64))
+    attested_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    report_digest: Mapped[str] = mapped_column(String(64))
+    counts: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
     "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
     "score_instance", "experiment_def", "experiment_assignment", "intervention_log", "legal_hold",
+    "access_subject", "access_grant", "access_attestation",
 )
