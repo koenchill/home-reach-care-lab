@@ -1,0 +1,334 @@
+import { useState, type FormEvent } from "react";
+import { ApiError } from "../api/client";
+import type { AccessPrincipal, AccessReport, BreakGlassGrant } from "../api/types";
+import { ErrorNotice, Loading } from "../components/ErrorNotice";
+import { formatDateTime, list } from "../components/format";
+import { t } from "../i18n";
+import { useOnline } from "../state/online";
+import { useSession } from "../state/session";
+import { useLoad } from "../state/useLoad";
+
+const when = (iso: string | null): string => (iso ? formatDateTime(iso) : t("common.none"));
+
+function principalStatus(p: AccessPrincipal): string {
+  if (p.suspended) return t("access.status.suspended");
+  if (p.dormant) return t("access.status.dormant");
+  return t("access.status.active");
+}
+
+function reviewText(g: BreakGlassGrant): string {
+  const r = g.review;
+  if (r.status === "reviewed") {
+    const outcome = r.outcome === "inappropriate" ? t("access.review.inappropriate") : t("access.review.appropriate");
+    return t("access.review.reviewed", { outcome, by: r.by ?? t("common.none") });
+  }
+  return t("access.review.status", { status: r.status, due: when(r.due_at) });
+}
+
+/** Periodic access review (ID-4): who was seen, who is suspended, every emergency access with its uses, and the sign-off.
+ *  The page cannot know the caller's role from an opaque token, so it simply shows what the API returns and the API's refusal. */
+export function AccessReview() {
+  const { client } = useSession();
+  const online = useOnline();
+  const [report, reload] = useLoad(() => client.accessReport(), "access-report");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [suspending, setSuspending] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action: () => Promise<string>) => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    try {
+      setNotice(await action());
+      setSuspending(null);
+      setReviewing(null);
+      reload();
+    } catch (e) {
+      const err = e instanceof ApiError ? e : new ApiError("unknown_error", String(e), 0, "");
+      setFailure(t("access.failed", { message: err.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="access-h">
+      <p>
+        <a href="#/">{t("common.back")}</a>
+      </p>
+      <h1 id="access-h">{t("access.title")}</h1>
+      <p>{t("access.help")}</p>
+      {!online && <p role="status">{t("access.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {report.status === "loading" && <Loading />}
+      {report.status === "error" && <ErrorNotice error={report.error} onRetry={reload} />}
+      {report.status === "ok" && (
+        <Report
+          data={report.data}
+          disabled={!online || busy}
+          suspending={suspending}
+          reviewing={reviewing}
+          onStartSuspend={(s) => {
+            setSuspending(s);
+            setReviewing(null);
+          }}
+          onStartReview={(id) => {
+            setReviewing(id);
+            setSuspending(null);
+          }}
+          onCancel={() => {
+            setSuspending(null);
+            setReviewing(null);
+          }}
+          onSuspend={(subject, reason) => run(() => client.suspend(subject, reason).then(() => t("access.suspended", { subject })))}
+          onRestore={(subject) => run(() => client.restore(subject).then(() => t("access.restored", { subject })))}
+          onEnd={(id) => run(() => client.endBreakGlass(id).then(() => t("access.ended", { id })))}
+          onReview={(id, outcome, comment) => run(() => client.reviewBreakGlass(id, { outcome, comment }).then(() => t("access.reviewed", { id })))}
+          onAttest={(comment) => run(() => client.attest(report.data.digest, comment).then((a) => t("access.attested", { id: a.id })))}
+        />
+      )}
+    </section>
+  );
+}
+
+interface ReportProps {
+  data: AccessReport;
+  disabled: boolean;
+  suspending: string | null;
+  reviewing: string | null;
+  onStartSuspend: (subject: string) => void;
+  onStartReview: (id: string) => void;
+  onCancel: () => void;
+  onSuspend: (subject: string, reason: string) => Promise<void>;
+  onRestore: (subject: string) => Promise<void>;
+  onEnd: (id: string) => Promise<void>;
+  onReview: (id: string, outcome: "appropriate" | "inappropriate", comment: string) => Promise<void>;
+  onAttest: (comment: string) => Promise<void>;
+}
+
+function Report(p: ReportProps) {
+  const { data } = p;
+  const tot = data.totals;
+  return (
+    <>
+      <h2>{t("access.totals")}</h2>
+      <p>
+        {t("access.totals.line", {
+          subjects: tot.subjects, privileged: tot.privileged, dormant: tot.dormant, suspended: tot.suspended,
+          grants: tot.break_glass_grants, days: data.window_days, uses: tot.break_glass_uses, pending: tot.reviews_pending,
+          overdue: tot.reviews_overdue, inappropriate: tot.reviews_inappropriate,
+        })}
+      </p>
+      <p className="hint">{t("access.asOf", { at: formatDateTime(data.as_of) })}</p>
+
+      <h2>{t("access.people")}</h2>
+      <table>
+        <caption>{t("access.people")}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t("access.col.subject")}</th>
+            <th scope="col">{t("access.col.roles")}</th>
+            <th scope="col">{t("access.col.lastSeen")}</th>
+            <th scope="col">{t("access.col.status")}</th>
+            <th scope="col">{t("access.col.action")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.principals.map((s) => (
+            <tr key={s.subject}>
+              <th scope="row">{s.subject}</th>
+              <td>
+                {list(s.roles)}
+                {s.privileged && ` (${t("access.privileged")})`}
+              </td>
+              <td>{when(s.last_seen_at)}</td>
+              <td>{principalStatus(s)}</td>
+              <td>
+                {s.suspended ? (
+                  <button type="button" disabled={p.disabled} onClick={() => void p.onRestore(s.subject)}>
+                    {t("access.restore", { subject: s.subject })}
+                  </button>
+                ) : (
+                  <button type="button" disabled={p.disabled} onClick={() => p.onStartSuspend(s.subject)}>
+                    {t("access.suspend", { subject: s.subject })}
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {p.suspending && <SuspendForm key={p.suspending} subject={p.suspending} disabled={p.disabled} onSubmit={p.onSuspend} onCancel={p.onCancel} />}
+
+      <h2>{t("access.grants")}</h2>
+      {data.break_glass.length === 0 ? (
+        <p>{t("access.grants.none")}</p>
+      ) : (
+        <table>
+          <caption>{t("access.grants")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("access.col.grant")}</th>
+              <th scope="col">{t("access.col.subject")}</th>
+              <th scope="col">{t("access.col.reason")}</th>
+              <th scope="col">{t("access.col.state")}</th>
+              <th scope="col">{t("access.col.window")}</th>
+              <th scope="col">{t("access.col.uses")}</th>
+              <th scope="col">{t("access.col.review")}</th>
+              <th scope="col">{t("access.col.action")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.break_glass.map((g) => (
+              <tr key={g.id}>
+                <th scope="row">{g.id}</th>
+                <td>{g.subject}</td>
+                <td>{g.reason}</td>
+                <td>{g.state}</td>
+                <td>{t("access.window", { from: formatDateTime(g.granted_at), to: formatDateTime(g.ended_at ?? g.expires_at) })}</td>
+                <td>
+                  {g.uses && g.uses.length > 0 ? (
+                    <details>
+                      <summary>{t("access.uses", { count: g.use_count })}</summary>
+                      <ul>
+                        {g.uses.map((u) => (
+                          <li key={u.audit_seq}>{t("access.use", { seq: u.audit_seq, at: formatDateTime(u.at), action: u.action })}</li>
+                        ))}
+                      </ul>
+                      {g.uses_truncated && <p className="hint">{t("access.uses.truncated")}</p>}
+                    </details>
+                  ) : (
+                    t("access.uses", { count: g.use_count })
+                  )}
+                </td>
+                <td>{reviewText(g)}</td>
+                <td>
+                  {g.state === "active" && (
+                    <button type="button" disabled={p.disabled} onClick={() => void p.onEnd(g.id)}>
+                      {t("access.end", { id: g.id })}
+                    </button>
+                  )}{" "}
+                  {(g.review.status === "pending" || g.review.status === "overdue") && (
+                    <button type="button" disabled={p.disabled} onClick={() => p.onStartReview(g.id)}>
+                      {t("access.review", { id: g.id })}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {p.reviewing && <ReviewForm key={p.reviewing} id={p.reviewing} disabled={p.disabled} onSubmit={p.onReview} onCancel={p.onCancel} />}
+
+      <h2>{t("access.attest")}</h2>
+      <p>
+        {data.attestation.last_attested_at
+          ? t("access.attest.last", {
+              at: formatDateTime(data.attestation.last_attested_at),
+              by: data.attestation.last_attested_by ?? t("common.none"),
+              due: when(data.attestation.due_again_at),
+            })
+          : t("access.attest.never")}
+      </p>
+      {data.attestation.overdue && <p role="status">{t("access.attest.overdue")}</p>}
+      <AttestForm digest={data.digest} disabled={p.disabled} onSubmit={p.onAttest} />
+
+      <h2>{t("access.limits")}</h2>
+      <ul>
+        {data.limits.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function SuspendForm(p: { subject: string; disabled: boolean; onSubmit: (s: string, reason: string) => Promise<void>; onCancel: () => void }) {
+  const [reason, setReason] = useState("");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void p.onSubmit(p.subject, reason.trim());
+  };
+  return (
+    <form onSubmit={submit}>
+      <p>{t("access.suspend.idp")}</p>
+      <p>
+        <label>
+          {t("access.suspend.reason", { subject: p.subject })} <input value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} maxLength={300} size={50} />
+        </label>
+      </p>
+      <button type="submit" disabled={p.disabled || reason.trim().length < 3}>
+        {t("access.suspend.submit")}
+      </button>{" "}
+      <button type="button" onClick={p.onCancel}>
+        {t("access.cancel")}
+      </button>
+    </form>
+  );
+}
+
+function ReviewForm(p: {
+  id: string;
+  disabled: boolean;
+  onSubmit: (id: string, outcome: "appropriate" | "inappropriate", comment: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [outcome, setOutcome] = useState<"appropriate" | "inappropriate">("appropriate");
+  const [comment, setComment] = useState("");
+  const missing = outcome === "inappropriate" && comment.trim() === "";
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!missing) void p.onSubmit(p.id, outcome, comment.trim());
+  };
+  return (
+    <form onSubmit={submit}>
+      <fieldset>
+        <legend>{t("access.review.outcome")}</legend>
+        <label>
+          <input type="radio" name="outcome" checked={outcome === "appropriate"} onChange={() => setOutcome("appropriate")} /> {t("access.review.appropriate")}
+        </label>{" "}
+        <label>
+          <input type="radio" name="outcome" checked={outcome === "inappropriate"} onChange={() => setOutcome("inappropriate")} /> {t("access.review.inappropriate")}
+        </label>
+      </fieldset>
+      <p>
+        <label>
+          {t("access.review.comment")} <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} size={50} />
+        </label>
+      </p>
+      <button type="submit" disabled={p.disabled || missing}>
+        {t("access.review.submit")}
+      </button>{" "}
+      <button type="button" onClick={p.onCancel}>
+        {t("access.cancel")}
+      </button>
+    </form>
+  );
+}
+
+function AttestForm(p: { digest: string; disabled: boolean; onSubmit: (comment: string) => Promise<void> }) {
+  const [comment, setComment] = useState("");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void p.onSubmit(comment.trim());
+  };
+  return (
+    <form onSubmit={submit}>
+      <p className="hint">{t("access.attest.help", { digest: p.digest.slice(0, 12) })}</p>
+      <p>
+        <label>
+          {t("access.attest.comment")} <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} size={50} />
+        </label>
+      </p>
+      <button type="submit" disabled={p.disabled}>
+        {t("access.attest.submit")}
+      </button>
+    </form>
+  );
+}

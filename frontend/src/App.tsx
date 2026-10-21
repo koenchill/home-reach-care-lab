@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { OfflineBanner, SyntheticBanner } from "./components/Banners";
 import { t } from "./i18n";
+import { AccessReview } from "./pages/AccessReview";
 import { Downtime } from "./pages/Downtime";
+import { EmergencyAccess } from "./pages/EmergencyAccess";
 import { ReferralDetail } from "./pages/ReferralDetail";
 import { SignIn } from "./pages/SignIn";
 import { Workspace } from "./pages/Workspace";
@@ -28,6 +30,8 @@ export function App() {
   if (!signedIn) page = <SignIn />;
   else if (m?.[1]) page = <ReferralDetail id={decodeURIComponent(m[1])} />;
   else if (hash === "#/downtime") page = <Downtime />;
+  else if (hash === "#/access") page = <AccessReview />;
+  else if (hash === "#/emergency-access") page = <EmergencyAccess />;
   else page = <Workspace />;
 
   return (
@@ -42,7 +46,8 @@ export function App() {
           <span className="brand">{t("app.title")}</span>
           {signedIn && (
             <nav aria-label={t("app.nav.label")}>
-              <a href="#/">{t("nav.workspace")}</a> <a href="#/downtime">{t("nav.downtime")}</a>{" "}
+              <a href="#/">{t("nav.workspace")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a>{" "}
+              <a href="#/emergency-access">{t("nav.emergency")}</a>{" "}
               <button type="button" onClick={signOut}>
                 {t("nav.signOut")}
               </button>

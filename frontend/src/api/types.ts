@@ -4,6 +4,8 @@
 import type { components } from "./schema";
 
 export type BookRequest = components["schemas"]["BookIn"];
+export type BreakGlassRequest = components["schemas"]["BreakGlassIn"];
+export type ReviewRequest = components["schemas"]["ReviewIn"];
 
 export interface QueueItem {
   id: string;
@@ -68,4 +70,89 @@ export interface Downtime {
   generated_at: string;
   printable: string;
   rows: { time_local: string; clinician_id: string; referral_id: string; state: string; appointment_id: string }[];
+}
+
+// Access governance (ID-4). Free text in `reason` and `comment` is shown to reviewers and never enters the audit chain.
+export interface BreakGlassUse {
+  audit_seq: number;
+  at: string;
+  action: string;
+  object: string | null;
+}
+
+export interface BreakGlassGrant {
+  id: string;
+  subject: string;
+  roles: string[];
+  reason: string;
+  state: "active" | "ended" | "expired";
+  granted_at: string;
+  expires_at: string;
+  ended_at: string | null;
+  ended_by: string | null;
+  use_count: number;
+  last_used_at: string | null;
+  review: {
+    status: "open" | "pending" | "overdue" | "reviewed";
+    due_at: string | null;
+    outcome: "appropriate" | "inappropriate" | null;
+    by: string | null;
+    at: string | null;
+    comment: string | null;
+  };
+  uses?: BreakGlassUse[];
+  uses_truncated?: boolean;
+}
+
+export interface AccessPrincipal {
+  subject: string;
+  roles: string[];
+  privileged: boolean;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  dormant: boolean;
+  suspended: boolean;
+  suspended_at: string | null;
+  suspended_by: string | null;
+}
+
+export interface AccessReport {
+  window_days: number;
+  as_of: string;
+  digest: string;
+  totals: {
+    subjects: number;
+    privileged: number;
+    dormant: number;
+    suspended: number;
+    break_glass_grants: number;
+    break_glass_uses: number;
+    reviews_pending: number;
+    reviews_overdue: number;
+    reviews_inappropriate: number;
+  };
+  principals: AccessPrincipal[];
+  break_glass: BreakGlassGrant[];
+  attestation: {
+    last_attested_at: string | null;
+    last_attested_by: string | null;
+    due_again_at: string | null;
+    overdue: boolean;
+    every_days: number;
+  };
+  limits: string[];
+}
+
+export interface SubjectState {
+  subject: string;
+  suspended: boolean;
+  note?: string;
+}
+
+export interface Attestation {
+  id: string;
+  attested_by: string;
+  attested_at: string;
+  report_digest: string;
+  audit_seq: number | null;
 }
