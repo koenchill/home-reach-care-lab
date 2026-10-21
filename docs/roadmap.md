@@ -56,7 +56,7 @@ offline although the server side of offline mode exists.
 
 | ID | Item | Type | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| ID-1 | Real OIDC identity: validate issuer, audience, signature (JWKS rotation), expiry and clock skew; map IdP claims to tenant and role; MFA by IdP policy; session revocation. Build first against a mock IdP in tests | Code | Live: H2.1 | Contract tests against the mock; one staging sign-in with a real IdP |
+| ID-1 | **Built and tested against a mock provider** (`api/oidc.py`, `adr/0004-oidc-identity.md`, `tests/mock_idp.py`). Still open: the live provider (H2.1), the browser sign-in flow (authorization code with PKCE, tokens in memory) and one real sign-in in staging. Real OIDC identity: validate issuer, audience, signature (JWKS rotation), expiry and clock skew; map IdP claims to tenant and role; MFA by IdP policy; session revocation. Build first against a mock IdP in tests | Code | Live: H2.1 | Contract tests against the mock; one staging sign-in with a real IdP |
 | ID-2 | Key management: move auth, audit, lease, job and model-signing keys to a managed key service; key ids and rotation; remove key material from environment variables | Decision, then Code | H2.1 | Rotation drill passes; no key in env or repo |
 | ID-3 | Workload identity for workers and jobs instead of one shared HMAC key; claim issuance audited | Code | ID-2 | A job claim cannot be forged by anyone holding only the API key |
 | ID-4 | Access governance: tenant-admin lifecycle, time-boxed break-glass with mandatory audit and review, periodic access review report | Code | ID-1 | Break-glass appears in the audit chain and in a review report |

@@ -7,7 +7,7 @@
     - it contains no test or lint tooling, and runs as a non-root user with a read-only filesystem
     - `alembic upgrade head` works from the image and the schema check agrees
     - production mode starts, reports healthy on /healthz and ready on /readyz
-    - production refuses to start with unsafe settings, and on a database that was never migrated
+    - production refuses to start with unsafe settings (including the development token identity), and on a database that was never migrated
 
   Needs Docker. Uses only throwaway containers named hr-smoke-*, removes them at the end, and leaves the built image
   (default tag homereach-api:smoke) in place so CI can scan it. Synthetic values only; keys are random per run.
@@ -40,6 +40,7 @@ function Key { [guid]::NewGuid().ToString("N") }
 function Cleanup {
     Quiet { docker rm -f $api $pg } | Out-Null
     Quiet { docker network rm $net } | Out-Null
+    Remove-Item Env:HOMEREACH_OIDC_ROLE_MAP -ErrorAction SilentlyContinue
 }
 
 try {
@@ -69,9 +70,12 @@ try {
 
     $dbUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach"
     $emptyUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach_empty"
+    $env:HOMEREACH_OIDC_ROLE_MAP = '{"coordinators":"coordinator"}'
     $prod = @(
         "-e", "HOMEREACH_ENV=production",
-        "-e", "HOMEREACH_AUTH_KEY=$(Key)$(Key)", "-e", "HOMEREACH_AUDIT_HMAC_KEY=$(Key)$(Key)",
+        "-e", "HOMEREACH_IDENTITY=oidc", "-e", "HOMEREACH_OIDC_ISSUER=https://idp.example.org", "-e", "HOMEREACH_OIDC_AUDIENCE=homereach-api",
+        "-e", "HOMEREACH_OIDC_JWKS_URL=https://idp.example.org/jwks.json", "-e", "HOMEREACH_OIDC_ROLE_MAP",  # value comes from this process (JSON quotes do not survive native argument passing in Windows PowerShell)
+        "-e", "HOMEREACH_AUDIT_HMAC_KEY=$(Key)$(Key)",
         "-e", "HOMEREACH_LEASE_KEY=$(Key)$(Key)", "-e", "HOMEREACH_JOB_KEY=$(Key)$(Key)",
         "-e", "HOMEREACH_ALLOWED_ORIGINS=https://app.example.org"
     )
@@ -107,6 +111,8 @@ try {
     Check "production refuses SQLite and development keys" ($unsafe -match "PostgreSQL" -and $unsafe -match "development keys") $unsafe
     $unmigrated = Quiet { docker run --rm --network $net @prod -e "HOMEREACH_DATABASE_URL=$emptyUrl" $Image }
     Check "production refuses a database that was never migrated" ($unmigrated -match "not at the expected version") $unmigrated
+    $devtoken = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e "HOMEREACH_DATABASE_URL=$dbUrl" -e "HOMEREACH_AUTH_KEY=$(Key)$(Key)" -e "HOMEREACH_AUDIT_HMAC_KEY=$(Key)$(Key)" -e "HOMEREACH_LEASE_KEY=$(Key)$(Key)" -e "HOMEREACH_JOB_KEY=$(Key)$(Key)" $Image }
+    Check "production refuses the development token identity" ($devtoken -match "requires HOMEREACH_IDENTITY=oidc") $devtoken
     $names = Quiet { docker run --rm -e HOMEREACH_ENV=prod $Image }
     Check "an unknown environment name is rejected" ($names -match "HOMEREACH_ENV must be one of") $names
 }

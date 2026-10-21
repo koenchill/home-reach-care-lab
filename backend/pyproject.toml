@@ -15,6 +15,7 @@ dependencies = [
   "uvicorn>=0.30",
   "tzdata",
   "psycopg[binary]>=3.2",
+  "PyJWT[crypto]>=2.9",
 ]
 
 [project.optional-dependencies]

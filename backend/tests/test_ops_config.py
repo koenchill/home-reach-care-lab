@@ -13,12 +13,17 @@ BACKEND = Path(__file__).resolve().parents[1]
 DOC = BACKEND.parent / "docs" / "configuration.md"
 
 
+ROLE_MAP = '{"coordinators": "coordinator", "admins": "platform_admin"}'
+
+
 def prod(**changes) -> Settings:
     base = {
         "env": "production",
         "database_url": "postgresql+psycopg://svc@db.internal/homereach",
         "allowed_origins": ("https://app.example.org",),
         "auth_key": b"a" * 32, "audit_key": b"b" * 32, "lease_key": b"c" * 32, "job_key": b"d" * 32,
+        "identity": "oidc", "oidc_issuer": "https://idp.example.org", "oidc_audience": "homereach-api",
+        "oidc_jwks_url": "https://idp.example.org/jwks.json", "oidc_role_map": ROLE_MAP,
     }
     return Settings(**{**base, **changes})
 
@@ -32,9 +37,22 @@ def test_valid_production_settings_pass():
 @pytest.mark.parametrize(("change", "message"), [
     ({"database_url": "sqlite+pysqlite:///./x.sqlite"}, "PostgreSQL"),
     ({"database_url": "sqlite+pysqlite://"}, "PostgreSQL"),
-    ({"auth_key": b"dev-only-auth-key" + b"x" * 20}, "development keys"),
+    ({"audit_key": b"dev-only-audit-key" + b"x" * 20}, "development keys"),
     ({"audit_key": b"short"}, "at least 32 bytes: audit"),
-    ({"job_key": b"a" * 32}, "must all be different"),
+    ({"job_key": b"b" * 32}, "must all be different"),
+    ({"identity": "dev-token"}, "requires HOMEREACH_IDENTITY=oidc"),
+    ({"oidc_issuer": "http://idp.example.org"}, "oidc issuer must use https"),
+    ({"oidc_jwks_url": "http://idp.example.org/jwks.json"}, "oidc jwks url must use https"),
+    ({"oidc_require_mfa": False}, "REQUIRE_MFA to stay on"),
+    ({"oidc_role_map": ""}, "role map is empty"),
+    ({"oidc_role_map": '{"robots": "system"}'}, "not a human role"),
+    ({"oidc_role_map": '{"x": "superadmin"}'}, "not a human role"),
+    ({"oidc_role_map": "not json"}, "must be a JSON object of text to text"),
+    ({"oidc_role_map": '["coordinator"]'}, "must be a JSON object of text to text"),
+    ({"oidc_algorithms": "HS256"}, "algorithms"),
+    ({"oidc_algorithms": "RS256,none"}, "algorithms"),
+    ({"oidc_audience": ""}, "audience is required"),
+    ({"identity": "saml"}, "HOMEREACH_IDENTITY must be one of"),
     ({"allowed_origins": ("http://app.example.org",)}, "must use https"),
     ({"allowed_origins": ("https://localhost:5173",)}, "local address"),
     ({"allowed_origins": ("https://127.0.0.1",)}, "local address"),
@@ -96,6 +114,40 @@ def test_non_numeric_limit_fails_clearly(monkeypatch):
     monkeypatch.setenv("HOMEREACH_MAX_BODY_BYTES", "lots")
     with pytest.raises(RuntimeError, match="HOMEREACH_MAX_BODY_BYTES must be an integer"):
         Settings()
+
+def test_production_with_oidc_does_not_need_the_development_token_key():
+    prod(auth_key=b"short").validate_for_production()  # unused with OIDC, so not checked
+    with pytest.raises(RuntimeError, match="at least 32 bytes: auth"):
+        prod(identity="dev-token", auth_key=b"short").validate_for_production()
+
+
+def test_oidc_configuration_is_checked_in_every_environment():
+    Settings(env="dev").validate_for_production()  # dev-token default needs nothing
+    with pytest.raises(RuntimeError, match="issuer is required"):
+        Settings(env="dev", identity="oidc").validate_for_production()
+    Settings(env="dev", identity="oidc", oidc_issuer="http://localhost:9000", oidc_audience="a",
+             oidc_jwks_url="http://localhost:9000/jwks.json", oidc_role_map=ROLE_MAP).validate_for_production()
+
+
+def test_oidc_settings_are_read_from_the_environment(monkeypatch):
+    for k, v in {"HOMEREACH_IDENTITY": "oidc", "HOMEREACH_OIDC_ISSUER": "https://i.example.org", "HOMEREACH_OIDC_AUDIENCE": "aud",
+                 "HOMEREACH_OIDC_JWKS_URL": "https://i.example.org/k", "HOMEREACH_OIDC_ROLE_MAP": ROLE_MAP,
+                 "HOMEREACH_OIDC_ALGORITHMS": "ES256, RS256", "HOMEREACH_OIDC_TENANT_CLAIM": "org", "HOMEREACH_OIDC_ROLES_CLAIM": "groups",
+                 "HOMEREACH_OIDC_MFA_AMR": "mfa,otp", "HOMEREACH_OIDC_LEEWAY_SECONDS": "30",
+                 "HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS": "1800"}.items():
+        monkeypatch.setenv(k, v)
+    cfg = Settings().oidc_config()
+    assert cfg.algorithms == ("ES256", "RS256") and cfg.mfa_amr == {"mfa", "otp"}
+    assert (cfg.tenant_claim, cfg.roles_claim, cfg.leeway_seconds, cfg.max_token_lifetime_seconds) == ("org", "groups", 30, 1800)
+    assert cfg.require_mfa is True
+    monkeypatch.setenv("HOMEREACH_OIDC_REQUIRE_MFA", "0")
+    assert Settings().oidc_require_mfa is False
+
+
+def test_configuration_errors_name_the_problem_not_the_value():
+    with pytest.raises(RuntimeError) as e:
+        prod(oidc_role_map="{secret-looking-value").validate_for_production()
+    assert "secret-looking-value" not in str(e.value)
 
 
 def test_every_environment_variable_the_code_reads_is_documented():
