@@ -2,7 +2,7 @@
 // Adding a locale requires a human translation review of clinical and legal wording first (docs/governance/localization.md);
 // machine translation is never shipped for clinical or legal text.
 export const en = {
-  "app.title": "HomeReach Care Lab",
+  "app.title": "Apt Referral Platform",
   "app.skip": "Skip to main content",
   "app.nav.label": "Main",
   "nav.workspace": "Workspace",

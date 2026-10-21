@@ -1,6 +1,6 @@
 # Runbooks
 
-Operational procedures for the HomeReach Care Lab. Every runbook is a **draft until a named owner approves it and a drill has
+Operational procedures for the Apt Referral Platform. Every runbook is a **draft until a named owner approves it and a drill has
 been run** (see `../human-gates.md`: H2.2 restore drill, H4.1 downtime drill, H7.1 incident exercise). Nothing here has been
 exercised against a real environment.
 

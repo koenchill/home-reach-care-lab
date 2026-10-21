@@ -60,7 +60,7 @@ def create_app(
     settings = settings or Settings()
     settings.validate_for_production()
     app = FastAPI(
-        title="HomeReach Care Lab API",
+        title="Apt Referral Platform API",
         version=__version__,
         description="SYNTHETIC DATA ONLY. Versioned domain API for referral readiness, feasible scheduling and visit reconciliation. "
                     "Scores are never returned by list endpoints or used for queue order.",

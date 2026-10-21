@@ -1,4 +1,4 @@
-# HomeReach phased implementation plan
+# Apt Referral Platform phased implementation plan
 
 Derived from `home-reach-care-lab.docx` (revised Oct 18, 2026) and the Section 5 flowchart. Writes to any
 source system stay off until the Phase 4 gate; everything earlier is shadow mode (doc §3).
