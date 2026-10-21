@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from homereach.audit.chain import GENESIS, AuditRecord, build_record, verify_records
+from homereach.security.keyring import KeyRing, as_ring
 
 from .models import AuditEventRow
 
@@ -17,8 +18,8 @@ _FIELDS = ("kind", "actor", "tenant", "action", "object", "purpose", "result", "
 
 
 class SqlAuditSink:
-    def __init__(self, key: bytes) -> None:
-        self._key = key
+    def __init__(self, key: bytes | KeyRing) -> None:
+        self._key = as_ring(key, "audit")
 
     def append(self, session: Session, *, kind: str, actor: str, tenant: str, action: str, purpose: str, result: str,
                correlation_id: str, object: str | None = None, causation_id: str | None = None,  # noqa: A002
@@ -34,11 +35,11 @@ class SqlAuditSink:
             dict(kind=kind, actor=actor, tenant=tenant, action=action, object=object, purpose=purpose, result=result,
                  correlation_id=correlation_id, causation_id=causation_id, details=details or {}),
         )
-        session.add(AuditEventRow(**{f: getattr(rec, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}))
+        session.add(AuditEventRow(**{f: getattr(rec, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}, key_id=rec.key_id or None))
         session.flush()
         return rec
 
     def verify(self, session: Session) -> int | None:
         rows = session.execute(select(AuditEventRow).order_by(AuditEventRow.seq)).scalars().all()
-        recs = [AuditRecord(**{f: getattr(r, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}) for r in rows]
+        recs = [AuditRecord(**{f: getattr(r, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}, key_id=r.key_id or "") for r in rows]
         return verify_records(recs, self._key)

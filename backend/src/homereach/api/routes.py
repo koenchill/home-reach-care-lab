@@ -4,7 +4,6 @@ lists or queue order. Asynchronous source actions return 202 with a pending stat
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -22,6 +21,7 @@ from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence import services as svc
 from homereach.policy import matrix as PM
+from homereach.security.keyring import KeyRing, as_ring
 
 from .context import Ctx, open_ctx
 
@@ -452,20 +452,25 @@ def check_in(appointment_id: str, body: CheckInIn, ctx: CtxDep) -> dict:
 
 
 # ---- offline --------------------------------------------------------------------------------------
-def _sign_lease(key: bytes, user: str, device: str, issued: datetime, expires: datetime, av: int) -> str:
-    body = json.dumps({"u": user, "d": device, "i": issued.isoformat(), "e": expires.isoformat(), "a": av}, sort_keys=True)
-    return body.encode().hex() + "." + hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
+def _sign_lease(key: bytes | KeyRing, user: str, device: str, issued: datetime, expires: datetime, av: int) -> str:
+    ring = as_ring(key, "lease")
+    fields: dict[str, Any] = {"u": user, "d": device, "i": issued.isoformat(), "e": expires.isoformat(), "a": av}
+    if ring.active_id:  # the key id is inside the signed body; absent for the single unnamed key
+        fields["k"] = ring.active_id
+    body = json.dumps(fields, sort_keys=True)
+    return body.encode().hex() + "." + ring.mac(ring.active_id, body.encode())
 
 
-def _read_lease(key: bytes, token: str) -> OFF.AuthorizationLease:
+def _read_lease(key: bytes | KeyRing, token: str) -> OFF.AuthorizationLease:
     try:
         raw_hex, sig = token.split(".")
         raw = bytes.fromhex(raw_hex)
-        if not hmac.compare_digest(sig, hmac.new(key, raw, hashlib.sha256).hexdigest()):
-            raise ValueError
         d = json.loads(raw)
+        kid = d.get("k", "")  # read before the signature check only to pick the key; the body is not trusted until it verifies
+        if not isinstance(kid, str) or not as_ring(key, "lease").verify(kid, raw, sig):
+            raise ValueError
         return OFF.AuthorizationLease(d["u"], d["d"], datetime.fromisoformat(d["i"]), datetime.fromisoformat(d["e"]), d["a"])
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, AttributeError, TypeError):
         raise DomainError(ProblemCode.LEASE_EXPIRED, "authorization lease invalid; reauthenticate") from None
 
 
@@ -473,7 +478,7 @@ def _read_lease(key: bytes, token: str) -> OFF.AuthorizationLease:
 def issue_lease(body: LeaseIn, ctx: CtxDep) -> dict:
     ctx.authorize("offline.sync", None, PM.TREATMENT)
     lease = OFF.issue_lease(ctx.actor, body.device_id, ctx.now, 1, body.shift_end)
-    token = _sign_lease(ctx.app_state.settings.lease_key, lease.user_id, lease.device_id, lease.issued_at, lease.expires_at, 1)
+    token = _sign_lease(ctx.app_state.keys["lease"], lease.user_id, lease.device_id, lease.issued_at, lease.expires_at, 1)
     return {"lease_token": token, "expires_at": lease.expires_at.isoformat(), "allowed_actions": sorted(OFF.OFFLINE_ALLOWED),
             "denied_actions": sorted(OFF.OFFLINE_DENIED), "cache_policy": "minimum fields for today's visits; encrypted; purge at shift end"}
 
@@ -481,7 +486,7 @@ def issue_lease(body: LeaseIn, ctx: CtxDep) -> dict:
 @router.post("/offline-sync")
 def offline_sync(body: SyncIn, ctx: CtxDep) -> dict:
     ctx.authorize("offline.sync", None, PM.TREATMENT)
-    lease = _read_lease(ctx.app_state.settings.lease_key, body.lease_token)
+    lease = _read_lease(ctx.app_state.keys["lease"], body.lease_token)
     server: dict[str, OFF.ServerAppointmentView] = {}
     for e in body.events:
         a = ctx.session.get(M.Appointment, e.appointment_id)

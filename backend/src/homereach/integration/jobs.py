@@ -20,6 +20,7 @@ from homereach.persistence.db import tenant_session
 from homereach.persistence.models import Appointment, OutboxEvent, ReconciliationFinding, Referral
 from homereach.policy import matrix as PM
 from homereach.retention.purge import RetentionPolicy, run_purge
+from homereach.security.keyring import BaseRing
 
 from .ingest import IngestResult, ingest_batch
 from .ports import SchedulerPort, SourceAdapter
@@ -31,7 +32,7 @@ MAX_WRITEBACK_ATTEMPTS = 5
 class JobContext:
     factory: sessionmaker[Session]
     sink: SqlAuditSink
-    claim_key: bytes
+    claim_key: bytes | BaseRing  # a key ring in deployment; a single key in tests
     now: datetime
     correlation_id: str
     min_epoch: int = 0  # current recovery epoch; claims issued under an older one are refused

@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
+import homereach_features as FL
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
@@ -19,9 +20,15 @@ from homereach.persistence import scores as SC
 from homereach.policy import matrix as PM
 from homereach.scoring import experiment as EX
 from homereach.scoring import monitoring as MON
-from homereach.scoring.artifact import REGISTRY_FILE, LoadedModel, ModelLoadError, load_model
+from homereach.scoring.artifact import (
+    REGISTRY_FILE,
+    LoadedModel,
+    ModelLoadError,
+    load_model,
+)
 
 from .apihelp import JOB_KEY, NOW, TENANT, Env
+from .keyfiles import make_key_dir
 
 REG = str(Path(__file__).resolve().parents[2] / "science" / "artifacts" / "registry")
 PRED = "/internal/v1/predictions"
@@ -85,13 +92,48 @@ def test_tampering_wrong_key_and_policy_failures_are_refused(tmp_path):
         load_model(tmp_path / "missing", NOW, "dev")
 
 
-def test_production_app_refuses_to_start_with_demo_model():
-    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    s = Settings(env="production", database_url="sqlite+pysqlite://", auth_key=b"a" * 32, audit_key=b"b" * 32,
-                 lease_key=b"c" * 32, job_key=b"d" * 32, enable_pilot_prediction=True, registry_dir=REG)
-    with pytest.raises(ModelLoadError):
-        create_app(s, engine=engine)
+def _released(tmp_path: Path, keys: Path, **approval) -> str:
+    """A copy of the committed artifact, optionally with an approval record, signed by the release pipeline's private key."""
+    from homereach.scoring import release
+    from homereach.security import keyring as kr
 
+    from .keyfiles import issuer_dir
+
+    artifact = json.loads((Path(REG) / REGISTRY_FILE).read_text(encoding="utf-8"))
+    artifact["approval"] = {**artifact["approval"], **approval}
+    signed = release.sign_artifact(artifact, kr.load_ring_dir(issuer_dir(keys), "artifact"), recompute_digest=True)
+    out = tmp_path / "registry"
+    out.mkdir()
+    (out / REGISTRY_FILE).write_text(json.dumps(signed), encoding="utf-8")
+    return str(out)
+
+
+def _production_settings(keys: Path, registry: str) -> Settings:
+    return Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(),
+                    key_source="files", keys_dir=str(keys), enable_pilot_prediction=True, registry_dir=registry,
+                    identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
+                    oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
+
+
+def test_production_app_refuses_to_start_with_demo_model(tmp_path):
+    keys = make_key_dir(tmp_path / "keys", purposes=("audit", "lease", "job", "artifact"), production=True)
+    registry = _released(tmp_path, keys)  # properly signed, so it is the approval policy that must refuse
+    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    with pytest.raises(ModelLoadError, match="independent approval"):
+        create_app(_production_settings(keys, registry), engine=engine, check_schema=False)  # the schema check has its own tests
+
+
+def test_production_app_serves_a_released_approved_model_and_only_that(tmp_path):
+    keys = make_key_dir(tmp_path / "keys", purposes=("audit", "lease", "job", "artifact"), production=True)
+    registry = _released(tmp_path, keys, status="approved", approved_by="reviewer-1", approved_at="2026-10-01T00:00:00+00:00")
+    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    app = create_app(_production_settings(keys, registry), engine=engine, check_schema=False)
+    assert app.state.model is not None and not app.state.model.demo_only
+    assert not app.state.keys["artifact"].can_sign
+
+    # the development-signed artifact, which anyone with the repository could have made, is refused by the same deployment
+    with pytest.raises(ModelLoadError, match="signature"):
+        create_app(_production_settings(keys, REG), engine=engine, check_schema=False)
 
 def test_model_expires_and_validates_inputs():
     m = load_model(REG, NOW, "dev")
@@ -118,7 +160,8 @@ def test_prediction_stores_one_immutable_bound_score(env):
         assert row.appointment_id == a["id"] and row.referral_id == "S-101" and row.status == "active"
         assert row.planned_start == s.get(M.Appointment, a["id"]).start and row.cutoff == NOW
         assert row.feature_version == "booking-features-v1" and row.model_version.startswith("booking-logreg-")
-        assert row.features["lead_days"] == (row.planned_start - NOW).days  # derived server-side
+        tz = s.get(M.Appointment, a["id"]).tz
+        assert row.features["lead_days"] == FL.lead_days(FL.local_date(row.planned_start, tz), FL.local_date(NOW, tz))  # derived server-side
         assert set(row.features) == {"lead_days", "prior_missed", "contacts_before", "travel_minutes", "reminder_optin"}
         before = (row.probability, dict(row.features), row.model_digest)
     second = predict(env, a["id"], travel_minutes=45).json()
@@ -462,3 +505,21 @@ def test_openapi_marks_pilot_only_routes(env):
     assert paths["/api/v1/referrals/{referral_id}/support-score"]["get"]["x-pilot-only"] is True
     assert paths["/api/v1/monitoring/model"]["get"]["x-pilot-only"] is True
     assert isinstance(load_model(REG, NOW, "dev"), LoadedModel)
+
+
+def test_lead_time_is_counted_in_calendar_days_in_the_visits_time_zone_as_training_counts_it(env):
+    """A cutoff the evening before a morning visit is 1 day of lead time in training; elapsed-time counting would say 0."""
+    from zoneinfo import ZoneInfo
+
+    a = booked(env)
+    with env.session() as s:
+        appt = s.get(M.Appointment, a["id"])
+        zone = ZoneInfo(appt.tz)
+        start_local = appt.start.astimezone(zone)
+    evening = (start_local - timedelta(days=1)).replace(hour=23, minute=30, second=0, microsecond=0)
+    assert (appt.start - evening).days == 0 and start_local.date() != evening.date()  # the case that used to be miscounted
+    env.now = evening + timedelta(minutes=10)
+    r = predict(env, a["id"], headers=claim(exp=env.now + timedelta(hours=1)), cutoff=evening.isoformat())
+    assert r.status_code == 201, r.text
+    with env.session() as s:
+        assert s.get(M.ScoreInstance, r.json()["score_id"]).features["lead_days"] == 1

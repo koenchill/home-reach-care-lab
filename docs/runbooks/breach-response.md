@@ -12,7 +12,7 @@ redaction-test failures in CI, secrets scan failure in `repo-hygiene`.
 ## Contain (first hour)
 
 1. Name an incident lead and open a private incident record. Do not paste protected data into tickets or chat.
-2. Revoke the affected principal's sessions at the identity provider (H2.1). Rotate `job_key` if a machine claim may be exposed.
+2. Revoke the affected principal's sessions at the identity provider (H2.1). Rotate the `job` key if a machine claim may be exposed (`key-rotation.md`: for a suspected compromise, remove the old key at once).
 3. Set `enable_pilot_prediction=false` if the scoring path is implicated (see `model-rollback.md`).
 4. Preserve evidence: snapshot the audit chain and verify its hash links before any restore or cleanup.
 

@@ -15,7 +15,7 @@ below are blanks for the platform owner, not targets engineering has chosen.
 Every job claim is signed, expiring, single-command **and carries the recovery epoch it was issued under**. The API
 and workers read the **current epoch from the database** (table `system_state`, shared by every instance) and refuse any claim
 whose epoch is lower, even if its signature is valid and it has not expired. The epoch is part of the signed payload, so it
-cannot be raised by editing a claim. Rotating `job_key` is still the stronger step if a key may have leaked (see `breach-response.md`).
+cannot be raised by editing a claim. Rotating the `job` key (`key-rotation.md`) is still the stronger step if a key may have leaked (see `breach-response.md`).
 
 - Read it: `GET /api/v1/system/recovery-epoch` (platform admin). Advance it: `POST /api/v1/system/recovery-epoch/advance` with
   `{"expected_epoch": <current stored value>, "rationale": "..."}`. It moves by exactly one, is audited, and answers 409 if the
@@ -35,7 +35,7 @@ used (from your deployment records), then advance. Whoever issues job claims mus
 4. Verify: row-level security still forced on every tenant table, audit chain links verify end to end, no gap in the ingest
    cursor, outbox state consistent.
 5. **Fence before any worker starts:** apply the floor caveat above if needed, then call
-   `POST /api/v1/system/recovery-epoch/advance` once (and rotate `job_key` if a key may be exposed). Jobs claimed before the
+   `POST /api/v1/system/recovery-epoch/advance` once (and rotate the `job` key, see `key-rotation.md`, if a key may be exposed). Jobs claimed before the
    restore are then refused, so they cannot replay side effects (for example duplicate bookings or messages). Confirm with
    `GET /api/v1/system/recovery-epoch` before starting workers.
 6. Start workers, then reopen the API. Run `reconciliation.md` immediately; expect findings for data between the backup and the

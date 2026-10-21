@@ -1,0 +1,125 @@
+# Configuration reference
+
+Every setting the backend reads from the environment. A test (`backend/tests/test_ops_config.py`) fails if the code reads a
+`HOMEREACH_*` variable that is not listed here.
+
+Rules for production (`HOMEREACH_ENV=production`) are enforced at startup; a violation stops the process with a message
+naming the problem, never the value. **Run staging with `HOMEREACH_ENV=production` too**, so it is tested under the same refusals.
+Any value other than `dev`, `test` or `production` is rejected (a typo such as `prod` must not silently run without hardening).
+
+Secrets (keys, database URL) come from a secret manager or the platform's secret store, never from the repository or an image.
+
+## Core
+
+| Variable | Default | Production rule |
+| --- | --- | --- |
+| `HOMEREACH_ENV` | `dev` | One of `dev`, `test`, `production` |
+| `HOMEREACH_DATABASE_URL` | local SQLite file | Must be PostgreSQL (`postgresql+psycopg://...`). SQLite is refused |
+| `HOMEREACH_MIGRATIONS_DIR` | `./migrations`, then the source checkout | Folder with Alembic `versions/`. If none is found the API cannot verify the schema and refuses to start |
+
+## Keys (ID-2)
+
+Every key that signs something (audit records, offline leases, job claims, model artifacts) lives in a **key ring**: one or more keys with ids, one of them active. New values are signed by the active key and carry its id, so a key can be rotated without invalidating what it already signed. Design and limits: `docs/adr/0005-key-management.md`. Procedure: `docs/runbooks/key-rotation.md`.
+
+| Variable | Default | Rule |
+| --- | --- | --- |
+| `HOMEREACH_KEY_SOURCE` | `env` | `env` is one unnamed key per purpose, for development and tests. `files` reads key rings from `HOMEREACH_KEYS_DIR`. **Production requires `files`** |
+| `HOMEREACH_KEYS_DIR` | none | Folder of mounted secrets, one sub-folder per purpose (`audit`, `lease`, `job`, and `artifact` when `HOMEREACH_ENABLE_PILOT_PREDICTION=1`). Each holds `keyring.json` (`{"active": "<id>", "keys": ["<id>", ...]}`, oldest first) and one `<id>.key` file per key (base64, at least 32 bytes decoded). In production the `job` and `artifact` rings must be Ed25519 with public keys only (`algorithm: ed25519`, `active: null`, `<id>.pub` files, no `.key`). The claim issuer holds the job private key (`python -m homereach.security.claims`); the release pipeline holds the model signing key (`python -m homereach.scoring.release`). Manage rings with `python -m homereach.security.keyring` |
+| `HOMEREACH_KEY_RELOAD_SECONDS` | `5` | How often (files source) the key folder is checked for a rotation. A changed folder is loaded and checked as a whole; if it fails, the previous keys stay in use and `/readyz` shows `keys: stale` (the instance keeps serving). `0` turns reloading off, so keys are read only at startup |
+| `HOMEREACH_AUTH_KEY` | `dev-only-auth-key` | Signs the **development** token port only. Not used when `HOMEREACH_IDENTITY=oidc` |
+| `HOMEREACH_AUDIT_HMAC_KEY` | `dev-only-audit-key` | `env` source only: the audit key |
+| `HOMEREACH_LEASE_KEY` | `dev-only-lease-key` | `env` source only: the offline lease key |
+| `HOMEREACH_JOB_KEY` | `dev-only-job-key` | `env` source only: the job claim key |
+| `HOMEREACH_REGISTRY_SIGNING_KEY` | development signing key | `env` source only: the model artifact key. Artifacts signed with the development key are refused in production |
+
+In production, none of the four key variables above may be set at all (startup names the variable and refuses). Startup also
+refuses a ring that cannot be read, a key shorter than 32 bytes, a key starting with `dev-only`, and any key used twice
+(across purposes or ids). Rings are read at startup, so a rotation takes effect on restart.
+## Identity (ID-1)
+
+`HOMEREACH_IDENTITY=dev-token` (default) is the local HS256 port and is **refused in production**. `oidc` validates tokens from
+the organisation's identity provider; design and limits are in `adr/0004-oidc-identity.md`. The settings below are checked at
+startup in every environment when `oidc` is selected (a problem is named, values are never echoed).
+
+| Variable | Default | Production rule / notes |
+| --- | --- | --- |
+| `HOMEREACH_IDENTITY` | `dev-token` | `dev-token` or `oidc`. Production requires `oidc` |
+| `HOMEREACH_OIDC_ISSUER` | empty | Required. Must equal the token's `iss`. Production: https |
+| `HOMEREACH_OIDC_AUDIENCE` | empty | Required. The token's `aud` must contain it |
+| `HOMEREACH_OIDC_JWKS_URL` | empty | Required. Where the provider publishes signing keys. Production: https; never redirected |
+| `HOMEREACH_OIDC_ROLE_MAP` | empty | Required JSON object `{"<provider group>": "<internal role>"}`. Unmapped groups grant nothing. Targets must be human roles (`system` is refused) |
+| `HOMEREACH_OIDC_ALGORITHMS` | `RS256,ES256` | Comma-separated; only asymmetric algorithms (RS*, PS*, ES*) are accepted |
+| `HOMEREACH_OIDC_TENANT_CLAIM` | `tenant` | Claim holding the tenant id (letters, digits, `.`, `_`, `-`; at most 63 characters) |
+| `HOMEREACH_OIDC_ROLES_CLAIM` | `roles` | Claim holding the provider's groups or roles (a list, or a space-separated string) |
+| `HOMEREACH_OIDC_REQUIRE_MFA` | `1` | `0` turns the MFA check off for local development. Production refuses `0` |
+| `HOMEREACH_OIDC_MFA_AMR` | `mfa` | Comma-separated `amr` values that count as multi-factor. Check what your provider emits |
+| `HOMEREACH_OIDC_LEEWAY_SECONDS` | `60` | Clock-skew allowance, 0 to 300 |
+| `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS` | `3600` | Rejects tokens whose `exp - iat` is longer (bounds how long a revoked session can keep working). 60 to 86400 |
+
+## Request limits and browser access
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HOMEREACH_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated origins allowed to make state-changing requests. Same-host requests are always allowed. Set to an empty value for same-origin only. Production: each must be plain `https://host[:port]`, no wildcard, no path, no localhost |
+| `HOMEREACH_MAX_BODY_BYTES` | `65536` | At least 1 |
+| `HOMEREACH_MAX_STRING_CHARS` | `600` | At least 1 |
+| `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and **per instance** until a shared limiter exists (OPS-4) |
+| `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same caveat |
+| `HOMEREACH_IDEMPOTENCY_TTL_HOURS` | `48` | At least 1 |
+
+## Data lifecycle and recovery
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HOMEREACH_RETENTION_DAYS` | empty | JSON object of days per record class. No defaults: an unlisted class is never purged. Set only after compliance approves periods |
+| `HOMEREACH_RECOVERY_EPOCH` | `0` | A floor, never the source of truth (that is in the database). Raise it after restoring a backup; see `runbooks/backup-restore.md` |
+
+## Scoring
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HOMEREACH_ENABLE_PILOT_PREDICTION` | `0` | `1` loads the signed model at startup; a model that fails verification stops the process |
+| `HOMEREACH_SCORE_DISPLAY_MODE` | `shadow` | `shadow` or `display`. Keep `shadow` until the gates in `human-gates.md` are signed |
+| `HOMEREACH_REGISTRY_DIR` | `science/artifacts/registry` | Folder with the signed model artifact |
+| `HOMEREACH_EVALUATION_REPORT` | `docs/evaluation/report.json` | Evaluation report served with the model |
+
+## Health endpoints
+
+| Path | Use | Answers |
+| --- | --- | --- |
+| `/healthz` | Liveness probe | `200` while the process runs. Never touches the database, so a database outage does not restart healthy processes |
+| `/readyz` | Readiness probe | `200` only when the database answers, the schema is at the Alembic head, the recovery epoch is readable and (if enabled) the model is loaded. Otherwise `503` with ok/fail per check and no detail |
+
+## Deploy order
+
+1. Run `alembic upgrade head` as its own step with the new image.
+2. Check it with `python -m homereach.persistence.schema_version` (exit code 0 means at head).
+3. Roll out the API. In production it refuses to start if the schema is not at head, so a missed step shows up as a failed start, not as data errors.
+
+Schema changes use expand, then migrate, then contract: a release must work with the schema before and after its own
+migration, so the previous release keeps running while the new one rolls out and a rollback does not need a down-migration.
+
+## Running the container
+
+The image is built from `backend/Dockerfile` (context `backend/`). It holds the API and the migration scripts, runs as a
+non-root user (uid 10001) and works with a read-only filesystem, so run it with `--read-only --tmpfs /tmp`, all capabilities
+dropped and `no-new-privileges`. It has no test or lint tools: it installs from `backend/requirements-runtime.lock` with hashes.
+
+```powershell
+docker build --build-context features=libs/features -t homereach-api backend
+# 1. migrate (same image, one-off)
+docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api alembic upgrade head
+# 2. check
+docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api python -m homereach.persistence.schema_version
+# 3. serve (settings per the tables above; production refuses unsafe ones). Key rings are mounted read-only, never passed as variables:
+docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -v /path/to/keys:/run/homereach/keys:ro -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/run/homereach/keys -e HOMEREACH_ENV=production ... homereach-api
+```
+
+- One process per container; scale with replicas. Rate limits are per instance until OPS-4.
+- Probes: liveness `/healthz`, readiness `/readyz`. The image's built-in health check uses `/healthz` only.
+- The signed model and evaluation report are **not** in the image (the committed model is development-signed and production
+  refuses it). To enable scoring, supply a production-signed artifact and set `HOMEREACH_REGISTRY_DIR` and
+  `HOMEREACH_EVALUATION_REPORT` to mounted paths.
+- The base image is pinned by digest. Dependabot proposes updates; CI builds the image, runs `scripts/container-smoke.ps1`
+  (needs Docker, also runnable locally) and scans it with Trivy.
+- Not yet covered: image signing and provenance, and where images are published. That needs the hosting decision (H2.1).

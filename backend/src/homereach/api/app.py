@@ -20,10 +20,13 @@ from homereach.domain.errors import HTTP_STATUS, DomainError, ProblemCode
 from homereach.observability.redaction import redact
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import create_all, make_engine, session_factory
+from homereach.persistence.schema_version import schema_status
 from homereach.scoring.artifact import load_model
 
+from . import readiness
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
+from .oidc import identity_from_settings
 from .routes import router
 from .scoring_routes import internal_router
 from .scoring_routes import router as scoring_router
@@ -43,7 +46,9 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     monotonic: Callable[[], float] = time.monotonic,
     init_schema: bool = True,
+    check_schema: bool | None = None,
 ) -> FastAPI:
+    """`check_schema` defaults to True in production: the API refuses to start unless the database is at the Alembic head."""
     settings = settings or Settings()
     settings.validate_for_production()
     app = FastAPI(
@@ -58,18 +63,25 @@ def create_app(
     engine = engine or make_engine(settings.database_url)
     if init_schema and engine.dialect.name == "sqlite":
         create_all(engine)
+    if check_schema is None:
+        check_schema = settings.env == "production"
+    if check_schema:
+        status = schema_status(engine)
+        if not status.ok:
+            raise RuntimeError(f"database schema is not at the expected version: {status.describe()}; run `alembic upgrade head` first")
     st = app.state
     st.settings = settings
     st.engine = engine
     st.session_factory = session_factory(engine)
-    st.audit_sink = SqlAuditSink(settings.audit_key)
-    st.identity = identity or HmacIdentity(settings.auth_key)
+    st.keys = settings.key_store()  # validate_for_production already proved they load; rotation is picked up while running
+    st.audit_sink = SqlAuditSink(st.keys["audit"])
+    st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))
     st.limiter = RateLimiter(monotonic)
     st.model = None
     if settings.enable_pilot_prediction:
         # Fail closed: a model that fails verification or environment policy stops startup; nothing else is served in its place.
-        st.model = load_model(settings.registry_dir, st.clock(), settings.env)
+        st.model = load_model(settings.registry_dir, st.clock(), settings.env, st.keys["artifact"])
 
     app.add_middleware(GuardMiddleware, settings=settings)
     app.include_router(router)
@@ -78,7 +90,14 @@ def create_app(
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:
+        # Liveness only: never touches a dependency, so a database outage does not get a healthy process restarted.
         return {"status": "ok", "version": __version__, "synthetic_data_only": True}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz() -> JSONResponse:
+        checks = readiness.run_checks(app.state)
+        ready = readiness.is_ready(checks)
+        return JSONResponse({"status": "ready" if ready else "not_ready", "checks": checks}, status_code=200 if ready else 503)
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError) -> JSONResponse:

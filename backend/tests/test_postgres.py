@@ -178,3 +178,45 @@ def test_legal_hold_has_forced_rls_and_purge_respects_foreign_keys_on_postgres(p
     assert purge(e, policy, dry_run=False).counts["closed_referral"] == 1  # appointment, verifications, events removed in FK order
     with e.session() as s:
         assert s.get(M.Referral, "S-900") is None
+
+
+def test_schema_status_and_readyz_on_postgres(pg):
+    from alembic.script import ScriptDirectory
+
+    from homereach.persistence.schema_version import schema_status
+
+    scripts = ScriptDirectory(str(BACKEND / "migrations"))
+    head = scripts.get_current_head()
+    older = scripts.get_revision(head).down_revision
+
+    assert schema_status(pg, BACKEND / "migrations").ok
+    e = Env(url=PG_URL)
+    r = e.client.get("/readyz")
+    assert r.status_code == 200, r.text
+    assert r.json()["checks"] == {"database": "ok", "schema": "ok", "recovery_epoch": "ok", "keys": "ok", "model": "skipped"}
+
+    with pg.begin() as c:  # simulate a deploy where the migration step was skipped
+        c.exec_driver_sql(f"UPDATE alembic_version SET version_num = '{older}'")
+    assert schema_status(pg, BACKEND / "migrations").state == "behind"
+    r = e.client.get("/readyz")
+    assert r.status_code == 503 and r.json()["checks"]["schema"] == "fail"
+    assert older not in r.text and head not in r.text  # revision names stay in the logs, not the response
+
+def test_audit_chain_rotates_keys_on_postgres(pg):
+    """Migration 0006 adds `audit_event.key_id`; a chain sealed by two ring keys verifies, and a forged key id is caught."""
+    from homereach.persistence.audit_sink import SqlAuditSink
+    from homereach.security.keyring import KeyRing
+
+    a, b = b"a" * 32, b"b" * 32
+    with Session(pg) as s:
+        SqlAuditSink(KeyRing("audit", [("a", a)], "a")).append(
+            s, kind="read", actor="u", tenant="t1", action="one", purpose="audit", result="allow", correlation_id="c1")
+        both = KeyRing("audit", [("a", a), ("b", b)], "b")
+        sink = SqlAuditSink(both)
+        sink.append(s, kind="read", actor="u", tenant="t1", action="two", purpose="audit", result="allow", correlation_id="c2")
+        s.commit()
+        assert sink.verify(s) is None
+        assert [r.key_id for r in s.query(M.AuditEventRow).order_by(M.AuditEventRow.seq)] == ["a", "b"]
+        s.execute(text("UPDATE audit_event SET key_id = 'a' WHERE seq = 2"))
+        s.commit()
+        assert sink.verify(s) == 2

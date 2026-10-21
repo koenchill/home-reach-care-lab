@@ -14,7 +14,7 @@ Status values:
 
 | Node / edge | Phase | Where | Status | Note |
 | --- | --- | --- | --- | --- |
-| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | Dev token port; real OIDC/MFA is H2.1 |
+| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | OIDC token validation built and tested against a mock provider (ADR-0004); dev token port is refused in production; no live provider or browser sign-in yet (H2.1) |
 | UI | 1-4 | `frontend/` | Scaffold | Workspace, referral detail, score panel, downtime; no offline cache yet; H1.1, H4.1 |
 | API (versioned) | 1-2 | `homereach.api`, `docs/openapi.json` | Done | |
 | Rules | 4 | `homereach.domain.*` | Done | Care-gap measures stay `draft_needs_owner` |
@@ -44,7 +44,7 @@ Status values:
 | 11 | Offline clinician view | 4 | `domain.offline`, `POST /offline-sync` | Scaffold | Server side only; UI keeps no offline data |
 | 12 | Expiry handling, DST | 2/4 | `domain.readiness`, `domain.scheduling`, `domain.timeutil` | Done | |
 | 13 | Outreach consent/quiet hours | 4 | `domain.outreach` | Done | |
-| 14 | Analytical store, shared features | 2/5 | `science.features` | Scaffold | **No CDC; no shared feature library between science and serving** |
+| 14 | Analytical store, shared features | 2/5 | `libs/features`, `science.features`, `scoring.artifact` | Scaffold | Shared feature library built; training and serving import it and a parity test covers every training row (ADR-0006). **No CDC or analytical store yet** |
 | 15 | Calibration slope, decision curve, operating point | 1/5 | `science.metrics` | Done | |
 | 16 | Generator disclosure | 1 | `science.generate`, model card | Done | |
 | 17 | Repeat patients, proxies, feedback loops | 5 | `science.splits`, `science.modelcard` | Scaffold | Real-data review needed |
@@ -73,7 +73,7 @@ Status values:
 | 40 | Risk ranking vs. benefit | 5/6 | `science.experiment`, `scoring.experiment` | Scaffold | Needs real pilot |
 | 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers; stored in the DB (`persistence.epoch`), advanced via audited admin endpoint. Restore-from-older-backup needs the floor step |
 | 42 | Audit integrity, correlation | 2 | `homereach.audit`, `persistence.audit_sink` | Done | |
-| 43 | Artifact provenance | 2 | CI SBOM per component, hashed lockfiles, `pip-audit`, pinned actions, `scoring.artifact` signature | Scaffold | Dependencies and workflow actions are locked and scanned; the committed model artifact is dev-signed (production refuses it); real KMS is H2.1 |
+| 43 | Artifact provenance | 2 | CI SBOM per component, hashed lockfiles, `pip-audit`, pinned actions, `scoring.artifact` signature | Scaffold | Dependencies and workflow actions are locked and scanned; the committed model artifact is dev-signed (production refuses it); key ids and rotation built (ADR-0005; keys from mounted files, none in the environment in production); real KMS is H2.1 |
 | 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Done | Structural breaking-change check against the base branch in CI (`api.openapi_compat`) |
 | 45 | Locales and translation governance | 0/2/4 | `frontend/src/i18n`, `docs/governance/localization.md` | Scaffold | English only; locales are H0.7 |
 
@@ -87,7 +87,7 @@ audit chain; job claims carry a signed recovery epoch that the API and workers e
 
 Still open:
 
-1. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
+1. No CDC pipeline, no HL7 v2/X12 parser.
 2. The retention purge job and legal holds exist, but no retention period is set and nothing schedules the job.
 3. A restored backup can carry an older epoch than claims issued after it; the runbook handles this with the configured floor,
    which is an operator step, not automatic.
