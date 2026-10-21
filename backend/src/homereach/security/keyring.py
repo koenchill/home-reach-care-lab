@@ -45,7 +45,7 @@ from pathlib import Path
 
 log = logging.getLogger("homereach.keys")
 
-PURPOSES = ("audit", "lease", "job", "artifact")
+PURPOSES = ("audit", "lease", "job", "artifact", "anchor")  # "anchor" is used by the audit anchoring tool only (homereach.audit.anchor)
 KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 MIN_KEY_BYTES = 32
 MANIFEST = "keyring.json"

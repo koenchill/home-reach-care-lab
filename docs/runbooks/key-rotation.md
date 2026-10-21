@@ -71,8 +71,23 @@ Follow `breach-response.md` as well. Then, per purpose:
   artifact signed by a removed key and stays in whatever mode the model rollback runbook sets (`model-rollback.md`).
 - `audit`: do **not** remove the key and do not rewrite records. Add and activate a new key so new records are safe. Treat every
   record sealed by the exposed key as unverified: someone holding it could have rewritten the chain from the first record it
-  sealed. Compare against off-system copies of the chain head (not available until anchoring exists, see the ADR). Record the
+  sealed. Run `python -m homereach.audit.anchor check` (see below): it reports every anchored record that was rewritten or cut back, and how many newer records no anchor covers. Record the
   window in the incident file.
+
+## Anchoring the audit chain head
+
+An anchoring job (separate from the API, with read access to the database and the `anchor` ring's private key, and write access to the
+anchor store only) runs on a schedule, for example every 15 minutes:
+
+```text
+python -m homereach.audit.anchor publish --keys $ANCHOR_KEYS --path $ANCHOR_STORE [--audit-keys $AUDIT_KEYS]
+python -m homereach.audit.anchor check   --keys $ANCHOR_PUBLIC_KEYS --path $ANCHOR_STORE      # auditors; no audit key needed
+```
+
+The anchor store must be on storage the audit writers cannot modify; copy it off the job's host regularly. `check` exits non-zero and
+prints each problem if the store was damaged, an anchor does not verify, or an anchored record was rewritten or removed. `publish`
+refuses to anchor over a mismatch, so a failing `publish` is itself an alert. Records newer than the newest anchor are reported as
+unanchored, not as safe. Rotate the anchor key like the job ring (add the public key to checkers first, then activate).
 
 ## Moving to key files from the single unnamed key
 
