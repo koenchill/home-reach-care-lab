@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError
 from homereach.domain.machines import APPOINTMENT
+from homereach.persistence import epoch
 from homereach.persistence import services as svc
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
@@ -36,8 +37,10 @@ class JobContext:
 
 
 def _authorize(ctx: JobContext, claim: PM.JobClaim, action: str) -> PM.Principal:
+    with ctx.factory() as es:  # deployment-wide value; the configured `min_epoch` can only raise it
+        min_epoch = epoch.effective_epoch(es, ctx.min_epoch)
     try:
-        principal = PM.principal_from_claim(claim, ctx.claim_key, ctx.now, ctx.min_epoch)
+        principal = PM.principal_from_claim(claim, ctx.claim_key, ctx.now, min_epoch)
         PM.authorize(principal, action, None, PM.OPERATIONS, ctx.now, ctx.correlation_id)
     except DomainError as e:
         with tenant_session(ctx.factory, claim.tenant_id) as s:  # denial survives; nothing else was touched

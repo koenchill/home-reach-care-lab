@@ -47,6 +47,16 @@ class Tenant(Base):
     initialized_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
+class SystemState(Base):
+    """Deployment-wide integer state (not tenant data, so no row-level security). Currently only the recovery epoch."""
+
+    __tablename__ = "system_state"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
+
+
 class Referral(Base):
     __tablename__ = "referral"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
