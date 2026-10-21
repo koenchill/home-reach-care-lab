@@ -1,4 +1,18 @@
-import type { BookRequest, BookResult, Downtime, ReferralDetail, Slots, SupportScore, Workspace } from "./types";
+import type {
+  AccessReport,
+  Attestation,
+  BookRequest,
+  BookResult,
+  BreakGlassGrant,
+  BreakGlassRequest,
+  Downtime,
+  ReferralDetail,
+  ReviewRequest,
+  Slots,
+  SubjectState,
+  SupportScore,
+  Workspace,
+} from "./types";
 
 /** Every API path the UI calls. `client.test.ts` verifies each one exists in docs/openapi.json. */
 export const ENDPOINTS = {
@@ -8,6 +22,13 @@ export const ENDPOINTS = {
   book: { method: "post", path: "/api/v1/appointments" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
+  accessReport: { method: "get", path: "/api/v1/access/review-report" },
+  attest: { method: "post", path: "/api/v1/access/attestations" },
+  suspend: { method: "post", path: "/api/v1/access/subjects/{subject}/suspend" },
+  restore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore" },
+  breakGlass: { method: "post", path: "/api/v1/access/break-glass" },
+  endBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/end" },
+  reviewBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/review" },
 } as const;
 
 export class ApiError extends Error {
@@ -40,6 +61,7 @@ function randomHex(bytes: number): string {
 export const newIdempotencyKey = (): string => `ui-${randomHex(16)}`;
 
 const fill = (path: string, id: string): string => path.replace("{referral_id}", encodeURIComponent(id));
+const fillWith = (path: string, name: string, value: string): string => path.replace(`{${name}}`, encodeURIComponent(value));
 
 export function createClient(opts: ClientOptions) {
   const doFetch = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -91,6 +113,16 @@ export function createClient(opts: ClientOptions) {
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
+    accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),
+    attest: (reportDigest: string, comment: string) =>
+      request<Attestation>("post", ENDPOINTS.attest.path, { report_digest: reportDigest, comment }),
+    suspend: (subject: string, reason: string) =>
+      request<SubjectState>("post", fillWith(ENDPOINTS.suspend.path, "subject", subject), { reason }),
+    restore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.restore.path, "subject", subject)),
+    takeBreakGlass: (body: BreakGlassRequest) => request<BreakGlassGrant>("post", ENDPOINTS.breakGlass.path, body),
+    endBreakGlass: (grantId: string) => request<BreakGlassGrant>("post", fillWith(ENDPOINTS.endBreakGlass.path, "grant_id", grantId)),
+    reviewBreakGlass: (grantId: string, body: ReviewRequest) =>
+      request<BreakGlassGrant>("post", fillWith(ENDPOINTS.reviewBreakGlass.path, "grant_id", grantId), body),
   };
 }
 

@@ -16,7 +16,7 @@ to the audit chain as kind `emergency_access`, tied to the grant. Someone other 
 1. Open the access review report (`GET /api/v1/access/review-report`). Find the grant: who, which roles, the reason, how long.
 2. Does the reason make sense for the person and the hour? Is a colleague who has normal access available? You do not need to wait
    for the grant to end to ask the person.
-3. Concerned that it is not an emergency? End it: `POST /api/v1/access/break-glass/{id}/end`. Ending is not a finding; the review is.
+3. Concerned that it is not an emergency? End it: `POST /api/v1/access/break-glass/{id}/end`. Ending is not a finding; the review is. (The workspace has the same steps: **Emergency access** to take or end your own, **Access review** to end, review and sign off.)
 
 ## Reviewing (within 72 hours of the grant ending)
 
