@@ -21,6 +21,13 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     labels: [dependencies]
+    ignore:
+      # ESLint 10 needs eslint-plugin-jsx-a11y to support it (its latest release stops at ESLint 9), otherwise npm ci fails.
+      # Remove these two entries when the plugin's peer range includes ESLint 10; see PRs #33 and #34.
+      - dependency-name: eslint
+        update-types: [version-update:semver-major]
+      - dependency-name: "@eslint/js"
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev
