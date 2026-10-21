@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # HomeReach Care Lab API. SYNTHETIC DATA ONLY; this image is not approved for real patient data (docs/human-gates.md).
 #
-# Build context is backend/:   docker build -t homereach-api backend
+# Build context is backend/, plus the shared feature library (INT-4) as a named context:
+#   docker build --build-context features=libs/features -t homereach-api backend
 # The base image is pinned by digest. Dependabot (docker ecosystem) proposes new digests; CI smoke-tests every one.
 
 ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
@@ -15,6 +16,9 @@ WORKDIR /src
 # Runtime lock only: no pytest, ruff, pip-audit or SBOM tooling in the image.
 COPY requirements-runtime.lock ./
 RUN pip install --require-hashes -r requirements-runtime.lock
+# The shared feature library has no third-party dependencies, so it is installed on its own, before the service that imports it.
+COPY --from=features . /features
+RUN pip install --no-deps /features
 COPY pyproject.toml ./
 COPY src ./src
 RUN pip install --no-deps .

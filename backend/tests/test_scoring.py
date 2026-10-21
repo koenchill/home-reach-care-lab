@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
+import homereach_features as FL
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
@@ -130,7 +131,8 @@ def test_prediction_stores_one_immutable_bound_score(env):
         assert row.appointment_id == a["id"] and row.referral_id == "S-101" and row.status == "active"
         assert row.planned_start == s.get(M.Appointment, a["id"]).start and row.cutoff == NOW
         assert row.feature_version == "booking-features-v1" and row.model_version.startswith("booking-logreg-")
-        assert row.features["lead_days"] == (row.planned_start - NOW).days  # derived server-side
+        tz = s.get(M.Appointment, a["id"]).tz
+        assert row.features["lead_days"] == FL.lead_days(FL.local_date(row.planned_start, tz), FL.local_date(NOW, tz))  # derived server-side
         assert set(row.features) == {"lead_days", "prior_missed", "contacts_before", "travel_minutes", "reminder_optin"}
         before = (row.probability, dict(row.features), row.model_digest)
     second = predict(env, a["id"], travel_minutes=45).json()
@@ -474,3 +476,21 @@ def test_openapi_marks_pilot_only_routes(env):
     assert paths["/api/v1/referrals/{referral_id}/support-score"]["get"]["x-pilot-only"] is True
     assert paths["/api/v1/monitoring/model"]["get"]["x-pilot-only"] is True
     assert isinstance(load_model(REG, NOW, "dev"), LoadedModel)
+
+
+def test_lead_time_is_counted_in_calendar_days_in_the_visits_time_zone_as_training_counts_it(env):
+    """A cutoff the evening before a morning visit is 1 day of lead time in training; elapsed-time counting would say 0."""
+    from zoneinfo import ZoneInfo
+
+    a = booked(env)
+    with env.session() as s:
+        appt = s.get(M.Appointment, a["id"])
+        zone = ZoneInfo(appt.tz)
+        start_local = appt.start.astimezone(zone)
+    evening = (start_local - timedelta(days=1)).replace(hour=23, minute=30, second=0, microsecond=0)
+    assert (appt.start - evening).days == 0 and start_local.date() != evening.date()  # the case that used to be miscounted
+    env.now = evening + timedelta(minutes=10)
+    r = predict(env, a["id"], headers=claim(exp=env.now + timedelta(hours=1)), cutoff=evening.isoformat())
+    assert r.status_code == 201, r.text
+    with env.session() as s:
+        assert s.get(M.ScoreInstance, r.json()["score_id"]).features["lead_days"] == 1

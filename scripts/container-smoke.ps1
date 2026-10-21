@@ -62,7 +62,7 @@ function Cleanup {
 try {
     Cleanup
     Write-Host "== build"
-    Dk build -t $Image (Join-Path $root "backend")
+    Dk build --build-context "features=$(Join-Path $root 'libs/features')" -t $Image (Join-Path $root "backend")
 
     Write-Host "== image contents"
     $uid = (Quiet { docker run --rm --entrypoint id $Image -u }).Trim()
@@ -71,6 +71,8 @@ try {
     Check "no pytest in the image" ($dev -match "ModuleNotFoundError")
     $lint = Quiet { docker run --rm --entrypoint python $Image -c "import ruff" }
     Check "no ruff in the image" ($lint -match "ModuleNotFoundError")
+    $feat = (Quiet { docker run --rm --entrypoint python $Image -c "import homereach_features as f; print(f.FEATURE_VERSION)" }).Trim()
+    Check "the shared feature library is in the image" ($feat -eq "booking-features-v1") $feat
 
     Write-Host "== database"
     Dk network create $net | Out-Null
