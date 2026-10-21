@@ -55,6 +55,8 @@ def run_checks(state: Any) -> dict[str, str]:
             checks["recovery_epoch"] = FAIL
 
     keys = getattr(state, "keys", None)
+    if hasattr(keys, "refresh"):
+        keys.refresh()  # readiness is polled all the time, so it also drives the (throttled) check for a key rotation
     last_error = getattr(keys, "last_error", None)
     if last_error:
         log.error("readiness: key reload refused, still using the previous keys")

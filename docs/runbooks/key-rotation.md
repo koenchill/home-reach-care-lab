@@ -1,7 +1,6 @@
 # Runbook: rotating signing keys
 
-Status: **draft, unapproved.** Owner: platform lead with the security lead (H0.3). Practised only in automated tests
-(`backend/tests/test_key_rotation.py`, `test_key_reload.py`); a drill in a real environment against the chosen key service is still outstanding.
+Status: **draft, unapproved.** Owner: platform lead with the security lead (H0.3). Practised in automated tests (`backend/tests/test_key_rotation.py`, `test_key_reload.py`) and by `scripts/rotation-drill.ps1` (the built image,\na real PostgreSQL, mounted rings, development mode, one machine; it also runs in CI). A drill in the target environment against the chosen\nkey service is still outstanding: do it, then write the date and result here.
 Design and limits: `../adr/0005-key-management.md`. Settings: `../configuration.md` (Keys).
 
 Applies to the four key rings: `audit`, `lease`, `job`, `artifact`. Examples use the folder the rings are mounted from

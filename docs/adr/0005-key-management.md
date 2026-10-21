@@ -109,5 +109,4 @@ to replace it and lose the ability to verify anything it had signed, which for t
 
 - One new table column (`audit_event.key_id`), one new package (`homereach.security`), three new settings, and four small command-line tools (`keyring`, `claims`, `release`, `anchor`).
 - Production deployments now need a secrets mount. `docs/configuration.md` and the container smoke test show it.
-- The rotation drill runs in CI as a test (`backend/tests/test_key_rotation.py`). A real drill in staging against the chosen key
-  service is still needed before ID-2 can be called done.
+- The rotation procedure is exercised two ways in CI: as tests (`backend/tests/test_key_rotation.py`, `test_key_reload.py`) and as a drill\n  against the built image, a real PostgreSQL and mounted rings (`scripts/rotation-drill.ps1`): live add, activate and retire for the audit,\n  lease and job rings with no restart, a refused rotation, a restart, claims, and anchoring. That drill runs on one machine in development\n  mode. **A drill in the target environment against the chosen key service is still owed** before ID-2 can be called done.
