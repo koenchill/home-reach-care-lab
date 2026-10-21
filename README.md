@@ -27,6 +27,43 @@ The design is in [`home-reach-care-lab.docx`](home-reach-care-lab.docx). The pha
 [docs/implementation-plan.md](docs/implementation-plan.md) and every flowchart node and gap (Appendix A) is
 mapped in [docs/traceability.md](docs/traceability.md).
 
+## Topology
+
+The target logical architecture. The copy below must match the diagram in [docs/architecture.md](docs/architecture.md); CI fails
+if they differ, so edit it there first and paste it here.
+
+```mermaid
+flowchart TD
+    Staff["Authorized care staff"] --> Identity["Corporate identity and role policy"]
+    Identity --> UI["Coordination workspace"]
+    UI --> API["Versioned domain API"]
+    Identity --> API
+    API --> Rules["Readiness and scheduling rules"]
+    Rules --> DB["PostgreSQL transactions"]
+    DB --> Outbox["Outbox and durable jobs"]
+    EHR["Approved EHR or referral source"] --> Adapter["Scoped source adapter"]
+    Adapter --> Outbox
+    Outbox --> Worker["Reconciliation and action workers"]
+    Worker --> EHR
+    Worker --> Store["Versioned evidence storage"]
+    DB --> CDC["Change data capture"]
+    CDC --> Warehouse["Governed analytical store"]
+    Store --> Warehouse
+    Warehouse --> Science["Point-in-time ML datasets"]
+    Science --> Evaluation["Evaluation and clinical review"]
+    Evaluation --> Registry["Approved model registry"]
+    Registry --> Scoring["Bounded scoring service"]
+    API --> Scoring
+    Scoring --> API
+    API --> Telemetry["Redacted telemetry, audit and SIEM"]
+    Worker --> Telemetry
+```
+
+This is the design, not a description of what is running. Everything here is built and tested against synthetic data and fake
+external systems, with these exceptions: change data capture and the governed analytical store are not built (the `science/`
+package uses a synthetic generator instead), and the real identity provider, EHR/referral source, evidence store and hosting are
+placeholders pending human gates. Status per node is in [docs/traceability.md](docs/traceability.md).
+
 ## Quick start (synthetic only)
 
 ```powershell
