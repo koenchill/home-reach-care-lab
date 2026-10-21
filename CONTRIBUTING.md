@@ -31,6 +31,27 @@ those tests are skipped; CI runs them. To run the whole backend suite against a 
 The tests drop and recreate the `public` schema of their database, so the script uses a dedicated throwaway container and never
 your own database. If you run pytest yourself, set `HOMEREACH_TEST_PG_URL` to a **disposable** database only.
 
+## Dependencies
+
+`backend/` and `science/` install from hashed lockfiles (`requirements.lock`), so every build uses the same versions. When you
+change `dependencies` or the `dev` extra in a `pyproject.toml`, regenerate that package's lock (needs [uv](https://docs.astral.sh/uv/)):
+
+```powershell
+cd backend   # or science
+uv pip compile pyproject.toml --extra dev --python-version 3.12 --universal --generate-hashes -o requirements.lock
+```
+
+To pick up newer versions of everything, add `--upgrade`. CI fails if the lock does not match `pyproject.toml`, installs with
+`--require-hashes`, runs `pip check` and `pip-audit`, and publishes an SBOM per component. Dependabot opens weekly update PRs
+into `dev`. All workflow actions are pinned to commit SHAs (CI checks this).
+
+Install locally the same way CI does:
+
+```powershell
+pip install --require-hashes -r requirements.lock
+pip install --no-deps -e .
+```
+
 ## Human gates
 
 Some plan items need accountable humans (clinical lead, privacy/security reviewer, statistician, legal,

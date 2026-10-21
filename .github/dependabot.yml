@@ -1,0 +1,28 @@
+version: 2
+# Security and version updates arrive as normal PRs into dev and go through the same CI.
+# The science package pins numpy and scikit-learn exactly because the frozen artifact digest must reproduce;
+# Dependabot may propose a bump, but it only merges if the digest check in CI still passes (or the artifact is refrozen on purpose).
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    target-branch: dev
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+  - package-ecosystem: pip
+    directory: /science
+    target-branch: dev
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+  - package-ecosystem: npm
+    directory: /frontend
+    target-branch: dev
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly }
+    labels: [dependencies]

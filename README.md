@@ -18,7 +18,7 @@ a production healthcare system or a certified medical device.
 | `backend/` | Python domain core, versioned FastAPI, authorization matrix, integration, scoring (`homereach` package) |
 | `science/` | Synthetic data generator, baseline experiment, evaluation report, model card, registry artifact export |
 | `frontend/` | React + TypeScript coordination workspace (generated from the OpenAPI contract) |
-| `docs/` | Implementation plan, traceability, governance, runbooks, ADRs |
+| `docs/` | Implementation plan, traceability, [roadmap to production](docs/roadmap.md), governance, runbooks, ADRs |
 | `.github/workflows/` | CI: backend, science, frontend, security checks |
 
 ## Source of truth
