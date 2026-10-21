@@ -29,8 +29,8 @@ tenant claim contract, group names and MFA policy are human gate **H2.1**, so no
 
 ## Not done (tracked in `roadmap.md`)
 
-- **Real provider and sign-in flow.** The browser still has no login screen. The UI needs authorization code with PKCE, and
-  tokens held in memory only (shared-device rule). This needs the provider (H2.1) and a UI task.
+- **Real provider.** The browser sign-in flow is built (below) and tested against a fake token endpoint, not a real provider.
+  Provider, groups, MFA policy and one real sign-in in staging need H2.1.
 - **Discovery.** We take an explicit JWKS URL instead of reading `/.well-known/openid-configuration`. Simple and auditable; discovery
   can come later.
 - **Revocation.** Revocation is a set held in memory per instance (as for the dev port), bounded by the token lifetime cap. Real
@@ -38,6 +38,28 @@ tenant claim contract, group names and MFA policy are human gate **H2.1**, so no
 - **Token type.** We accept the provider's JWT access or ID token as configured by audience. Whether to require a specific `typ`
   or `azp` depends on how the provider is set up.
 - **Operator-facing identity events.** Sign-in and rejection counters for monitoring (OPS-5).
+
+## Browser sign-in (addendum)
+
+- **Authorization code with PKCE (S256), public client.** `frontend/src/auth/{pkce,oidc}.ts`. Explicit authorize and token URLs, no
+  discovery, matching the API's explicit JWKS URL. Plain `http` is accepted only for localhost.
+- **Token in memory only.** The access token lives in the session provider and is dropped on sign-out, when the API answers 401,
+  and when its own lifetime ends (a timer from `expires_in`). No refresh token is requested or kept, so a session lasts at most one
+  token lifetime and then sends the person back to the provider (which may sign them in again without a prompt).
+- **One credential-free exception to the no-storage rule.** A full-page redirect loses memory, so the PKCE verifier, `state`,
+  `nonce` and return path are kept in `sessionStorage` for the round trip, in one file (`auth/pending.ts`) that a narrow lint exception
+  allows. The record is single-use (removed first thing on return, win or lose), expires after ten minutes, and nothing else may use
+  browser storage. Alternatives were a pop-up (blocked on tablets and broken by providers that sever `window.opener`) or no PKCE
+  (not acceptable for a public client).
+- **Checks on return.** The `code` and `state` are taken out of the address bar and history immediately; `state` is compared; the
+  code is exchanged once (guarded against React's double effect); the token response must be a bearer token; if an id token is
+  returned its `nonce` must match (read for that and dropped; its signature is not verified in the browser because the API validates
+  the token that is actually used). Provider error text is never shown.
+- **Sign-in not offered by accident.** A production build with no settings shows "not set up", not a token box. The paste-a-token box
+  exists only in development builds.
+- **Limits.** The provider's own session on a shared device outlives ours unless `VITE_OIDC_LOGOUT_URL` is set and the provider
+  supports it. No silent renewal. No back-channel logout. Tested with a fake token endpoint only; a real provider may need
+  settings (CORS on the token endpoint, redirect registration, an `audience` parameter) that only a staging sign-in will show.
 
 ## Consequences
 

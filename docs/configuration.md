@@ -56,6 +56,28 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_OIDC_LEEWAY_SECONDS` | `60` | Clock-skew allowance, 0 to 300 |
 | `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS` | `3600` | Rejects tokens whose `exp - iat` is longer (bounds how long a revoked session can keep working). 60 to 86400 |
 
+## Browser sign-in (frontend build settings, ID-1)
+
+The staff UI signs in with authorization code and PKCE as a public client (no client secret exists in a browser). These are
+**build-time** settings (Vite reads them when the UI is built), not API environment variables. With none set, a development build
+offers the paste-a-token box and a production build says sign-in is not set up. Partly set or malformed settings turn sign-in off
+and show "set up incorrectly" on the sign-in page; the cause is named in the build or review, never on screen.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `VITE_OIDC_AUTHORIZE_URL` | none | Required once any is set. `https`, or `http` only for localhost |
+| `VITE_OIDC_TOKEN_URL` | none | Required. Same rule. The provider must allow this origin by CORS for the token request |
+| `VITE_OIDC_CLIENT_ID` | none | Required. A public client registered at the provider with PKCE required and this redirect address |
+| `VITE_OIDC_REDIRECT_URI` | the page origin plus `/` | Must be registered at the provider exactly |
+| `VITE_OIDC_SCOPE` | `openid` | Must include `openid` |
+| `VITE_OIDC_AUDIENCE` | none | Sent as `audience` if the provider needs it to issue a token for the API (must equal `HOMEREACH_OIDC_AUDIENCE`) |
+| `VITE_OIDC_LOGOUT_URL` | none | If set, sign-out also goes here (with `client_id` and `post_logout_redirect_uri`) to end the provider's session |
+
+The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
+nonce, return path) across the redirect to the provider: no token, no clinical or personal data. It is removed when the provider
+sends the user back and expires after ten minutes. If a deployment adds a Content-Security-Policy, `connect-src` must include the
+token URL's origin.
+
 ## Request limits and browser access
 
 | Variable | Default | Notes |
