@@ -18,6 +18,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import homereach_features as FL
+
 from homereach.domain.errors import DomainError, ProblemCode
 from homereach.security.keyring import KeyRing, as_ring
 
@@ -96,23 +98,12 @@ class LoadedModel:
             raise DomainError(ProblemCode.SCORE_UNAVAILABLE, "the scoring model has expired and must be re-registered")
 
     def validate_vector(self, values: dict[str, Any]) -> dict[str, int]:
-        """Refuse missing, extra, non-finite, fractional and out-of-range inputs (training/serving contract)."""
-        names = self.features
-        missing = [f for f in names if f not in values]
-        extra = [k for k in values if k not in names]
-        if missing or extra:
-            raise DomainError(ProblemCode.VALIDATION_ERROR, "feature vector does not match the model contract",
-                              {"missing": missing, "unexpected": extra})
-        out: dict[str, int] = {}
-        for f in names:
-            v = values[f]
-            lo, hi = self.artifact["bounds"][f]
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or float(v) != int(v):
-                raise DomainError(ProblemCode.VALIDATION_ERROR, f"feature '{f}' must be a finite integer")
-            if not lo <= int(v) <= hi:
-                raise DomainError(ProblemCode.VALIDATION_ERROR, f"feature '{f}' is outside the supported range [{lo}, {hi}]")
-            out[f] = int(v)
-        return out
+        """Refuse missing, extra, non-finite, fractional and out-of-range inputs (training/serving contract). The checks are the
+        shared feature library's, with this model's own feature list and bounds (equal to the library's, checked at load)."""
+        try:
+            return FL.validate_vector(values, self.features, self.artifact["bounds"])
+        except FL.FeatureError as e:
+            raise DomainError(ProblemCode.VALIDATION_ERROR, str(e), e.details if e.code == "contract" else {}) from None
 
     def score(self, values: dict[str, Any]) -> float:
         return _score(self.artifact, self.validate_vector(values))
@@ -136,6 +127,10 @@ def verify(artifact: dict, key: bytes | KeyRing) -> None:
     kid = str(artifact.get("signature", {}).get("key_id", ""))  # picks the key; the digest it signs is what is trusted
     if not as_ring(key, "artifact").verify(kid, artifact["digest_sha256"].encode(), sig):
         raise ModelLoadError("artifact signature invalid")
+    try:  # the model must have been trained against the feature definition this service serves
+        FL.check_artifact_contract(artifact)
+    except FL.FeatureError as e:
+        raise ModelLoadError(str(e)) from None
     for g in artifact["golden_vectors"]:
         got = _score(artifact, {f: int(g["features"][f]) for f in artifact["features"]})
         if abs(got - g["expected_probability"]) > 5e-6:

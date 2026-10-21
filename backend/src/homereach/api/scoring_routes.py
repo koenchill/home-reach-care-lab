@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
+import homereach_features as FL
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import func, select
@@ -145,7 +146,12 @@ def create_prediction(body: PredictionIn, ctx: JobDep) -> dict:
         raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "only an active, booked appointment can be scored")
     if body.cutoff > ctx.now or body.cutoff > appt.start:
         raise DomainError(ProblemCode.VALIDATION_ERROR, "feature cutoff must not be after now or after the planned start")
-    lead = (appt.start - body.cutoff).days  # whole days of lead time, derived server-side (never client-supplied)
+    # Calendar days of lead time in the visit's own time zone, exactly as the training data counts them (shared feature library,
+    # INT-4). Derived server-side, never client-supplied.
+    try:
+        lead = FL.lead_days(FL.local_date(appt.start, appt.tz), FL.local_date(body.cutoff, appt.tz))
+    except FL.FeatureError as e:
+        raise DomainError(ProblemCode.VALIDATION_ERROR, str(e)) from None
     features = model.validate_vector({
         "lead_days": lead, "prior_missed": body.prior_missed, "contacts_before": body.contacts_before,
         "travel_minutes": body.travel_minutes, "reminder_optin": body.reminder_optin})

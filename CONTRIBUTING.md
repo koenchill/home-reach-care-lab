@@ -31,6 +31,10 @@ those tests are skipped; CI runs them. To run the whole backend suite against a 
 The tests drop and recreate the `public` schema of their database, so the script uses a dedicated throwaway container and never
 your own database. If you run pytest yourself, set `HOMEREACH_TEST_PG_URL` to a **disposable** database only.
 
+## Shared feature library
+
+`libs/features` holds the model's feature definitions (names, order, bounds, how lead time is counted, input checks). `science` trains on it and `backend` serves with it, and it has no third-party dependencies, so it is installed with `--no-deps` next to each. Changing it changes the feature contract: bump `FEATURE_VERSION`, retrain, and expect the service to refuse the old model (by design). Run `pytest ../libs/features/tests` after a change.
+
 ## Dependencies
 
 `backend/` and `science/` install from hashed lockfiles (`requirements.lock`), so every build uses the same versions. When you
@@ -51,7 +55,7 @@ Install locally the same way CI does:
 
 ```powershell
 pip install --require-hashes -r requirements.lock
-pip install --no-deps -e .
+pip install --no-deps -e ../libs/features -e .
 ```
 
 ## Human gates

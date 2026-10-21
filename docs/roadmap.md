@@ -51,7 +51,7 @@ The rate limiter is in memory per instance, and `allowed_origins` is hard-coded 
 ## Workstream B: Identity and integrations
 
 Today: the identity provider is an HS256 development token port. EHR, scheduler and evidence store are fakes. HL7 v2 and X12 are
-not built. There is no change-data-capture pipeline, and training and serving do not share feature code. The UI keeps nothing
+not built. There is no change-data-capture pipeline. Training and serving share feature code (INT-4). The UI keeps nothing
 offline although the server side of offline mode exists.
 
 | ID | Item | Type | Needs | Done when |
@@ -63,7 +63,7 @@ offline although the server side of offline mode exists.
 | INT-1 | Source partner and data permissions (agreements, BAAs, permitted fields) | Human | H0.3 | Signed agreement recorded; field list approved |
 | INT-2 | First real source adapter behind the existing port (FHIR first), with contract tests against the partner's sandbox and source-owner sign-off on counts | Code, then Human | INT-1, H3.1 | Counts reconcile with the source owner's numbers |
 | INT-3 | HL7 v2 and X12 parsers, only for the message types the partner actually sends | Code | INT-1 (partner spec) | Parser tests from partner-supplied synthetic samples; unknown segments rejected, not guessed |
-| INT-4 | Shared feature library used by both `science` and serving, with a parity test; then the CDC pipeline to the analytical store | Code | | Same inputs give identical features in both paths (test); CDC lag metric exists |
+| INT-4 | **Shared library done** (`libs/features`, `adr/0006-shared-feature-library.md`, parity tests in `backend/tests/test_feature_parity.py` and `science/tests`). **Still open:** the CDC pipeline and analytical store, and its lag metric. Shared feature library used by both `science` and serving, with a parity test; then the CDC pipeline to the analytical store | Code | | Same inputs give identical features in both paths (test); CDC lag metric exists |
 | INT-5 | Outbox delivery to real systems: retry policy, dead-letter queue, reconciliation of failures, scheduler/EVV write access | Code, then Human | INT-2, H4.2 | Failure drill shows no lost or double-sent events |
 | INT-6 | Identity matching tuned on real data; review-queue sizing | Code | INT-2 | Match thresholds approved by the data steward |
 | INT-7 | Offline UI store: whitelisted fields only, lease and expiry from `domain.offline`, purge on sign-out and on lease end, shared-device rules from MDM | Code | H4.1 | Browser test proves nothing outside the whitelist is stored and purge works |

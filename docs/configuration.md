@@ -105,7 +105,7 @@ non-root user (uid 10001) and works with a read-only filesystem, so run it with 
 dropped and `no-new-privileges`. It has no test or lint tools: it installs from `backend/requirements-runtime.lock` with hashes.
 
 ```powershell
-docker build -t homereach-api backend
+docker build --build-context features=libs/features -t homereach-api backend
 # 1. migrate (same image, one-off)
 docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api alembic upgrade head
 # 2. check

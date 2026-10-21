@@ -121,7 +121,7 @@ jobs:
       - name: Install from the hashed lockfile
         run: |
           pip install --require-hashes -r requirements.lock
-          pip install --no-deps -e .
+          pip install --no-deps -e ../libs/features -e .
           pip check
       - name: Known-vulnerability scan (pip-audit)
         run: pip-audit -r requirements.lock --no-deps --disable-pip
@@ -170,12 +170,14 @@ jobs:
       - name: Install from the hashed lockfile
         run: |
           pip install --require-hashes -r requirements.lock
-          pip install --no-deps -e .
+          pip install --no-deps -e ../libs/features -e .
           pip check
       - name: Known-vulnerability scan (pip-audit)
         run: pip-audit -r requirements.lock --no-deps --disable-pip
-      - run: ruff check .
+      - run: ruff check . ../libs/features
       - run: pytest -q
+      - name: Shared feature library tests
+        run: pytest -q ../libs/features/tests
       - name: Reproduce experiment and verify frozen artifact digest
         run: python -m homereach_science.run --out artifacts/tmp --verify-against artifacts/registry/booking_model.json
       - name: SBOM

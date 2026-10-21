@@ -4,9 +4,11 @@ import copy
 import json
 import math
 
+import homereach_features as shared
 import numpy as np
 import pytest
 
+from homereach_science import features as science_features
 from homereach_science import metrics as MX
 from homereach_science.experiment import _select, run_experiment
 from homereach_science.features import BOUNDS, FEATURES, validate_vector
@@ -247,3 +249,23 @@ def test_cli_verify_passes_for_reproduced_artifact_and_fails_for_a_changed_one(t
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(changed), encoding="utf-8")
     assert run_main(["--verify-against", str(bad)]) == 1
+
+
+# ---- INT-4: training and serving share one feature definition -----------------------------------------------------
+def test_training_uses_the_shared_feature_library_not_a_copy():
+    for name in ("FEATURES", "BOUNDS", "FEATURE_VERSION", "AUDIT_ONLY", "FORBIDDEN_AS_FEATURE", "SUSPECTED_PROXIES", "validate_vector"):
+        assert getattr(science_features, name) is getattr(shared, name), f"{name} must be the shared library's object"
+
+
+def test_every_training_rows_lead_time_is_what_the_serving_derivation_gives(ds):
+    """Training rows hold lead_days beside the booking date and the visit date; serving derives it from those two dates."""
+    from datetime import date
+
+    for r in ds.rows:
+        derived = shared.lead_days(date.fromisoformat(r["booked_start"]), date.fromisoformat(r["booked_date"]))
+        assert derived == r["lead_days"], r["appointment_id"]
+
+
+def test_the_artifact_carries_exactly_the_shared_contract(artifact):
+    shared.check_artifact_contract(artifact)
+    assert artifact["feature_version"] == shared.FEATURE_VERSION

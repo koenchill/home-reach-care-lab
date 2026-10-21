@@ -44,7 +44,7 @@ Status values:
 | 11 | Offline clinician view | 4 | `domain.offline`, `POST /offline-sync` | Scaffold | Server side only; UI keeps no offline data |
 | 12 | Expiry handling, DST | 2/4 | `domain.readiness`, `domain.scheduling`, `domain.timeutil` | Done | |
 | 13 | Outreach consent/quiet hours | 4 | `domain.outreach` | Done | |
-| 14 | Analytical store, shared features | 2/5 | `science.features` | Scaffold | **No CDC; no shared feature library between science and serving** |
+| 14 | Analytical store, shared features | 2/5 | `libs/features`, `science.features`, `scoring.artifact` | Scaffold | Shared feature library built; training and serving import it and a parity test covers every training row (ADR-0006). **No CDC or analytical store yet** |
 | 15 | Calibration slope, decision curve, operating point | 1/5 | `science.metrics` | Done | |
 | 16 | Generator disclosure | 1 | `science.generate`, model card | Done | |
 | 17 | Repeat patients, proxies, feedback loops | 5 | `science.splits`, `science.modelcard` | Scaffold | Real-data review needed |
@@ -87,7 +87,7 @@ audit chain; job claims carry a signed recovery epoch that the API and workers e
 
 Still open:
 
-1. No CDC pipeline, no shared feature library, no HL7 v2/X12 parser.
+1. No CDC pipeline, no HL7 v2/X12 parser.
 2. The retention purge job and legal holds exist, but no retention period is set and nothing schedules the job.
 3. A restored backup can carry an older epoch than claims issued after it; the runbook handles this with the configured floor,
    which is an operator step, not automatic.

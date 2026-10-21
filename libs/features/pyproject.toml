@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homereach-features"
+version = "0.1.0"
+description = "The one definition of the booking model's input features, shared by training (science) and serving (backend). Standard library only."
+requires-python = ">=3.12"
+# No third-party dependencies on purpose: it is installed with --no-deps next to each consumer, so nothing here needs a lock.
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B008"]
