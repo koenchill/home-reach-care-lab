@@ -64,6 +64,9 @@ function New-JobRing {
     Dk cp "${keygen}:/tmp/api/job" $Dir | Out-Null
     Dk cp "${keygen}:/tmp/issuer/job" $IssuerDir | Out-Null
     Quiet { docker rm -f $keygen } | Out-Null
+    # On Linux, docker cp gives the files to the calling user with mode 0600, which the container's user (10001) could not read.
+    # These are throwaway keys, so open them up for the test only.
+    if (Get-Command chmod -ErrorAction SilentlyContinue) { & chmod -R a+rX $Dir $IssuerDir }
 }
 
 function Cleanup {
