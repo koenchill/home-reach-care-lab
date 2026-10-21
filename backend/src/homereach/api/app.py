@@ -22,6 +22,7 @@ from homereach.observability.logs import configure_logging
 from homereach.observability.measure import Measurements
 from homereach.observability.metrics import CONTENT_TYPE, AppMetrics
 from homereach.observability.redaction import redact
+from homereach.persistence import epoch
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import create_all, make_engine, session_factory
 from homereach.persistence.ratelimit import database_limiter
@@ -85,6 +86,14 @@ def create_app(
     st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))
     st.limiter = database_limiter(engine, st.clock) if settings.effective_rate_limit_store == "database" else RateLimiter(monotonic)
+    st.epoch_seen = 0
+    try:  # at startup, compare the database's recovery epoch with the floor from deployment records; say so loudly if it is lower
+        with st.session_factory() as s:
+            if epoch.check(st, epoch.stored_epoch(s)).behind:
+                log.error("startup: the database recovery epoch is below the configured floor; if it was restored, "
+                          "advance the epoch before starting workers (docs/runbooks/backup-restore.md)")
+    except Exception as exc:  # an unreachable database is reported by /readyz; startup is not the place to fail on it here
+        log.warning("startup: recovery epoch not read (%s)", type(exc).__name__)
     st.model = None
     if settings.enable_pilot_prediction:
         # Fail closed: a model that fails verification or environment policy stops startup; nothing else is served in its place.

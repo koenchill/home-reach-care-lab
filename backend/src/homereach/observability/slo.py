@@ -35,6 +35,7 @@ SLIS: tuple[Sli, ...] = (
     Sli("model_input_drift_psi", "Max feature PSI vs training", "1d", "< 0.2", ">= 0.2", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md", "homereach_model_input_psi_max"),
     Sli("audit_chain_integrity", "Audit hash-chain verification failures", "1h", "0", "> 0", "security_oncall", "privacy_officer", 5, 15, "docs/runbooks/audit-integrity.md", "homereach_audit_chain_failures"),
     Sli("break_glass_review_overdue", "Emergency-access grants not reviewed by their due date (72 h after they end)", "1h", "0", "> 0", "privacy_officer", "tenant_admin", 60, 480, "docs/runbooks/break-glass.md", "homereach_break_glass_reviews_overdue"),
+    Sli("recovery_epoch_behind", "Database recovery epoch lower than the deployment has used (a restore not yet fenced)", "5m", "0", "> 0", "platform_admin", "operations_leader", 15, 60, "docs/runbooks/backup-restore.md", "homereach_recovery_epoch_behind"),
 )
 
 # SLIs the application cannot measure today, with the reason. They are exported as `homereach_sli_measured{sli="..."} 0`.

@@ -13,6 +13,7 @@ Probes (`/healthz`, `/readyz`, `/metrics`) are not counted. Only real API traffi
    - `database: fail`: the database is unreachable or refusing. Check the database first; the API cannot fix this. See `degraded-modes.md`.
    - `schema: fail`: a release went out without its migration. Run the deploy order in `docs/configuration.md`, or roll back the image.
    - `recovery_epoch: fail`: see `backup-restore.md`.
+   - `recovery_epoch: behind` is not a failure (the instance stays ready) but means a restore has not been fenced: see `backup-restore.md`.
    - `keys: stale`: not an outage (the old keys are still serving) but fix the key folder; see `key-rotation.md`.
 3. Did a deploy just happen? If yes, roll back the image first and investigate afterwards. Schema changes are expand/migrate/contract,
    so the previous release works with the new schema.
