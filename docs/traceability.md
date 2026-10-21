@@ -14,7 +14,7 @@ Status values:
 
 | Node / edge | Phase | Where | Status | Note |
 | --- | --- | --- | --- | --- |
-| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | OIDC token validation built and tested against a mock provider (ADR-0004); dev token port is refused in production; no live provider or browser sign-in yet (H2.1) |
+| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | OIDC token validation built and tested against a mock provider (ADR-0004); dev token port is refused in production; browser sign-in (authorization code with PKCE) built and tested against a fake token endpoint; no live provider or real sign-in yet (H2.1) |
 | UI | 1-4 | `frontend/` | Scaffold | Workspace, referral detail, score panel, downtime; no offline cache yet; H1.1, H4.1 |
 | API (versioned) | 1-2 | `homereach.api`, `docs/openapi.json` | Done | |
 | Rules | 4 | `homereach.domain.*` | Done | Care-gap measures stay `draft_needs_owner` |

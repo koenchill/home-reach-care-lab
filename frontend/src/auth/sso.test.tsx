@@ -1,0 +1,172 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import { SessionProvider } from "../state/session";
+import { WORKSPACE, expectNoA11yViolations } from "../test/helpers";
+import { PENDING_KEY, type OidcConfig } from "./oidc";
+
+const CFG: OidcConfig = {
+  authorizeUrl: "https://idp.example.org/authorize",
+  tokenUrl: "https://idp.example.org/token",
+  clientId: "homereach-web",
+  redirectUri: "http://localhost:3000/",
+  scope: "openid",
+  audience: null,
+  logoutUrl: "https://idp.example.org/logout",
+};
+const SSO = { config: CFG, problem: null };
+
+beforeEach(() => {
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+/** A provider token endpoint plus the app's API, as one fake `fetch`. */
+function fakeServer(token: () => Response = () => new Response(JSON.stringify({ access_token: "AT-sso", token_type: "Bearer", expires_in: 600 }), { status: 200 })) {
+  const calls: { url: string; method: string; headers: Record<string, string> }[] = [];
+  const fn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    calls.push({ url, method: (init.method ?? "GET").toUpperCase(), headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)) });
+    if (url === CFG.tokenUrl) return token();
+    if (url === "/api/v1/workspace") return new Response(JSON.stringify(WORKSPACE), { status: 200 });
+    throw new Error(`unexpected request: ${url}`);
+  });
+  return { fetch: fn as unknown as typeof fetch, calls };
+}
+
+function backFromProvider(search: string, pending: object | null = { state: "STATE-1", verifier: "V".repeat(43), nonce: "N".repeat(43), returnTo: null, at: Date.now() }) {
+  if (pending) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  window.history.replaceState(null, "", `/${search}`);
+}
+
+function mount(fetchImpl: typeof fetch, props: Partial<Parameters<typeof SessionProvider>[0]> = {}, strict = false) {
+  const tree = (
+    <SessionProvider fetchImpl={fetchImpl} oidc={SSO} devTokenSignIn={false} {...props}>
+      <App />
+    </SessionProvider>
+  );
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+}
+
+describe("single sign-on", () => {
+  it("offers the organization sign-in (and not the token box) and sends the browser to the provider", async () => {
+    const navigate = vi.fn();
+    const server = fakeServer();
+    mount(server.fetch, { navigate });
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Access token")).not.toBeInTheDocument();
+    await expectNoA11yViolations();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with your organization account" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    const url = new URL(String(navigate.mock.calls[0]?.[0]));
+    expect(url.origin + url.pathname).toBe(CFG.authorizeUrl);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(server.calls).toEqual([]);
+  });
+
+  it("finishes sign-in after the redirect: exchanges the code once, clears the address bar and storage, and uses the token in memory", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const server = fakeServer();
+    mount(server.fetch);
+    await screen.findByRole("table", { name: "Open referrals" });
+    expect(window.location.search).toBe("");
+    expect(window.location.href).not.toMatch(/code=|state=/);
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
+    expect(document.cookie).toBe("");
+    expect(server.calls.filter((c) => c.url === CFG.tokenUrl)).toHaveLength(1);
+    expect(server.calls.find((c) => c.url === "/api/v1/workspace")?.headers.authorization).toBe("Bearer AT-sso");
+    expect(JSON.stringify(sessionStorage) + JSON.stringify(localStorage)).not.toContain("AT-sso");
+  });
+
+  it("spends the code only once even when React runs effects twice (StrictMode)", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const server = fakeServer();
+    mount(server.fetch, {}, true);
+    await screen.findByRole("table", { name: "Open referrals" });
+    expect(server.calls.filter((c) => c.url === CFG.tokenUrl)).toHaveLength(1);
+  });
+
+  it("returns to the page the person was on", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1", { state: "STATE-1", verifier: "V".repeat(43), nonce: "N".repeat(43), returnTo: "#/downtime", at: Date.now() });
+    const server = fakeServer();
+    mount(server.fetch);
+    await waitFor(() => expect(window.location.hash).toBe("#/downtime"));
+  });
+
+  it("shows a plain, actionable message when the state does not match, and offers to start again", async () => {
+    backFromProvider("?code=CODE-1&state=FORGED");
+    const server = fakeServer();
+    mount(server.fetch);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
+    expect(server.calls).toEqual([]);
+    expect(window.location.search).toBe("");
+    expect(sessionStorage.length).toBe(0);
+    expect(screen.getByRole("button", { name: "Sign in with your organization account" })).toBeInTheDocument();
+    await expectNoA11yViolations();
+  });
+
+  it("does not pass the provider's own error text to the screen", async () => {
+    backFromProvider("?error=access_denied&error_description=Internal%20policy%20X42%20for%20alice&state=STATE-1");
+    mount(fakeServer().fetch);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("cancelled or not allowed");
+    expect(document.body.textContent).not.toMatch(/X42|alice/);
+  });
+
+  it("explains a failed code exchange without leaking the response", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    mount(fakeServer(() => new Response(JSON.stringify({ error: "invalid_grant", error_description: "secret detail" }), { status: 400 })).fetch);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be completed");
+    expect(document.body.textContent).not.toMatch(/secret detail|invalid_grant/);
+  });
+
+  it("ends the session when the token's lifetime ends, without waiting for a failed request", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    mount(fakeServer(() => new Response(JSON.stringify({ access_token: "AT", token_type: "Bearer", expires_in: 1 }), { status: 200 })).fetch);
+    await screen.findByRole("table", { name: "Open referrals" });
+    expect(await screen.findByRole("heading", { name: "Sign in" }, { timeout: 3000 })).toBeInTheDocument();
+  });
+
+  it("sign-out clears the token and also ends the provider session when a logout address is configured", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const navigate = vi.fn();
+    mount(fakeServer().fetch, { navigate });
+    await screen.findByRole("table", { name: "Open referrals" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    const away = new URL(String(navigate.mock.calls[0]?.[0]));
+    expect(away.origin + away.pathname).toBe(CFG.logoutUrl);
+    expect(away.searchParams.get("client_id")).toBe("homereach-web");
+  });
+
+  it("ignores a ?code= in the address when sign-in is not configured", async () => {
+    window.history.replaceState(null, "", "/?code=x&state=y");
+    const server = fakeServer();
+    mount(server.fetch, { oidc: { config: null, problem: null }, devTokenSignIn: true });
+    expect(screen.getByLabelText("Access token")).toBeInTheDocument();
+    expect(server.calls).toEqual([]);
+  });
+});
+
+describe("builds without single sign-on", () => {
+  it("a production build with nothing configured offers no token box and says sign-in is not set up", async () => {
+    mount(fakeServer().fetch, { oidc: { config: null, problem: null }, devTokenSignIn: false });
+    expect(screen.queryByLabelText("Access token")).not.toBeInTheDocument();
+    expect(screen.getByText(/Sign-in is not set up for this site/)).toBeInTheDocument();
+    await expectNoA11yViolations();
+  });
+
+  it("incorrect settings are reported as a configuration problem, with no value shown", async () => {
+    mount(fakeServer().fetch, { oidc: { config: null, problem: "VITE_OIDC_TOKEN_URL must use https" }, devTokenSignIn: false });
+    expect(screen.getByRole("alert")).toHaveTextContent("set up incorrectly");
+    expect(document.body.textContent).not.toMatch(/VITE_OIDC/);
+  });
+});
