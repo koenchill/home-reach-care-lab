@@ -49,6 +49,7 @@ def _r(action: str, roles: set[str], purposes: set[str], data_class: str, **kw: 
 
 _STAFF = {R.COORDINATOR, R.SCHEDULER}
 _TC = {TREATMENT, OPERATIONS}
+_ACCESS_ADMINS = {R.TENANT_ADMIN, R.PRIVACY_OFFICER}
 
 RULES: dict[str, Rule] = {
     r.action: r
@@ -93,6 +94,19 @@ RULES: dict[str, Rule] = {
         _r("legalhold.read", {R.PRIVACY_OFFICER}, {PRIVACY}, "audit"),
         _r("legalhold.place", {R.PRIVACY_OFFICER}, {PRIVACY}, "audit", description="blocks retention purge for its scope"),
         _r("legalhold.release", {R.PRIVACY_OFFICER}, {PRIVACY}, "audit", description="needs a release reference; holds are never deleted"),
+        _r("access.break_glass", set(R.BREAK_GLASS_ROLES), {TREATMENT, OPERATIONS}, "audit",
+           description="time-boxed emergency access; a reason is mandatory and every use is reviewed afterwards by someone else"),
+        _r("access.break_glass.end", set(R.BREAK_GLASS_ROLES) | _ACCESS_ADMINS, {TREATMENT, OPERATIONS, ADMIN, PRIVACY}, "audit",
+           description="the holder ends their own grant; an access administrator can end anyone's"),
+        _r("access.break_glass.review", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
+           description="never the person who used the access"),
+        _r("access.review.read", _ACCESS_ADMINS | {R.AUDITOR}, {ADMIN, PRIVACY, AUDIT}, "audit",
+           description="who holds which roles, who was last seen when, and every break-glass grant with its uses"),
+        _r("access.subject.suspend", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
+           description="denies one subject in this tenant at once, without waiting for the identity provider; never oneself"),
+        _r("access.subject.restore", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit"),
+        _r("access.attest", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
+           description="signs off the access review report; refused while a break-glass review is overdue"),
         _r("job.purge", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True,
            description="retention purge; dry run by default, never overrides a legal hold"),
         _r("job.ingest_source_event", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
@@ -108,6 +122,7 @@ class EmergencyAccess:
     reason: str
     granted_at: datetime
     expires_at: datetime
+    grant_id: str = ""  # the stored grant (ID-4), so every use can be tied back to it
 
 
 @dataclass(frozen=True)
@@ -193,6 +208,7 @@ def authorize(
     if emergency_used:
         audit["result"] = "allow:emergency"
         audit["emergency_reason"] = em.reason if em else ""
+        audit["emergency_grant_id"] = em.grant_id if em else ""
         audit["post_use_review_required"] = True
     return Decision(True, audit)
 

@@ -28,6 +28,7 @@ from homereach.persistence.schema_version import schema_status
 from homereach.scoring.artifact import load_model
 
 from . import readiness
+from .access_routes import router as access_router
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
 from .oidc import identity_from_settings
@@ -94,6 +95,7 @@ def create_app(
     app.add_middleware(GuardMiddleware, settings=settings)
     app.add_middleware(TelemetryMiddleware, metrics=st.metrics)  # added last, so outermost: it sees what the guards reject
     app.include_router(router)
+    app.include_router(access_router)
     app.include_router(scoring_router)
     app.include_router(internal_router)
 

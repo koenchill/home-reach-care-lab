@@ -29,6 +29,8 @@ USERS = {
     "priv": ("priv-1", ["privacy_officer"]),
     "admin": ("admin-1", ["platform_admin"]),
     "recon": ("recon-1", ["reconciliation_owner"]),
+    "tadmin": ("tadm-1", ["tenant_admin"]),
+    "opspriv": ("opspriv-1", ["operations_leader", "privacy_officer"]),  # can take break-glass and could review it (not their own)
     "other_tenant": ("coord-9", ["coordinator"]),
 }
 

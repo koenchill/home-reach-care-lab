@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 
 from homereach.audit.chain import Checkpoint
 from homereach.persistence import models as M
+from homereach.persistence.access import overdue_reviews
 from homereach.persistence.db import tenant_session
 from homereach.scoring import monitoring as MON
 
@@ -82,13 +83,16 @@ class Measurements:
         m.unreconciled.clear()
         m.source_age.clear()
         m.outbox.clear()
-        out = {"queue_lag": False, "unreconciled_reservations": False, "source_freshness_p95": False}
+        m.break_glass_overdue.clear()
+        out = {"queue_lag": False, "unreconciled_reservations": False, "source_freshness_p95": False,
+               "break_glass_review_overdue": False}
         try:
             with self._st.session_factory() as s:
                 tenants = list(s.execute(select(M.Tenant.id)).scalars())
             by_status: dict[str, int] = {"pending": 0, "processing": 0, "done": 0, "dead": 0}
             oldest_due: datetime | None = None
             unreconciled = 0
+            reviews_overdue = 0
             stalest: datetime | None = None
             for tenant in tenants:
                 with tenant_session(self._st.session_factory, tenant) as s:
@@ -102,6 +106,7 @@ class Measurements:
                     unreconciled += s.execute(select(func.count()).select_from(M.Appointment).where(
                         M.Appointment.tenant_id == tenant, M.Appointment.state == "unresolved",
                         M.Appointment.updated_at < now - UNRECONCILED_AFTER)).scalar_one()
+                    reviews_overdue += overdue_reviews(s, tenant, now)
                     cur = s.execute(select(func.min(M.IngestCursor.updated_at)).where(M.IngestCursor.tenant_id == tenant)).scalar()
                     stalest = min(filter(None, (stalest, cur)), default=None)
         except Exception as exc:  # the gauges stay absent and the SLIs read as unmeasured
@@ -111,7 +116,8 @@ class Measurements:
         for status, n in by_status.items():
             m.outbox.set(n, status=status)
         m.unreconciled.set(unreconciled)
-        out["queue_lag"] = out["unreconciled_reservations"] = True
+        m.break_glass_overdue.set(reviews_overdue)
+        out["queue_lag"] = out["unreconciled_reservations"] = out["break_glass_review_overdue"] = True
         if stalest is not None:  # with no ingest source configured there is nothing to be fresh or stale
             m.source_age.set(max(0.0, (now - _aware(stalest)).total_seconds()))
             out["source_freshness_p95"] = True
