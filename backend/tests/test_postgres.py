@@ -193,7 +193,7 @@ def test_schema_status_and_readyz_on_postgres(pg):
     e = Env(url=PG_URL)
     r = e.client.get("/readyz")
     assert r.status_code == 200, r.text
-    assert r.json()["checks"] == {"database": "ok", "schema": "ok", "recovery_epoch": "ok", "model": "skipped"}
+    assert r.json()["checks"] == {"database": "ok", "schema": "ok", "recovery_epoch": "ok", "keys": "ok", "model": "skipped"}
 
     with pg.begin() as c:  # simulate a deploy where the migration step was skipped
         c.exec_driver_sql(f"UPDATE alembic_version SET version_num = '{older}'")

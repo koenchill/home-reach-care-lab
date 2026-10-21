@@ -73,7 +73,7 @@ def create_app(
     st.settings = settings
     st.engine = engine
     st.session_factory = session_factory(engine)
-    st.keys = settings.load_keyrings()  # validate_for_production already proved they load; key ids travel with everything they sign
+    st.keys = settings.key_store()  # validate_for_production already proved they load; rotation is picked up while running
     st.audit_sink = SqlAuditSink(st.keys["audit"])
     st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))

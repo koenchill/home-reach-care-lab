@@ -146,7 +146,7 @@ def test_readyz_reports_ready_with_a_healthy_dependency_set():
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "ready"
-    assert body["checks"] == {"database": "ok", "schema": "skipped", "recovery_epoch": "ok", "model": "skipped"}
+    assert body["checks"] == {"database": "ok", "schema": "skipped", "recovery_epoch": "ok", "keys": "ok", "model": "skipped"}
     assert r.headers["cache-control"] == "no-store"
 
 

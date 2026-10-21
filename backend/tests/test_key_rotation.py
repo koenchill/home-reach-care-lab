@@ -280,6 +280,32 @@ def test_rotation_drill(tmp_path):
     assert d.audit()[0] == 1
 
 
+def test_a_running_instance_picks_up_a_rotation_without_a_restart(tmp_path):
+    make_key_dir(tmp_path, "r-a", purposes=("audit", "lease", "job"))
+    d = Deployment(tmp_path)
+    assert d.call("POST", "/workspace/initialize", "coord-1", ["coordinator"], json={}).status_code == 200
+    lease_a, claim_a = d.lease(), d.claim()
+    for p in ("audit", "lease", "job"):
+        kr.add_key(tmp_path, p, "r-b", activate=True)
+    assert d.app.state.keys.refresh(force=True)  # the periodic check, run now instead of waiting for the interval
+    assert d.claim().kid == "r-b" and d.claim_ok(claim_a)
+    assert d.sync_status(lease_a) == 200 and d.sync_status(d.lease()) == 200
+    verified, ids = d.audit()
+    assert verified is None and ids[0] == "r-a" and ids[-1] == "r-b"
+    assert d.client.get("/readyz").json()["checks"]["keys"] == "ok"
+
+
+def test_a_refused_rotation_keeps_serving_and_says_so_on_readyz(tmp_path):
+    make_key_dir(tmp_path, "r-a", purposes=("audit", "lease", "job"))
+    d = Deployment(tmp_path)
+    (tmp_path / "job" / "keyring.json").write_text("{ broken")
+    assert not d.app.state.keys.refresh(force=True)
+    r = d.client.get("/readyz")
+    assert r.status_code == 200 and r.json()["checks"]["keys"] == "stale"  # old keys still work, so keep serving
+    assert d.claim_ok(d.claim())
+    assert "broken" not in r.text
+
+
 def test_a_forged_key_id_on_a_stored_audit_record_is_detected(tmp_path):
     make_key_dir(tmp_path, "a", purposes=("audit", "lease", "job"))
     kr.add_key(tmp_path, "audit", "b", activate=True)
