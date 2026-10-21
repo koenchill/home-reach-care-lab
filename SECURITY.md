@@ -5,8 +5,12 @@ This repository contains a concept prototype that uses **synthetic data only**. 
 
 ## Reporting a vulnerability
 
-Please report privately through GitHub's "Report a vulnerability" (Security tab) for this repository. Do not open a public
-issue and do not include real personal or health information in any report.
+Do not open a public issue, and do not include real personal or health information in any report.
+
+- **While this repository is private:** contact the repository owner (@koenchill) directly and privately. GitHub's "Report a
+  vulnerability" form is not available for private personal repositories.
+- **Once the repository is public:** use "Report a vulnerability" on the Security tab. Run `scripts/apply-repo-settings.ps1`
+  as a repository administrator to switch it on, then delete the paragraph above.
 
 Include the affected path or endpoint, the steps to reproduce on synthetic data, and the impact you expect.
 
