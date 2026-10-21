@@ -143,6 +143,76 @@ def test_scoring_tables_have_forced_row_level_security(pg):
     assert len(rows) == 4 and all(r[1] and r[2] for r in rows), rows
 
 
+def test_access_governance_works_on_postgres_and_its_tables_are_row_level_secured(pg):
+    tables = ("access_subject", "access_grant", "access_attestation")
+    with pg.connect() as c:
+        rows = c.exec_driver_sql(
+            "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN "
+            "('access_subject','access_grant','access_attestation')").all()
+    assert len(rows) == 3 and all(r[1] and r[2] for r in rows), rows
+    e = Env(url=PG_URL)
+    e.init()
+    reason = "Patient is unreachable and the on-call supervisor needs the referral to coordinate."
+    made = e.call("POST", "/access/break-glass", "ops", json={"reason": reason, "minutes": 30})
+    assert made.status_code == 201, made.text
+    assert e.call("GET", "/referrals/S-101", "ops").status_code == 200
+    report = e.call("GET", "/access/review-report", "tadmin").json()
+    assert report["break_glass"][0]["use_count"] == 1 and report["break_glass"][0]["uses"]
+    assert e.call("POST", "/access/subjects/coord-1/suspend", "tadmin", json={"reason": "left the team"}).status_code == 200
+    assert e.call("GET", "/referrals/S-101", "coord").status_code == 401  # session revoked
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        for table in tables[:2]:
+            with pg.begin() as c:
+                c.exec_driver_sql("SET LOCAL ROLE app_rls")
+                if tenant:
+                    c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+                n = c.execute(text(f"SELECT count(*) FROM {table}")).scalar()
+            assert (n > 0) == expect_rows, (table, tenant, n)
+
+
+def test_shared_rate_limit_holds_across_instances_atomically_and_under_row_level_security(pg):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import UTC, datetime
+
+    from homereach.persistence.ratelimit import database_limiter
+
+    with pg.connect() as c:
+        row = c.exec_driver_sql("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname='rate_window'").one()
+    assert tuple(row) == (True, True)
+
+    # Two API instances over one database share one budget (the roadmap's done-when for OPS-4).
+    a, b = Env(url=PG_URL), Env(url=PG_URL)
+    assert a.app.state.limiter is not b.app.state.limiter and a.settings.effective_rate_limit_store == "database"
+    a.init()
+    slot = a.first_slot("S-101", "C-1")
+    first = [a.book("S-105", slot, version=1).status_code for _ in range(20)]
+    second = [b.book("S-105", slot, version=1).status_code for _ in range(11)]
+    assert first == [409] * 20 and second[:10] == [409] * 10 and second[10] == 429
+
+    # Racing on the last slots: exactly the limit gets through, however many instances and threads ask at once.
+    fixed = datetime(2026, 10, 19, 14, 0, 30, tzinfo=UTC)
+    engines = [create_engine(PG_URL) for _ in range(2)]
+    limiters = [database_limiter(e, lambda: fixed) for e in engines]
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            results = list(pool.map(lambda i: limiters[i % 2].check("t1", "racer", "commands", 30), range(80)))
+    finally:
+        for e in engines:
+            e.dispose()
+    assert sum(r is None for r in results) == 30
+
+    # Row-level security: a tenant sees only its own counts.
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        with pg.begin() as c:
+            c.exec_driver_sql("SET LOCAL ROLE app_rls")
+            if tenant:
+                c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+            n = c.execute(text("SELECT count(*) FROM rate_window")).scalar()
+        assert (n > 0) == expect_rows, (tenant, n)
+
+
 def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
     e = Env(url=PG_URL)
     e.init()
@@ -220,3 +290,42 @@ def test_audit_chain_rotates_keys_on_postgres(pg):
         s.execute(text("UPDATE audit_event SET key_id = 'a' WHERE seq = 2"))
         s.commit()
         assert sink.verify(s) == 2
+
+
+def test_sli_measurements_read_through_row_level_security(pg):
+    """Tenant tables are empty without a tenant context, so the gauges must read them one tenant at a time. Run as a plain role,
+    which RLS applies to (the CI user is a superuser and would bypass it, proving nothing)."""
+    import re
+
+    from sqlalchemy import event
+
+    from homereach.persistence.db import session_factory
+
+    _app_role(pg)
+    e = Env(url=PG_URL, metrics_token="metrics-token-for-tests")
+    e.init()
+    with e.session() as s:
+        s.add(M.OutboxEvent(id="ob-1", tenant_id="t1", topic="writeback", idempotency_key="k-1", correlation_id="c", status="pending",
+                            available_at=e.now - timedelta(minutes=7)))
+        s.commit()
+    rls = create_engine(PG_URL)
+
+    @event.listens_for(rls, "connect")
+    def _plain_role(dbapi, _record):
+        cur = dbapi.cursor()
+        cur.execute("SET ROLE app_rls")
+        cur.close()
+        dbapi.commit()
+
+    try:
+        with session_factory(rls)() as s:
+            assert s.execute(text("SELECT count(*) FROM outbox_event")).scalar() == 0  # no tenant context: every row hidden
+        e.app.state.session_factory = session_factory(rls)
+        e.app.state.measurements.refresh(force=True)
+        body = e.client.get("/metrics", headers={"authorization": "Bearer metrics-token-for-tests"}).text
+    finally:
+        rls.dispose()
+    assert re.search(r"^homereach_queue_oldest_age_seconds 420$", body, re.M)
+    assert re.search(r'^homereach_outbox_events\{status="pending"\} [1-9]', body, re.M)
+    assert re.search(r'^homereach_sli_measured\{sli="queue_lag"\} 1$', body, re.M)
+    assert re.search(r"^homereach_audit_chain_failures 0$", body, re.M)

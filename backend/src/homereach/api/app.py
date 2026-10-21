@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 import time
 import traceback
@@ -10,20 +11,25 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from homereach import __version__
 from homereach.domain.errors import HTTP_STATUS, DomainError, ProblemCode
+from homereach.observability.logs import configure_logging
+from homereach.observability.measure import Measurements
+from homereach.observability.metrics import CONTENT_TYPE, AppMetrics
 from homereach.observability.redaction import redact
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import create_all, make_engine, session_factory
+from homereach.persistence.ratelimit import database_limiter
 from homereach.persistence.schema_version import schema_status
 from homereach.scoring.artifact import load_model
 
 from . import readiness
+from .access_routes import router as access_router
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
 from .oidc import identity_from_settings
@@ -31,6 +37,7 @@ from .routes import router
 from .scoring_routes import internal_router
 from .scoring_routes import router as scoring_router
 from .settings import Settings
+from .telemetry import TelemetryMiddleware
 
 log = logging.getLogger("homereach")
 
@@ -77,14 +84,19 @@ def create_app(
     st.audit_sink = SqlAuditSink(st.keys["audit"])
     st.identity = identity or (identity_from_settings(settings) if settings.identity == "oidc" else HmacIdentity(settings.auth_key))
     st.clock = clock or (lambda: datetime.now(UTC))
-    st.limiter = RateLimiter(monotonic)
+    st.limiter = database_limiter(engine, st.clock) if settings.effective_rate_limit_store == "database" else RateLimiter(monotonic)
     st.model = None
     if settings.enable_pilot_prediction:
         # Fail closed: a model that fails verification or environment policy stops startup; nothing else is served in its place.
         st.model = load_model(settings.registry_dir, st.clock(), settings.env, st.keys["artifact"])
 
+    st.metrics = AppMetrics()
+    st.measurements = Measurements(st)
+    configure_logging(settings.effective_log_format)
     app.add_middleware(GuardMiddleware, settings=settings)
+    app.add_middleware(TelemetryMiddleware, metrics=st.metrics)  # added last, so outermost: it sees what the guards reject
     app.include_router(router)
+    app.include_router(access_router)
     app.include_router(scoring_router)
     app.include_router(internal_router)
 
@@ -98,6 +110,18 @@ def create_app(
         checks = readiness.run_checks(app.state)
         ready = readiness.is_ready(checks)
         return JSONResponse({"status": "ready" if ready else "not_ready", "checks": checks}, status_code=200 if ready else 503)
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics(request: Request) -> Response:
+        # Operator-facing and off unless a token is configured. Aggregate numbers only (see observability/metrics.py).
+        token = settings.metrics_token
+        if not token:
+            return JSONResponse(envelope(ProblemCode.NOT_FOUND, "resource not found", _rid(request)), status_code=404)
+        presented = request.headers.get("authorization", "")
+        if not (presented.startswith("Bearer ") and hmac.compare_digest(presented[7:].encode(), token.encode())):
+            return JSONResponse(envelope(ProblemCode.AUTHENTICATION_REQUIRED, "authentication required", _rid(request)),
+                                status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        return Response(app.state.measurements.scrape(), media_type=CONTENT_TYPE)
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError) -> JSONResponse:

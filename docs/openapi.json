@@ -59,6 +59,28 @@
         "title": "ArmIn",
         "type": "object"
       },
+      "AttestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Comment",
+            "type": "string"
+          },
+          "report_digest": {
+            "description": "The `digest` of the report that was read.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Report Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_digest"
+        ],
+        "title": "AttestIn",
+        "type": "object"
+      },
       "BookIn": {
         "additionalProperties": false,
         "properties": {
@@ -94,6 +116,30 @@
           "rationale"
         ],
         "title": "BookIn",
+        "type": "object"
+      },
+      "BreakGlassIn": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "default": 60,
+            "maximum": 240.0,
+            "minimum": 5.0,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why normal access is not enough right now. No patient identifiers.",
+            "maxLength": 300,
+            "minLength": 10,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "BreakGlassIn",
         "type": "object"
       },
       "CancelIn": {
@@ -623,6 +669,30 @@
         "title": "ResolveIn",
         "type": "object"
       },
+      "ReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Comment",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "appropriate",
+              "inappropriate"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ReviewIn",
+        "type": "object"
+      },
       "StartIn": {
         "additionalProperties": false,
         "properties": {
@@ -653,6 +723,22 @@
           "rationale"
         ],
         "title": "StopIn",
+        "type": "object"
+      },
+      "SuspendIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "SuspendIn",
         "type": "object"
       },
       "SyncIn": {
@@ -794,6 +880,345 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/access/attestations": {
+      "post": {
+        "description": "Sign off the report that was read (by its digest). Refused if the report changed since, or while a break-glass review is overdue.",
+        "operationId": "attest_review_api_v1_access_attestations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Attest Review Api V1 Access Attestations Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attest Review",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/break-glass": {
+      "post": {
+        "description": "Take time-boxed emergency access for the actions the policy matrix marks as emergency-eligible. One at a time, at most three\na day, never more than four hours. Every use is audited, and someone else must review the grant afterwards.",
+        "operationId": "take_break_glass_api_v1_access_break_glass_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BreakGlassIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Take Break Glass Api V1 Access Break Glass Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Break Glass",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/break-glass/{grant_id}/end": {
+      "post": {
+        "description": "End emergency access early. The holder can end their own; a tenant administrator or privacy officer can end anyone's.",
+        "operationId": "end_break_glass_api_v1_access_break_glass__grant_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "pattern": "^bg-[0-9a-f]{12}$",
+              "title": "Grant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response End Break Glass Api V1 Access Break Glass  Grant Id  End Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Break Glass",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/break-glass/{grant_id}/review": {
+      "post": {
+        "description": "Record whether an emergency access was appropriate. Not by the person who used it, and only once it is over.",
+        "operationId": "review_break_glass_api_v1_access_break_glass__grant_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "pattern": "^bg-[0-9a-f]{12}$",
+              "title": "Grant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Review Break Glass Api V1 Access Break Glass  Grant Id  Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Break Glass",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/review-report": {
+      "get": {
+        "description": "The periodic access review: every subject seen (roles, first and last seen, dormant, suspended), every break-glass grant in\nthe window with its uses read back from the audit chain, and when the last sign-off was.",
+        "operationId": "review_report_api_v1_access_review_report_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Since Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Review Report Api V1 Access Review Report Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Report",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/subjects/{subject}/restore": {
+      "post": {
+        "operationId": "restore_subject_api_v1_access_subjects__subject__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Restore Subject Api V1 Access Subjects  Subject  Restore Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Subject",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/subjects/{subject}/suspend": {
+      "post": {
+        "description": "Deny one subject in this tenant at once, ending any emergency access they hold. The identity provider must also be updated.",
+        "operationId": "suspend_subject_api_v1_access_subjects__subject__suspend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Suspend Subject Api V1 Access Subjects  Subject  Suspend Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suspend Subject",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
     "/api/v1/appointments": {
       "post": {
         "operationId": "book_api_v1_appointments_post",

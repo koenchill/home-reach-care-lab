@@ -1,5 +1,6 @@
 """SLI/alert ownership registry (doc section 18). Targets are UNMEASURED proposals to be accepted by operations (H0.8).
-Every SLI names its calculation window, alert threshold, primary/backup responder, ack/escalation clocks and runbook."""
+Every SLI names its calculation window, alert threshold, primary/backup responder, ack/escalation clocks and runbook, and (OPS-5)
+the metric that measures it or the reason it cannot yet be measured. `ops/alerts.yml` turns the thresholds into alert rules."""
 
 from __future__ import annotations
 
@@ -18,24 +19,33 @@ class Sli:
     ack_minutes: int
     escalate_minutes: int
     runbook: str
+    metric: str = ""  # the exported metric this SLI is computed from
+    gap: str = ""  # when metric is empty: why this SLI cannot be measured yet. Never both, never neither.
 
 
 SLIS: tuple[Sli, ...] = (
-    Sli("api_availability", "Successful non-5xx API responses / all", "30d rolling", ">= 99.9%", "burn rate > 2x over 1h", "platform_oncall", "platform_lead", 5, 15, "docs/runbooks/api-availability.md"),
-    Sli("api_latency_p95", "p95 latency of metadata endpoints", "5m", "< 500 ms", "> 500 ms for 10m", "platform_oncall", "platform_lead", 15, 30, "docs/runbooks/api-latency.md"),
-    Sli("source_freshness_p95", "p95 age of newest ingested source event", "15m", "< 15 min", "> 15 min for 15m", "integration_oncall", "platform_lead", 15, 30, "docs/runbooks/source-freshness.md"),
-    Sli("queue_lag", "Oldest outbox/job age", "5m", "< 5 min", "> 5 min", "integration_oncall", "platform_lead", 10, 20, "docs/runbooks/queue-lag.md"),
-    Sli("unreconciled_reservations", "Reservations in reconciling > 1h", "1h", "0", "> 0", "scheduling_oncall", "operations_lead", 15, 30, "docs/runbooks/reconciliation.md"),
-    Sli("missed_checkout_alerts", "Safety alerts unacknowledged beyond primary window", "5m", "0", "> 0", "on_call_supervisor", "on_call_backup", 5, 10, "docs/runbooks/lone-worker.md"),
-    Sli("model_abstention_rate", "Abstentions / scoring requests", "1d", "< 10%", "> 15% for 1d", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md"),
-    Sli("model_input_drift_psi", "Max feature PSI vs training", "1d", "< 0.2", ">= 0.2", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md"),
-    Sli("audit_chain_integrity", "Audit hash-chain verification failures", "1h", "0", "> 0", "security_oncall", "privacy_officer", 5, 15, "docs/runbooks/audit-integrity.md"),
+    Sli("api_availability", "Successful non-5xx API responses / all", "30d rolling", ">= 99.9%", "burn rate > 2x over 1h", "platform_oncall", "platform_lead", 5, 15, "docs/runbooks/api-availability.md", "homereach_http_requests_total"),
+    Sli("api_latency_p95", "p95 latency of metadata endpoints", "5m", "< 500 ms", "> 500 ms for 10m", "platform_oncall", "platform_lead", 15, 30, "docs/runbooks/api-latency.md", "homereach_http_request_duration_seconds"),
+    Sli("source_freshness_p95", "p95 age of newest ingested source event", "15m", "< 15 min", "> 15 min for 15m", "integration_oncall", "platform_lead", 15, 30, "docs/runbooks/source-freshness.md", "homereach_source_age_seconds"),
+    Sli("queue_lag", "Oldest outbox/job age", "5m", "< 5 min", "> 5 min", "integration_oncall", "platform_lead", 10, 20, "docs/runbooks/queue-lag.md", "homereach_queue_oldest_age_seconds"),
+    Sli("unreconciled_reservations", "Reservations in reconciling > 1h", "1h", "0", "> 0", "scheduling_oncall", "operations_lead", 15, 30, "docs/runbooks/reconciliation.md", "homereach_unreconciled_reservations"),
+    Sli("missed_checkout_alerts", "Safety alerts unacknowledged beyond primary window", "5m", "0", "> 0", "on_call_supervisor", "on_call_backup", 5, 10, "docs/runbooks/lone-worker.md",
+        gap="safety alerts are held in memory only, so nothing durable can be counted; measuring this needs a durable safety-alert store, which is not built"),
+    Sli("model_abstention_rate", "Abstentions / scoring requests", "1d", "< 10%", "> 15% for 1d", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md", "homereach_score_requests_total"),
+    Sli("model_input_drift_psi", "Max feature PSI vs training", "1d", "< 0.2", ">= 0.2", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md", "homereach_model_input_psi_max"),
+    Sli("audit_chain_integrity", "Audit hash-chain verification failures", "1h", "0", "> 0", "security_oncall", "privacy_officer", 5, 15, "docs/runbooks/audit-integrity.md", "homereach_audit_chain_failures"),
+    Sli("break_glass_review_overdue", "Emergency-access grants not reviewed by their due date (72 h after they end)", "1h", "0", "> 0", "privacy_officer", "tenant_admin", 60, 480, "docs/runbooks/break-glass.md", "homereach_break_glass_reviews_overdue"),
 )
+
+# SLIs the application cannot measure today, with the reason. They are exported as `homereach_sli_measured{sli="..."} 0`.
+GAPS: dict[str, str] = {s.name: s.gap for s in SLIS if s.gap}
 
 
 def incomplete() -> list[str]:
     bad = []
     for s in SLIS:
         if not all([s.window, s.target, s.alert_threshold, s.primary, s.backup, s.runbook]) or s.ack_minutes <= 0 or s.escalate_minutes <= s.ack_minutes:
+            bad.append(s.name)
+        elif bool(s.metric) == bool(s.gap):  # exactly one of "how it is measured" or "why it is not"
             bad.append(s.name)
     return bad

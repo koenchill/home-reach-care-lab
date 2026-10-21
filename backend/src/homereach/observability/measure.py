@@ -1,0 +1,202 @@
+"""Database-derived SLI gauges (OPS-5), refreshed when the metrics endpoint is scraped.
+
+Rules that keep these numbers trustworthy:
+- A number that could not be computed is *absent* and `homereach_sli_measured` says 0. It is never reported as a healthy zero.
+- Everything is an aggregate across tenants (a count, an age, a maximum). No tenant id, record id or value leaves this module.
+- Results are cached, so a scrape interval shorter than the cache does not multiply database work. The expensive checks (drift,
+  full audit-chain pass) run on their own, slower, schedule.
+- Tenant-scoped tables are read inside a tenant transaction, one tenant at a time, so row-level security stays on.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+
+from homereach.audit.chain import Checkpoint
+from homereach.persistence import models as M
+from homereach.persistence.access import overdue_reviews
+from homereach.persistence.db import tenant_session
+from homereach.scoring import monitoring as MON
+
+from .metrics import AppMetrics
+from .slo import GAPS, SLIS
+
+log = logging.getLogger("homereach")
+
+CACHE_SECONDS = 30.0  # database gauges are recomputed at most this often
+DRIFT_SECONDS = 3600.0  # drift needs two windows of scores; hourly is plenty for a daily SLI
+FULL_AUDIT_SECONDS = 6 * 3600.0  # the periodic full pass; in between, only new records are verified
+UNRECONCILED_AFTER = timedelta(hours=1)
+BASELINE_DAYS, RECENT_DAYS = 30, 7  # the same windows as /monitoring/model's defaults
+
+
+class Measurements:
+    def __init__(self, state: Any, monotonic: Callable[[], float] = time.monotonic) -> None:
+        self._st = state
+        self._mono = monotonic
+        self._lock = threading.RLock()
+        self._next = 0.0
+        self._next_drift = 0.0
+        self._next_full_audit = 0.0
+        self._checkpoint = Checkpoint()
+        self._audit_ever_ran = False
+        self._audit_bad: int | None = None
+        self._psi: float | None = None
+
+    @property
+    def m(self) -> AppMetrics:
+        return self._st.metrics
+
+    def scrape(self) -> str:
+        """Refresh (if the cache is stale) and render in one step, so a concurrent scrape never sees gauges half rebuilt."""
+        with self._lock:
+            self.refresh()
+            return self.m.registry.render()
+
+    def refresh(self, now: datetime | None = None, *, force: bool = False) -> None:
+        with self._lock:
+            t = self._mono()
+            if not force and t < self._next:
+                return
+            self._next = t + CACHE_SECONDS
+            now = now or self._st.clock()
+            measured = dict.fromkeys((s.name for s in SLIS), False)
+            measured["api_availability"] = measured["api_latency_p95"] = True  # this process is serving the scrape
+            measured.update(self._operations(now))
+            measured.update(self._audit(t))
+            measured.update(self._model(now, t))
+            for name, ok in measured.items():
+                self.m.sli_measured.set(1.0 if ok and name not in GAPS else 0.0, sli=name)
+            self.m.last_collect.set(now.timestamp())
+
+    # ---- queues, reconciliation, ingest freshness ------------------------------------------------------------------
+    def _operations(self, now: datetime) -> dict[str, bool]:
+        m = self.m
+        m.queue_age.clear()
+        m.unreconciled.clear()
+        m.source_age.clear()
+        m.outbox.clear()
+        m.break_glass_overdue.clear()
+        out = {"queue_lag": False, "unreconciled_reservations": False, "source_freshness_p95": False,
+               "break_glass_review_overdue": False}
+        try:
+            with self._st.session_factory() as s:
+                tenants = list(s.execute(select(M.Tenant.id)).scalars())
+            by_status: dict[str, int] = {"pending": 0, "processing": 0, "done": 0, "dead": 0}
+            oldest_due: datetime | None = None
+            unreconciled = 0
+            reviews_overdue = 0
+            stalest: datetime | None = None
+            for tenant in tenants:
+                with tenant_session(self._st.session_factory, tenant) as s:
+                    for status, n in s.execute(select(M.OutboxEvent.status, func.count()).where(M.OutboxEvent.tenant_id == tenant)
+                                               .group_by(M.OutboxEvent.status)).all():
+                        by_status[status] = by_status.get(status, 0) + n
+                    due = s.execute(select(func.min(M.OutboxEvent.available_at)).where(
+                        M.OutboxEvent.tenant_id == tenant, M.OutboxEvent.status.in_(("pending", "processing")),
+                        M.OutboxEvent.available_at <= now)).scalar()
+                    oldest_due = min(filter(None, (oldest_due, due)), default=None)
+                    unreconciled += s.execute(select(func.count()).select_from(M.Appointment).where(
+                        M.Appointment.tenant_id == tenant, M.Appointment.state == "unresolved",
+                        M.Appointment.updated_at < now - UNRECONCILED_AFTER)).scalar_one()
+                    reviews_overdue += overdue_reviews(s, tenant, now)
+                    cur = s.execute(select(func.min(M.IngestCursor.updated_at)).where(M.IngestCursor.tenant_id == tenant)).scalar()
+                    stalest = min(filter(None, (stalest, cur)), default=None)
+        except Exception as exc:  # the gauges stay absent and the SLIs read as unmeasured
+            log.error("sli collection: database read failed (%s)", type(exc).__name__)
+            return out
+        m.queue_age.set(max(0.0, (now - _aware(oldest_due)).total_seconds()) if oldest_due else 0.0)
+        for status, n in by_status.items():
+            m.outbox.set(n, status=status)
+        m.unreconciled.set(unreconciled)
+        m.break_glass_overdue.set(reviews_overdue)
+        out["queue_lag"] = out["unreconciled_reservations"] = out["break_glass_review_overdue"] = True
+        if stalest is not None:  # with no ingest source configured there is nothing to be fresh or stale
+            m.source_age.set(max(0.0, (now - _aware(stalest)).total_seconds()))
+            out["source_freshness_p95"] = True
+        return out
+
+    # ---- audit chain -----------------------------------------------------------------------------------------------
+    def _audit(self, t: float) -> dict[str, bool]:
+        m = self.m
+        sink = getattr(self._st, "audit_sink", None)
+        if sink is None:
+            return {"audit_chain_integrity": False}
+        try:
+            full = t >= self._next_full_audit
+            start = Checkpoint() if full else self._checkpoint
+            with self._st.session_factory() as s:
+                bad, cp = sink.verify_since(s, start)
+            self._audit_ever_ran = True
+            if full:
+                self._next_full_audit = t + FULL_AUDIT_SECONDS
+            if bad is not None:
+                self._audit_bad = bad  # latched: a broken chain stays reported until someone has dealt with it and restarted
+                log.error("audit chain verification failed at seq %s", bad)
+            else:
+                self._checkpoint = cp
+        except Exception as exc:
+            log.error("sli collection: audit verification could not run (%s)", type(exc).__name__)
+            m.audit_failures.clear()
+            m.audit_verified.clear()
+            if self._audit_bad is None:  # nothing verified this time: say so rather than repeat an old "fine"
+                return {"audit_chain_integrity": False}
+        m.audit_failures.clear()
+        m.audit_verified.clear()
+        if not self._audit_ever_ran:
+            return {"audit_chain_integrity": False}
+        m.audit_failures.set(0.0 if self._audit_bad is None else 1.0)
+        m.audit_verified.set(self._checkpoint.seq)
+        return {"audit_chain_integrity": True}
+
+    # ---- model input drift -----------------------------------------------------------------------------------------
+    def _model(self, now: datetime, t: float) -> dict[str, bool]:
+        st, m = self._st, self.m
+        enabled = bool(st.settings.enable_pilot_prediction) and getattr(st, "model", None) is not None
+        if not enabled:
+            m.psi_max.clear()
+            return {"model_abstention_rate": False, "model_input_drift_psi": False}
+        if t >= self._next_drift:
+            self._next_drift = t + DRIFT_SECONDS
+            self._psi = self._drift(now)
+        m.psi_max.clear()
+        if self._psi is not None:
+            m.psi_max.set(self._psi)
+        return {"model_abstention_rate": True, "model_input_drift_psi": self._psi is not None}
+
+    def _drift(self, now: datetime) -> float | None:
+        """Largest PSI over every tenant that has enough scores to assess. None if none does (that is a gap, not a clean bill)."""
+        st = self._st
+        split, start = now - timedelta(days=RECENT_DAYS), now - timedelta(days=RECENT_DAYS + BASELINE_DAYS)
+        worst: float | None = None
+        try:
+            with st.session_factory() as s:
+                tenants = list(s.execute(select(M.Tenant.id)).scalars())
+            for tenant in tenants:
+                with tenant_session(st.session_factory, tenant) as s:
+                    def window(lo: datetime, hi: datetime, s=s, tenant=tenant) -> list[dict]:
+                        rows = s.execute(select(M.ScoreInstance.features, M.ScoreInstance.probability).where(
+                            M.ScoreInstance.tenant_id == tenant, M.ScoreInstance.computed_at >= lo,
+                            M.ScoreInstance.computed_at < hi)).all()
+                        return [{"features": f, "probability": p} for f, p in rows]
+
+                    report = MON.drift_report(window(start, split), window(split, now + timedelta(seconds=1)), st.model.features)
+                if report["status"] != "assessed":
+                    continue
+                values = [v["psi"] for v in report["features"].values()] + [report["score"]["psi"]]
+                worst = max(values + ([worst] if worst is not None else []))
+        except Exception as exc:
+            log.error("sli collection: drift could not be computed (%s)", type(exc).__name__)
+            return None
+        return worst
+
+
+def _aware(ts: datetime) -> datetime:
+    return ts if ts.tzinfo else ts.replace(tzinfo=UTC)

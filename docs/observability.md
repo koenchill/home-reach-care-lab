@@ -1,0 +1,60 @@
+# Observability
+
+What the application exports, how each SLI in `backend/src/homereach/observability/slo.py` is measured, and what is **not**.
+Setting names are in `configuration.md`; alert rules are in `ops/alerts.yml`; the response for each alert is in `runbooks/`.
+
+## Endpoint
+
+`GET /metrics` (Prometheus text format) exists only when `HOMEREACH_METRICS_TOKEN` is set, and requires it as a bearer token. It
+returns aggregates only: counts, ages and maxima across tenants. No tenant, user or record identifier is ever a label or a value. Label
+values come from fixed sets: the route *template* (never the URL), the HTTP method, the status code, and named outcomes.
+
+`/healthz`, `/readyz` and `/metrics` are not counted in the request metrics. A request the guards reject before routing (oversized,
+wrong content type, disallowed origin) and a path that matches no route are counted under the route label `unmatched`.
+
+## SLI to metric
+
+| SLI | Metric | How |
+| --- | --- | --- |
+| `api_availability` | `homereach_http_requests_total{method,route,status}` | Non-5xx over all, from the first middleware (so guard rejections and escaped exceptions count) |
+| `api_latency_p95` | `homereach_http_request_duration_seconds` (histogram, 0.5 s bucket edge) | Measured inside the application; excludes load balancer and network |
+| `source_freshness_p95` | `homereach_source_age_seconds` | Age of the least recently advanced ingest cursor: the **worst case**, stricter than p95. Absent until some source has been ingested |
+| `queue_lag` | `homereach_queue_oldest_age_seconds`, `homereach_outbox_events{status}` | Age past `available_at` of the oldest pending or processing event, so retry back-off is not lag |
+| `unreconciled_reservations` | `homereach_unreconciled_reservations` | Appointments in `unresolved` for more than 1 hour. The SLI text says "reconciling"; `unresolved` is the state that means reconciliation could not close it |
+| `model_abstention_rate` | `homereach_score_requests_total{outcome}` | `abstained` = model unavailable or expired, or inputs outside the model's contract. Per process; use `increase()` |
+| `model_input_drift_psi` | `homereach_model_input_psi_max` | Largest PSI, last 7 days against the 30 before, per tenant, recomputed hourly. Needs 200 scores per window; below that it is **absent** |
+| `audit_chain_integrity` | `homereach_audit_chain_failures`, `homereach_audit_chain_verified_seq` | New records each scrape; a full pass every 6 hours. A failure is latched until restart |
+| `break_glass_review_overdue` | `homereach_break_glass_reviews_overdue` (also `homereach_break_glass_grants_total`, `homereach_break_glass_uses_total`) | Grants not reviewed within 72 hours of ending (ID-4). The counters give a real-time signal that emergency access was taken or used |
+| `missed_checkout_alerts` | **none** | Safety alerts exist only in memory (`domain/safety.py`). There is nothing durable to count. This is a known gap |
+
+`homereach_sli_measured{sli="..."}` is 1 or 0 for every SLI. **A 0 means "not measured", never "healthy".** The model SLIs read 0
+while scoring is off, `source_freshness_p95` reads 0 until an ingest source exists, and `missed_checkout_alerts` reads 0 permanently
+until it has a store. The `SliUnmeasured` alert covers only the SLIs that should always be measured.
+
+## How the database numbers are produced
+
+Computed when `/metrics` is scraped, at most every 30 seconds, one tenant at a time inside a tenant transaction (so row-level security
+stays on). Tenants are listed from the `tenant` table, which is deployment-wide. If the database cannot be read, the gauges are absent
+and the SLIs read as unmeasured, rather than serving old values. The metrics endpoint costs one small aggregate query set per tenant per
+30 seconds, plus hourly drift and the 6-hourly full audit pass, which reads the whole `audit_event` table. If that table grows large,
+move the full pass to a scheduled job.
+
+## Logs
+
+One JSON object per line on stderr in production (`HOMEREACH_LOG_FORMAT`). Fields: `ts`, `level`, `logger`, `msg`, and for each
+request `request_id`, `method`, `route`, `status`, `duration_ms`. The `request_id` is the one returned in `X-Request-Id`. Redaction:
+the message is pattern-scrubbed, extra fields are dropped to `[REDACTED]` unless on the allow-list in `observability/redaction.py`,
+and exceptions are reduced to their type and the last few frames. Exception messages are never written. The container runs uvicorn with
+`--no-access-log`, because its access log would print raw URLs (query strings) that the request log deliberately does not.
+
+## What this does not do
+
+- **No distributed tracing.** Requests carry `request_id` (per request) and `correlation_id` (across request, outbox and job) in logs and
+  the audit chain and the outbox envelope (not in the request log line), which is enough to follow one business flow by hand. There are no spans or an OpenTelemetry exporter; that needs a
+  collector, which depends on the hosting choice (H2.1).
+- **No metrics from worker processes.** The jobs in `integration/jobs.py` have no process of their own yet; queue state is read from the
+  database by the API, so it is correct, but a worker that is down is visible only through the lag it causes.
+- **Per-process counters.** The request and abstention counters live in each API instance and reset on restart. Prometheus handles that
+  for `rate()` and `increase()` as long as every instance is scraped.
+- **Alert routing, on-call rotas and the ack/escalation clocks** (in `slo.py`) are not wired to anything. That is the alert manager and
+  paging tool, chosen with the hosting (H2.1). The targets themselves are unaccepted proposals (H0.8).

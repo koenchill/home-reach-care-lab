@@ -14,7 +14,7 @@ Status values:
 
 | Node / edge | Phase | Where | Status | Note |
 | --- | --- | --- | --- | --- |
-| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | OIDC token validation built and tested against a mock provider (ADR-0004); dev token port is refused in production; no live provider or browser sign-in yet (H2.1) |
+| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | OIDC token validation built and tested against a mock provider (ADR-0004); dev token port is refused in production; browser sign-in (authorization code with PKCE) built and tested against a fake token endpoint; no live provider or real sign-in yet (H2.1) |
 | UI | 1-4 | `frontend/` | Scaffold | Workspace, referral detail, score panel, downtime; no offline cache yet; H1.1, H4.1 |
 | API (versioned) | 1-2 | `homereach.api`, `docs/openapi.json` | Done | |
 | Rules | 4 | `homereach.domain.*` | Done | Care-gap measures stay `draft_needs_owner` |
@@ -58,7 +58,7 @@ Status values:
 | 25 | Claims/utilization/quality unused | 0/5 | `domain.caregap` | Scaffold | Measures need owners (`draft_needs_owner`) |
 | 26 | Minors/proxies | 0 | H0.2, `domain.clinical_review` | Scaffold | Scope decision is H0.2 |
 | 27 | Single-revision conflicts | 2/4 | version checks in `persistence.services`, `domain.reservations` | Done | |
-| 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Retention period not set; reset refused in production and keeps disclosure/audit logs |
+| 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Rate limits shared across instances through the database (ADR-0007), tested on PostgreSQL; unauthenticated floods are for the edge (OPS-8). Retention period not set; reset refused in production and keeps disclosure/audit logs |
 | 29 | Stray "wallet" text | 1 | CI step in `repo-hygiene` | Done | Scans product code only (backend, frontend, science sources) |
 | 30 | Graphic corrections | 1 | `docs/architecture.md` | Done | |
 | 31 | Live prototype review | 1 | H1.1 | Human | |

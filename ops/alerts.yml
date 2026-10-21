@@ -1,0 +1,117 @@
+# Prometheus alert rules for the SLIs in backend/src/homereach/observability/slo.py (OPS-5).
+#
+# Every rule carries the SLI it protects (label `sli`) and the runbook to open (annotation `runbook`). A test
+# (backend/tests/test_metrics.py) fails if an SLI that is measured has no rule, if a runbook is missing, or if a rule names a metric
+# the application does not export. Thresholds copy the SLI table and are PROPOSALS until operations accepts them (H0.8).
+#
+# Not covered, on purpose and visibly: `missed_checkout_alerts` has no durable data to measure (see GAPS in slo.py). Routing
+# (who is paged, ack and escalation clocks) belongs to the alert manager configuration, which depends on the hosting choice (H2.1).
+# The `severity` label says how it should be routed: page = wake someone, ticket = next working day.
+
+groups:
+  - name: homereach-slis
+    rules:
+      - alert: ApiAvailabilityBurn
+        # Error ratio over the last hour is more than twice what a 99.9% objective allows.
+        expr: sum(rate(homereach_http_requests_total{status=~"5.."}[1h])) / sum(rate(homereach_http_requests_total[1h])) > 2 * 0.001
+        for: 5m
+        labels: {severity: page, sli: api_availability}
+        annotations:
+          summary: "API 5xx rate is burning the availability error budget at more than 2x"
+          runbook: docs/runbooks/api-availability.md
+
+      - alert: ApiLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(homereach_http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels: {severity: page, sli: api_latency_p95}
+        annotations:
+          summary: "API p95 latency has been over 500 ms for 10 minutes"
+          runbook: docs/runbooks/api-latency.md
+
+      - alert: SourceStale
+        # The exported value is the worst (least recently advanced) ingest cursor, which is stricter than a p95.
+        expr: homereach_source_age_seconds > 900
+        for: 15m
+        labels: {severity: page, sli: source_freshness_p95}
+        annotations:
+          summary: "A source system has not been ingested for more than 15 minutes"
+          runbook: docs/runbooks/source-freshness.md
+
+      - alert: QueueLagHigh
+        expr: homereach_queue_oldest_age_seconds > 300
+        for: 1m
+        labels: {severity: page, sli: queue_lag}
+        annotations:
+          summary: "The oldest due outbox event has been waiting more than 5 minutes"
+          runbook: docs/runbooks/queue-lag.md
+
+      - alert: UnreconciledReservations
+        expr: homereach_unreconciled_reservations > 0
+        for: 5m
+        labels: {severity: page, sli: unreconciled_reservations}
+        annotations:
+          summary: "Reservations have been unresolved for more than an hour"
+          runbook: docs/runbooks/reconciliation.md
+
+      - alert: ModelAbstentionHigh
+        expr: sum(increase(homereach_score_requests_total{outcome="abstained"}[1d])) / sum(increase(homereach_score_requests_total[1d])) > 0.15
+        for: 1h
+        labels: {severity: ticket, sli: model_abstention_rate}
+        annotations:
+          summary: "More than 15% of scoring requests were declined over the last day"
+          runbook: docs/runbooks/model-monitoring.md
+
+      - alert: ModelInputDriftHigh
+        expr: homereach_model_input_psi_max >= 0.2
+        for: 1h
+        labels: {severity: ticket, sli: model_input_drift_psi}
+        annotations:
+          summary: "Model input drift (PSI) is at or above 0.2"
+          runbook: docs/runbooks/model-monitoring.md
+
+      - alert: AuditChainBroken
+        # Latched by the application until restart, so it cannot clear itself.
+        expr: homereach_audit_chain_failures > 0
+        for: 0m
+        labels: {severity: page, sli: audit_chain_integrity}
+        annotations:
+          summary: "The audit hash chain failed verification. Treat as a suspected security incident"
+          runbook: docs/runbooks/audit-integrity.md
+
+      - alert: BreakGlassReviewOverdue
+        expr: homereach_break_glass_reviews_overdue > 0
+        for: 1h
+        labels: {severity: ticket, sli: break_glass_review_overdue}
+        annotations:
+          summary: "An emergency access grant has not been reviewed within 72 hours of ending"
+          runbook: docs/runbooks/break-glass.md
+
+      - alert: BreakGlassUsed
+        # The only real-time signal that someone took emergency access. Counters reset on restart; increase() copes with that.
+        expr: increase(homereach_break_glass_grants_total[10m]) > 0
+        for: 0m
+        labels: {severity: ticket, sli: break_glass_review_overdue}
+        annotations:
+          summary: "Someone took break-glass (emergency) access in the last 10 minutes"
+          runbook: docs/runbooks/break-glass.md
+
+  - name: homereach-meta
+    rules:
+      # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source
+      # freshness because a deployment may have no ingest source yet.
+      - alert: SliUnmeasured
+        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|unreconciled_reservations|audit_chain_integrity"} == 0
+        for: 1h
+        labels: {severity: ticket, sli: all}
+        annotations:
+          summary: "An SLI that should always be measured has stopped being measured"
+          runbook: docs/runbooks/api-availability.md
+
+      # The application is not being scraped at all, so every other rule above is silent. `job` is whatever the scrape config calls it.
+      - alert: MetricsNotScraped
+        expr: up{job="homereach-api"} == 0
+        for: 5m
+        labels: {severity: page, sli: all}
+        annotations:
+          summary: "The API metrics endpoint cannot be scraped, so the alerts above are blind"
+          runbook: docs/runbooks/api-availability.md

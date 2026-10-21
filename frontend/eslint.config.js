@@ -26,6 +26,12 @@ export default tseslint.config(
     },
   },
   {
+    // The one exception: the credential-free, single-use sign-in record that must survive the redirect to the identity provider.
+    // See the comment in that file. Tokens and clinical data must never go through it.
+    files: ["src/auth/pending.ts"],
+    rules: { "no-restricted-properties": "off" },
+  },
+  {
     files: ["src/**/*.test.{ts,tsx}", "src/test/**"],
     rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
   },

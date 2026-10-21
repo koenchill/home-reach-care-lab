@@ -136,7 +136,13 @@ def _model(ctx: Ctx) -> LoadedModel:
 @internal_router.post("/predictions", status_code=201, openapi_extra=PILOT, tags=["pilot"])
 def create_prediction(body: PredictionIn, ctx: JobDep) -> dict:
     """Compute and store one immutable score for one booking. Machine-only; pilot-only."""
-    model = _model(ctx)
+    score_requests = ctx.app_state.metrics.score_requests
+    try:
+        model = _model(ctx)
+    except DomainError as e:
+        if e.code is ProblemCode.SCORE_UNAVAILABLE:
+            score_requests.inc(outcome="abstained")  # the service declines rather than substitute another model
+        raise
     appt = svc.get_appointment(ctx.session, ctx.tenant, body.appointment_id)
     ref = svc.get_referral(ctx.session, ctx.tenant, appt.referral_id)
     ctx.authorize("prediction.internal", svc.referral_resource(ref), PM.TREATMENT, kind="decision",
@@ -152,13 +158,18 @@ def create_prediction(body: PredictionIn, ctx: JobDep) -> dict:
         lead = FL.lead_days(FL.local_date(appt.start, appt.tz), FL.local_date(body.cutoff, appt.tz))
     except FL.FeatureError as e:
         raise DomainError(ProblemCode.VALIDATION_ERROR, str(e)) from None
-    features = model.validate_vector({
-        "lead_days": lead, "prior_missed": body.prior_missed, "contacts_before": body.contacts_before,
-        "travel_minutes": body.travel_minutes, "reminder_optin": body.reminder_optin})
+    try:
+        features = model.validate_vector({
+            "lead_days": lead, "prior_missed": body.prior_missed, "contacts_before": body.contacts_before,
+            "travel_minutes": body.travel_minutes, "reminder_optin": body.reminder_optin})
+    except DomainError:
+        score_requests.inc(outcome="abstained")  # inputs outside what the model was validated on: it refuses instead of extrapolating
+        raise
     p = model.score(features)
     s = SC.create_score(ctx.session, ref=ref, appt=appt, cutoff=body.cutoff, features=features, probability=p,
                         above=p >= model.threshold, model=model, requested_by=ctx.actor, now=ctx.now,
                         ttl=_ttl(ctx), intended_use=model.artifact["intended_use"])
+    score_requests.inc(outcome="scored")
     return {"score_id": s.id, "appointment_id": appt.id, "model_version": s.model_version, "feature_version": s.feature_version,
             "probability": s.probability, "above_operating_point": s.above_operating_point,
             "computed_at": s.computed_at.isoformat(), "expires_at": s.expires_at.isoformat(), "demo_only": model.demo_only,

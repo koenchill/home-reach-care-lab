@@ -28,6 +28,11 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "@eslint/js"
         update-types: [version-update:semver-major]
+      # TypeScript 6 and 7 cannot be installed here: openapi-typescript requires typescript ^5 and typescript-eslint requires
+      # <6.1.0, so Dependabot's attempt to bump it fails with dependency_file_not_resolvable. Remove this entry when both
+      # tools' peer ranges include the new major. Minor and patch updates still arrive.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev

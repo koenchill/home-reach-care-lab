@@ -56,6 +56,28 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_OIDC_LEEWAY_SECONDS` | `60` | Clock-skew allowance, 0 to 300 |
 | `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS` | `3600` | Rejects tokens whose `exp - iat` is longer (bounds how long a revoked session can keep working). 60 to 86400 |
 
+## Browser sign-in (frontend build settings, ID-1)
+
+The staff UI signs in with authorization code and PKCE as a public client (no client secret exists in a browser). These are
+**build-time** settings (Vite reads them when the UI is built), not API environment variables. With none set, a development build
+offers the paste-a-token box and a production build says sign-in is not set up. Partly set or malformed settings turn sign-in off
+and show "set up incorrectly" on the sign-in page; the cause is named in the build or review, never on screen.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `VITE_OIDC_AUTHORIZE_URL` | none | Required once any is set. `https`, or `http` only for localhost |
+| `VITE_OIDC_TOKEN_URL` | none | Required. Same rule. The provider must allow this origin by CORS for the token request |
+| `VITE_OIDC_CLIENT_ID` | none | Required. A public client registered at the provider with PKCE required and this redirect address |
+| `VITE_OIDC_REDIRECT_URI` | the page origin plus `/` | Must be registered at the provider exactly |
+| `VITE_OIDC_SCOPE` | `openid` | Must include `openid` |
+| `VITE_OIDC_AUDIENCE` | none | Sent as `audience` if the provider needs it to issue a token for the API (must equal `HOMEREACH_OIDC_AUDIENCE`) |
+| `VITE_OIDC_LOGOUT_URL` | none | If set, sign-out also goes here (with `client_id` and `post_logout_redirect_uri`) to end the provider's session |
+
+The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
+nonce, return path) across the redirect to the provider: no token, no clinical or personal data. It is removed when the provider
+sends the user back and expires after ten minutes. If a deployment adds a Content-Security-Policy, `connect-src` must include the
+token URL's origin.
+
 ## Request limits and browser access
 
 | Variable | Default | Notes |
@@ -63,8 +85,9 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated origins allowed to make state-changing requests. Same-host requests are always allowed. Set to an empty value for same-origin only. Production: each must be plain `https://host[:port]`, no wildcard, no path, no localhost |
 | `HOMEREACH_MAX_BODY_BYTES` | `65536` | At least 1 |
 | `HOMEREACH_MAX_STRING_CHARS` | `600` | At least 1 |
-| `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and **per instance** until a shared limiter exists (OPS-4) |
-| `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same caveat |
+| `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and bucket in any rolling minute; shared by every instance when the store is `database` |
+| `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same |
+| `HOMEREACH_RATE_LIMIT_STORE` | empty | `database` or `memory`. Empty means `database` on PostgreSQL and `memory` on SQLite. **Production requires `database`** (the counts are then shared across instances and survive restarts). `memory` is per process. `database` on a SQLite file is refused. Needs migration 0008; see `adr/0007-shared-rate-limiting.md` |
 | `HOMEREACH_IDEMPOTENCY_TTL_HOURS` | `48` | At least 1 |
 
 ## Data lifecycle and recovery
@@ -89,6 +112,16 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | --- | --- | --- |
 | `/healthz` | Liveness probe | `200` while the process runs. Never touches the database, so a database outage does not restart healthy processes |
 | `/readyz` | Readiness probe | `200` only when the database answers, the schema is at the Alembic head, the recovery epoch is readable and (if enabled) the model is loaded. Otherwise `503` with ok/fail per check and no detail |
+
+## Metrics, logs and alerts (OPS-5)
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HOMEREACH_METRICS_TOKEN` | empty | Turns on `GET /metrics` (Prometheus text format). Empty means the endpoint answers `404`. Scrapers send `Authorization: Bearer <token>`. Production: at least 32 characters, not a `dev-only` value. Keep the endpoint on the internal network as well; the token is a second lock, not the first |
+| `HOMEREACH_LOG_FORMAT` | empty | `json` (one redacted object per line) or `text`. Empty means `json` in production and `text` elsewhere |
+
+What is exported, what each SLI maps to, what is **not** measured yet, and how the alerts are built: `docs/observability.md`.
+Alert rules: `ops/alerts.yml`. Each alert links the runbook in `docs/runbooks/`.
 
 ## Deploy order
 
@@ -115,7 +148,7 @@ docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api python -m homereach.
 docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -v /path/to/keys:/run/homereach/keys:ro -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/run/homereach/keys -e HOMEREACH_ENV=production ... homereach-api
 ```
 
-- One process per container; scale with replicas. Rate limits are per instance until OPS-4.
+- One process per container; scale with replicas. Rate limits are shared through the database (`HOMEREACH_RATE_LIMIT_STORE`), so replicas share one budget per user.
 - Probes: liveness `/healthz`, readiness `/readyz`. The image's built-in health check uses `/healthz` only.
 - The signed model and evaluation report are **not** in the image (the committed model is development-signed and production
   refuses it). To enable scoring, supply a production-signed artifact and set `HOMEREACH_REGISTRY_DIR` and

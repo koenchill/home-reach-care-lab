@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from homereach.audit.chain import GENESIS, AuditRecord, build_record, verify_records
+from homereach.audit.chain import GENESIS, AuditRecord, Checkpoint, build_record, verify_extend
 from homereach.security.keyring import KeyRing, as_ring
 
 from .models import AuditEventRow
@@ -40,6 +40,10 @@ class SqlAuditSink:
         return rec
 
     def verify(self, session: Session) -> int | None:
-        rows = session.execute(select(AuditEventRow).order_by(AuditEventRow.seq)).scalars().all()
+        return self.verify_since(session, Checkpoint())[0]
+
+    def verify_since(self, session: Session, after: Checkpoint) -> tuple[int | None, Checkpoint]:
+        """Verify only the records written after `after` (a full pass when it is the default). Returns the new checkpoint."""
+        rows = session.execute(select(AuditEventRow).where(AuditEventRow.seq > after.seq).order_by(AuditEventRow.seq)).scalars().all()
         recs = [AuditRecord(**{f: getattr(r, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}, key_id=r.key_id or "") for r in rows]
-        return verify_records(recs, self._key)
+        return verify_extend(recs, self._key, after)
