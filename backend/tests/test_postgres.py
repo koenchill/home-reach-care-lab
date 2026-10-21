@@ -178,3 +178,26 @@ def test_legal_hold_has_forced_rls_and_purge_respects_foreign_keys_on_postgres(p
     assert purge(e, policy, dry_run=False).counts["closed_referral"] == 1  # appointment, verifications, events removed in FK order
     with e.session() as s:
         assert s.get(M.Referral, "S-900") is None
+
+
+def test_schema_status_and_readyz_on_postgres(pg):
+    from alembic.script import ScriptDirectory
+
+    from homereach.persistence.schema_version import schema_status
+
+    scripts = ScriptDirectory(str(BACKEND / "migrations"))
+    head = scripts.get_current_head()
+    older = scripts.get_revision(head).down_revision
+
+    assert schema_status(pg, BACKEND / "migrations").ok
+    e = Env(url=PG_URL)
+    r = e.client.get("/readyz")
+    assert r.status_code == 200, r.text
+    assert r.json()["checks"] == {"database": "ok", "schema": "ok", "recovery_epoch": "ok", "model": "skipped"}
+
+    with pg.begin() as c:  # simulate a deploy where the migration step was skipped
+        c.exec_driver_sql(f"UPDATE alembic_version SET version_num = '{older}'")
+    assert schema_status(pg, BACKEND / "migrations").state == "behind"
+    r = e.client.get("/readyz")
+    assert r.status_code == 503 and r.json()["checks"]["schema"] == "fail"
+    assert older not in r.text and head not in r.text  # revision names stay in the logs, not the response
