@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "homereach-science"
 version = "0.1.0"
-description = "Synthetic, reproducible baseline experiment, evaluation report, model card and signed registry artifact for HomeReach Care Lab."
+description = "Synthetic, reproducible baseline experiment, evaluation report, model card and signed registry artifact for Apt Referral Platform."
 requires-python = ">=3.12"
 # Exact pins: the frozen dataset digest and artifact digest must reproduce bit-for-bit across machines.
 dependencies = ["numpy==2.5.4", "scikit-learn==1.9.1"]

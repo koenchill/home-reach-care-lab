@@ -1,5 +1,5 @@
-"""Ports to systems HomeReach does not own. Real connectors implement these behind a partner agreement; this repository
-ships only fakes. HomeReach never assumes a DB transaction controls a remote system: writebacks are asynchronous, keyed by an
+"""Ports to systems the platform does not own. Real connectors implement these behind a partner agreement; this repository
+ships only fakes. The platform never assumes a DB transaction controls a remote system: writebacks are asynchronous, keyed by an
 idempotency key, and an unknown outcome is reconciled rather than guessed."""
 
 from __future__ import annotations

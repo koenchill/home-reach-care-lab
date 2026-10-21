@@ -1,7 +1,7 @@
 # Apt Referral Platform
 
 Fragmented referrals, slow verification, and scheduling conflicts delay home care and leave visits incomplete.
-HomeReach gives care teams one workspace to verify referrals, match patients with available clinicians, and
+Apt Referral Platform gives care teams one workspace to verify referrals, match patients with available clinicians, and
 track visits through completion, reducing coordination work and helping patients receive care sooner.
 
 > **SYNTHETIC DATA ONLY. NEVER enter real patient data into this repository, its CI, or any deployment of it.**
