@@ -44,14 +44,23 @@ function Check($name, [bool] $ok, $detail = "") {
 }
 function Open-Up {
     # On Linux the containers run as different users than the host; these are throwaway keys, so make them readable.
-    if (Get-Command chmod -ErrorAction SilentlyContinue) { & chmod -R a+rwX @($dirs.Values) }
+    if (Get-Command chmod -ErrorAction SilentlyContinue) {
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        try { & chmod -R a+rwX @($dirs.Values) *>&1 | Out-Null } finally { $ErrorActionPreference = $old }
+    }
+}
+function As-Host-User {
+    # On Linux, create files as the calling user (so the host can open them up for the API's user); Docker Desktop needs nothing.
+    if (Get-Command id -ErrorAction SilentlyContinue) { return @("--user", "$(& id -u):$(& id -g)") }
+    return @()
 }
 function Img {
     # Run one command of the image's own tools with every drill folder mounted. Sets $script:Exit. Returns the output.
     param([string[]] $A)
     $mounts = @(); foreach ($e in $dirs.GetEnumerator()) { $mounts += "-v"; $mounts += "$($e.Value):/$($e.Key)" }
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    try { $out = & docker run --rm --network $net @mounts -e "HOMEREACH_DATABASE_URL=$dbUrl" --entrypoint python $Image @A *>&1 | Out-String; $script:Exit = $LASTEXITCODE }
+    $user = As-Host-User
+    try { $out = & docker run --rm --network $net @user @mounts -e "HOMEREACH_DATABASE_URL=$dbUrl" --entrypoint python $Image @A *>&1 | Out-String; $script:Exit = $LASTEXITCODE }
     finally { $ErrorActionPreference = $old }
     Open-Up
     return $out
