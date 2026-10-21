@@ -37,6 +37,10 @@ item 11). Copy the issuance log off the issuer regularly to storage the issuer c
 If a private issuer key may be exposed: add a new key as above, activate it, **remove the old public key from the API side at once**
 (claims signed by it stop working), and advance the recovery epoch.
 
+Model artifacts work the same way as the job ring: the release pipeline holds the private key, the API holds the public key only,
+and `python -m homereach.scoring.release sign|verify|verify-log` signs, checks and logs releases (ADR item 12). Rotating the release key does not
+invalidate the artifact in service until you remove the old public key, so re-sign first.
+
 ## Planned rotation (no compromise)
 Order matters. Instances pick up the new files at slightly different moments (and a rolling restart is slower still), so for a while some instances know the new key and some do not. If an instance
 signs with the new key before every instance holds it, the others will refuse what it signed (a test shows this).
@@ -63,7 +67,7 @@ Follow `breach-response.md` as well. Then, per purpose:
 - `job` or `lease`: add a new key and activate it as above, then **remove the old key immediately** (do not wait out the lifetime).
   Everything signed by the old key stops working at once: workers need new claims, devices need new leases. Advance the recovery
   epoch (`backup-restore.md`) if claims may already be in the wrong hands.
-- `artifact`: add and activate a new key, re-sign the artifact (release pipeline), remove the old key. The API refuses an
+- `artifact`: on the release side add and activate a new key (`keyring add ... --algorithm ed25519`, copy the `.pub` to the API side with `add-public`), re-sign the artifact (`python -m homereach.scoring.release sign`), then remove the old public key from the API side. The API refuses an
   artifact signed by a removed key and stays in whatever mode the model rollback runbook sets (`model-rollback.md`).
 - `audit`: do **not** remove the key and do not rewrite records. Add and activate a new key so new records are safe. Treat every
   record sealed by the exposed key as unverified: someone holding it could have rewritten the chain from the first record it

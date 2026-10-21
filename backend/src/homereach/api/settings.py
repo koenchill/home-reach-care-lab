@@ -148,6 +148,10 @@ class Settings:
         if job is not None and (job.algorithm != "ed25519" or job.can_sign):
             problems.append("job claims must be checked with a public-key (Ed25519) ring that cannot sign; "
                             "the private key belongs to the claim issuer only (python -m homereach.security.claims)")
+        artifact = rings.get("artifact")
+        if artifact is not None and (artifact.algorithm != "ed25519" or artifact.can_sign):
+            problems.append("model artifacts must be checked with a public-key (Ed25519) ring that cannot sign; "
+                            "the private key belongs to the release pipeline only (python -m homereach.scoring.release)")
         return problems
 
     def key_store(self) -> KeyStore:

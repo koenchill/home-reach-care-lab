@@ -16,11 +16,11 @@ def issuer_dir(root: Path) -> Path:
 
 
 def make_key_dir(root: Path, kid: str = "k1", purposes: tuple[str, ...] = PURPOSES, *, production: bool = False) -> Path:
-    """`production=True` builds what production requires: a job ring of public keys only (the issuer keeps the private key)."""
+    """`production=True` builds what production requires: job and artifact rings of public keys only (the signer keeps the private key)."""
     for purpose in purposes:
-        if production and purpose == "job":
-            add_key(issuer_dir(root), "job", kid, algorithm="ed25519")
-            add_public_key(root, "job", kid, issuer_dir(root) / "job" / f"{kid}.pub")
+        if production and purpose in ("job", "artifact"):  # signed by someone else; this process only verifies
+            add_key(issuer_dir(root), purpose, kid, algorithm="ed25519")
+            add_public_key(root, purpose, kid, issuer_dir(root) / purpose / f"{kid}.pub")
         else:
             add_key(root, purpose, kid)
     return root
