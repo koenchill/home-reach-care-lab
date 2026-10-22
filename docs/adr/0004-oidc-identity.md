@@ -44,8 +44,8 @@ tenant claim contract, group names and MFA policy are human gate **H2.1**, so no
 - **Authorization code with PKCE (S256), public client.** `frontend/src/auth/{pkce,oidc}.ts`. Explicit authorize and token URLs, no
   discovery, matching the API's explicit JWKS URL. Plain `http` is accepted only for localhost.
 - **Token in memory only.** The access token lives in the session provider and is dropped on sign-out, when the API answers 401,
-  and when its own lifetime ends (a timer from `expires_in`). No refresh token is requested or kept, so a session lasts at most one
-  token lifetime and then sends the person back to the provider (which may sign them in again without a prompt).
+  and when its own lifetime ends (a timer from `expires_in`). *Amended: see "Quiet renewal" below.* Without a refresh token a session
+  lasts at most one token lifetime and then sends the person back to the provider (which may sign them in again without a prompt).
 - **One credential-free exception to the no-storage rule.** A full-page redirect loses memory, so the PKCE verifier, `state`,
   `nonce` and return path are kept in `sessionStorage` for the round trip, in one file (`auth/pending.ts`) that a narrow lint exception
   allows. The record is single-use (removed first thing on return, win or lose), expires after ten minutes, and nothing else may use
@@ -57,8 +57,26 @@ tenant claim contract, group names and MFA policy are human gate **H2.1**, so no
   the token that is actually used). Provider error text is never shown.
 - **Sign-in not offered by accident.** A production build with no settings shows "not set up", not a token box. The paste-a-token box
   exists only in development builds.
+- **Quiet renewal (decided by the repository owner, 22 October 2026).** If the provider issues a refresh token (at most providers
+  that means adding `offline_access` to `VITE_OIDC_SCOPE`), the session provider keeps it **in memory only**, in a private field next
+  to the access token: never in storage, a URL, a log or an error message. A minute before the access token ends (or halfway through a
+  token shorter than two minutes) it asks the token endpoint for a new one with `grant_type=refresh_token` and the client id (a public
+  client: no secret exists in the browser), and takes the provider's replacement refresh token when one is sent (rotation, which we
+  expect the provider to enforce; if it does not rotate the same token is reused). Rules: a refusal (400, 401, 403) is final, so
+  renewal stops, the person is warned and the session ends with the current token; a network failure, 429 or server error is retried
+  every 15 seconds until the token ends; an answer that arrives after sign-out is ignored; sign-out, a 401 from the API and token expiry
+  all drop the refresh token. **A cap**: renewal never continues past `VITE_OIDC_MAX_SESSION_MINUTES` (default 480, from 5 to 1440)
+  after the interactive sign-in, so a device left open does not stay signed in for ever. Suspension still takes effect on the next
+  request, because the API checks it on every request whatever the token. What this costs: while the page is open, a script running
+  in it (cross-site scripting) could read the refresh token and use it elsewhere until it is rotated or revoked, which a lone access
+  token would not allow. Mitigations are rotation at the provider, the cap, the lint rule against browser storage, and a strict
+  Content-Security-Policy at the edge (`configuration.md`), none of which this code can enforce. We do not revoke the refresh token at the
+  provider on sign-out (needs a revocation endpoint, not configured); the provider's logout address ends its session where it supports that.
 - **Limits.** The provider's own session on a shared device outlives ours unless `VITE_OIDC_LOGOUT_URL` is set and the provider
-  supports it. No silent renewal: instead, a strip on every page warns from five minutes before the token ends (and in the last minute as an alert), says how many unsent offline events will be lost, and offers "Sign in again now" only when none are waiting, because the redirect leaves the page and its memory. It appears only when the provider told us `expires_in`. Whether to keep a refresh token in memory is still undecided. No back-channel logout. Tested with a fake token endpoint only; a real provider may need
+  supports it. When renewal is not happening (no refresh token issued, refused, or the cap reached), a strip on every page warns from
+  five minutes before the token ends (and in the last minute as an alert), says how many unsent offline events will be lost, and offers
+  "Sign in again now" only when none are waiting, because the redirect leaves the page and its memory. It appears only when the provider
+  told us `expires_in`. No back-channel logout. Tested with a fake token endpoint only; a real provider may need
   settings (CORS on the token endpoint, redirect registration, an `audience` parameter) that only a staging sign-in will show.
 
 ## Consequences

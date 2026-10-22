@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { beginSignIn, completeSignIn, logoutLocation, PENDING_KEY, PENDING_TTL_MS, readCallback, readConfig, SignInError, type OidcConfig } from "./oidc";
+import { beginSignIn, completeSignIn, logoutLocation, PENDING_KEY, PENDING_TTL_MS, readCallback, readConfig, RenewError, renewSession, SignInError, type OidcConfig } from "./oidc";
 import { challengeFor, randomToken } from "./pkce";
 
 const CFG: OidcConfig = {
@@ -10,6 +10,7 @@ const CFG: OidcConfig = {
   scope: "openid",
   audience: null,
   logoutUrl: null,
+  maxSessionMs: 8 * 3600_000,
 };
 
 function memoryStore(): Storage {
@@ -67,7 +68,18 @@ describe("settings", () => {
   it("builds a config with defaults for the redirect and scope", () => {
     const r = readConfig({ VITE_OIDC_AUTHORIZE_URL: CFG.authorizeUrl, VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c" }, origin);
     expect(r.problem).toBeNull();
-    expect(r.config).toMatchObject({ redirectUri: "https://app.example.org/", scope: "openid", audience: null, logoutUrl: null });
+    expect(r.config).toMatchObject({ redirectUri: "https://app.example.org/", scope: "openid", audience: null, logoutUrl: null, maxSessionMs: 8 * 3600_000 });
+  });
+
+  it("takes the longest quiet-renewal session from a setting in minutes, and refuses nonsense", () => {
+    const base = { VITE_OIDC_AUTHORIZE_URL: CFG.authorizeUrl, VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c" };
+    expect(readConfig({ ...base, VITE_OIDC_MAX_SESSION_MINUTES: "60" }, origin).config?.maxSessionMs).toBe(3600_000);
+    for (const bad of ["4", "1441", "1.5", "soon", "-60"]) {
+      const r = readConfig({ ...base, VITE_OIDC_MAX_SESSION_MINUTES: bad }, origin);
+      expect(r.config).toBeNull();
+      expect(r.problem).toMatch(/VITE_OIDC_MAX_SESSION_MINUTES must be a whole number from 5 to 1440/);
+      expect(r.problem).not.toContain(bad === "soon" ? "soon" : "\u0000");
+    }
   });
 
   it.each([
@@ -132,7 +144,7 @@ describe("finishing sign-in", () => {
     const { pending, q } = await started(store);
     const ep = tokenEndpoint(() => ok({ id_token: jwt({ nonce: pending.nonce }) }));
     const r = await completeSignIn(CFG, { code: "CODE-1", state: pending.state, denied: false }, store, ep.fetch, 1_000_500);
-    expect(r).toEqual({ accessToken: "AT-1", expiresInSeconds: 600, returnTo: "#/referrals/S-101" });
+    expect(r).toEqual({ accessToken: "AT-1", expiresInSeconds: 600, returnTo: "#/referrals/S-101", refreshToken: null });
     expect(ep.calls).toHaveLength(1);
     const call = ep.calls[0];
     expect(call?.url).toBe(CFG.tokenUrl);
@@ -226,5 +238,60 @@ describe("signing out", () => {
     expect(logoutLocation(CFG)).toBeNull();
     const url = new URL(logoutLocation({ ...CFG, logoutUrl: "https://idp.example.org/logout" }) ?? "");
     expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: "homereach-web", post_logout_redirect_uri: "https://app.example.org/" });
+  });
+});
+
+describe("refresh tokens", () => {
+  it("returns the refresh token the provider issued, and null when it issued none", async () => {
+    const a = memoryStore();
+    const first = await started(a);
+    const withToken = await completeSignIn(CFG, { code: "c", state: first.pending.state, denied: false }, a, tokenEndpoint(() => ok({ refresh_token: "RT-1" })).fetch, 1_000_100);
+    expect(withToken.refreshToken).toBe("RT-1");
+    const b = memoryStore();
+    const second = await started(b);
+    const without = await completeSignIn(CFG, { code: "c", state: second.pending.state, denied: false }, b, tokenEndpoint(() => ok({ refresh_token: "  " })).fetch, 1_000_100);
+    expect(without.refreshToken).toBeNull();
+  });
+
+  it("renews with the refresh token and the client id only, and takes the replacement the provider sends", async () => {
+    const ep = tokenEndpoint(() => ok({ access_token: "AT-2", refresh_token: "RT-2", expires_in: 300 }));
+    const r = await renewSession(CFG, "RT-1", ep.fetch);
+    expect(r).toEqual({ accessToken: "AT-2", expiresInSeconds: 300, refreshToken: "RT-2" });
+    expect(Object.fromEntries(ep.calls[0]?.body ?? [])).toEqual({ grant_type: "refresh_token", refresh_token: "RT-1", client_id: "homereach-web" });
+    expect(ep.calls[0]?.init).toMatchObject({ method: "POST", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+  });
+
+  it("says no replacement came when the provider does not rotate", async () => {
+    const r = await renewSession(CFG, "RT-1", tokenEndpoint(() => ok()).fetch);
+    expect(r.refreshToken).toBeNull();
+  });
+
+  it.each([
+    [400, true],
+    [401, true],
+    [403, true],
+    [429, false],
+    [500, false],
+    [503, false],
+  ])("a %i from the token endpoint is %s as a refusal", async (status, permanent) => {
+    const e = await renewSession(CFG, "RT-1", tokenEndpoint(() => new Response("{}", { status })).fetch).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(RenewError);
+    expect((e as RenewError).permanent).toBe(permanent);
+  });
+
+  it("treats a network failure as worth retrying, and a malformed or non-bearer reply as a refusal", async () => {
+    const down = vi.fn(async () => {
+      throw new TypeError("offline");
+    }) as unknown as typeof fetch;
+    expect(await renewSession(CFG, "RT", down).catch((x: unknown) => x)).toMatchObject({ permanent: false });
+    expect(await renewSession(CFG, "RT", tokenEndpoint(() => new Response("<html>", { status: 200 })).fetch).catch((x: unknown) => x)).toMatchObject({ permanent: false });
+    expect(await renewSession(CFG, "RT", tokenEndpoint(() => ok({ access_token: "" })).fetch).catch((x: unknown) => x)).toMatchObject({ permanent: true });
+    expect(await renewSession(CFG, "RT", tokenEndpoint(() => ok({ token_type: "mac" })).fetch).catch((x: unknown) => x)).toMatchObject({ permanent: true });
+  });
+
+  it("never puts the refresh token or provider text in the error", async () => {
+    const e = (await renewSession(CFG, "RT-SECRET", tokenEndpoint(() => new Response('{"error":"invalid_grant RT-SECRET"}', { status: 400 })).fetch).catch((x: unknown) => x)) as Error;
+    expect(e.message).not.toContain("RT-SECRET");
+    expect(e.message).not.toContain("invalid_grant");
   });
 });
