@@ -6,6 +6,10 @@ import type {
   BreakGlassGrant,
   BreakGlassRequest,
   Downtime,
+  LeaseGrant,
+  QueuedEvent,
+  Schedule,
+  SyncResponse,
   ReferralDetail,
   ReviewRequest,
   Slots,
@@ -29,6 +33,9 @@ export const ENDPOINTS = {
   breakGlass: { method: "post", path: "/api/v1/access/break-glass" },
   endBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/end" },
   reviewBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/review" },
+  offlineLease: { method: "post", path: "/api/v1/offline/leases" },
+  offlineSchedule: { method: "get", path: "/api/v1/offline/schedule" },
+  offlineSync: { method: "post", path: "/api/v1/offline-sync" },
 } as const;
 
 export class ApiError extends Error {
@@ -123,6 +130,11 @@ export function createClient(opts: ClientOptions) {
     endBreakGlass: (grantId: string) => request<BreakGlassGrant>("post", fillWith(ENDPOINTS.endBreakGlass.path, "grant_id", grantId)),
     reviewBreakGlass: (grantId: string, body: ReviewRequest) =>
       request<BreakGlassGrant>("post", fillWith(ENDPOINTS.reviewBreakGlass.path, "grant_id", grantId), body),
+    offlineLease: (deviceId: string, shiftEnd: string) =>
+      request<LeaseGrant>("post", ENDPOINTS.offlineLease.path, { device_id: deviceId, shift_end: shiftEnd }),
+    offlineSchedule: () => request<Schedule>("get", ENDPOINTS.offlineSchedule.path),
+    offlineSync: (leaseToken: string, deviceId: string, events: QueuedEvent[]) =>
+      request<SyncResponse>("post", ENDPOINTS.offlineSync.path, { lease_token: leaseToken, device_id: deviceId, events }),
   };
 }
 

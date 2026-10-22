@@ -2,12 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createClient, type Client } from "../api/client";
 import { pendingStore } from "../auth/pending";
 import { beginSignIn, completeSignIn, logoutLocation, readCallback, readConfig, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
+import { OfflineQueue } from "../offline/queue";
 
 export type SignInProblem = SignInFailure | "unexpected";
 
 interface SessionValue {
   signedIn: boolean;
   client: Client;
+  /** Offline work queue (memory only). Emptied whenever the session ends: sign-out, expiry, or a refused token. */
+  offline: OfflineQueue;
   /** Development sign-in by pasting a token. Only offered when `devTokenSignIn` is on (development builds). */
   signIn: (token: string) => void;
   signOut: () => void;
@@ -53,6 +56,7 @@ export interface SessionProps {
  *  record in sessionStorage across the redirect to the provider; see `auth/oidc.ts`.) */
 export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = import.meta.env.DEV, navigate = (u) => window.location.assign(u) }: SessionProps) {
   const [vault] = useState(() => new TokenVault());
+  const [offline] = useState(() => new OfflineQueue());
   const [signedIn, setSignedIn] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [problem, setProblem] = useState<SignInProblem | null>(null);
@@ -65,8 +69,9 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     vault.clear();
+    offline.purge(); // the cached visits and anything unsent go with the session
     setSignedIn(false);
-  }, [vault]);
+  }, [vault, offline]);
 
   const accept = useCallback(
     (token: string, expiresInSeconds?: number) => {
@@ -112,10 +117,10 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
     };
     const client = createClient({ getToken: () => vault.get(), onUnauthenticated: clear, fetchImpl });
     return {
-      signedIn, client, signIn, signOut, devTokenSignIn,
+      signedIn, client, offline, signIn, signOut, devTokenSignIn,
       ssoConfigured: config !== null, ssoSettingsProblem: settingsProblem, startSso, completing, problem,
     };
-  }, [vault, signedIn, fetchImpl, clear, accept, config, settingsProblem, navigate, devTokenSignIn, completing, problem]);
+  }, [vault, offline, signedIn, fetchImpl, clear, accept, config, settingsProblem, navigate, devTokenSignIn, completing, problem]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

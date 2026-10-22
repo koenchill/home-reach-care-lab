@@ -2272,6 +2272,51 @@
         "summary": "Issue Lease"
       }
     },
+    "/api/v1/offline/schedule": {
+      "get": {
+        "description": "The caller's own visits for the shift, with the fewest fields the screen needs (`SCHEDULE_FIELDS`: no patient name, address,\ncontact or clinical content). For caching on the device under a lease. Only visits that can still be acted on offline.",
+        "operationId": "offline_schedule_api_v1_offline_schedule_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 18,
+              "maximum": 24,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Offline Schedule Api V1 Offline Schedule Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offline Schedule"
+      }
+    },
     "/api/v1/patients/{patient_ref}/disclosures": {
       "get": {
         "operationId": "disclosures_api_v1_patients__patient_ref__disclosures_get",
