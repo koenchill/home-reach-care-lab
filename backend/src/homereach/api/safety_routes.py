@@ -21,7 +21,7 @@ CtxDep = Annotated[Ctx, Depends(open_ctx)]
 AlertPath = Annotated[str, Path(pattern=r"^sa-[0-9a-f]{12}$")]
 
 
-class CloseIn(BaseModel):
+class SafetyCloseIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     outcome: Literal["safe", "unreachable_escalated", "emergency_called"]
     comment: str = Field(default="", max_length=300, description="What was done and who was reached. No patient identifiers.")
@@ -61,7 +61,7 @@ def acknowledge_alert(alert_id: AlertPath, ctx: CtxDep) -> dict:
 
 
 @router.post("/alerts/{alert_id}/close")
-def close_alert(alert_id: AlertPath, body: CloseIn, ctx: CtxDep) -> dict:
+def close_alert(alert_id: AlertPath, body: SafetyCloseIn, ctx: CtxDep) -> dict:
     """Record the outcome (safe, unreachable and escalated, or emergency services called). It cannot be changed afterwards."""
     ctx.authorize("safety.close", None, PM.OPERATIONS, details={"alert_id": alert_id, "outcome": body.outcome})
     ctx.rate_limit("safety", ctx.app_state.settings.command_rate_per_minute)

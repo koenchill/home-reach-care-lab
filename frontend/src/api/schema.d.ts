@@ -1074,6 +1074,15 @@ export interface components {
             /** Reviewer Id */
             reviewer_id: string;
         };
+        /** CloseIn */
+        CloseIn: {
+            /** Closure Reason */
+            closure_reason: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+        };
         /** EmptyIn */
         EmptyIn: Record<string, never>;
         /** ExperimentIn */
@@ -1254,6 +1263,20 @@ export interface components {
              */
             outcome: "appropriate" | "inappropriate";
         };
+        /** SafetyCloseIn */
+        SafetyCloseIn: {
+            /**
+             * Comment
+             * @description What was done and who was reached. No patient identifiers.
+             * @default
+             */
+            comment: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "safe" | "unreachable_escalated" | "emergency_called";
+        };
         /** StartIn */
         StartIn: {
             /** Approval Ref */
@@ -1311,29 +1334,6 @@ export interface components {
             rationale: string;
             /** Source Ref */
             source_ref: string;
-        };
-        /** CloseIn */
-        homereach__api__routes__CloseIn: {
-            /** Closure Reason */
-            closure_reason: string;
-            /** Expected Version */
-            expected_version: number;
-            /** Rationale */
-            rationale: string;
-        };
-        /** CloseIn */
-        homereach__api__safety_routes__CloseIn: {
-            /**
-             * Comment
-             * @description What was done and who was reached. No patient identifiers.
-             * @default
-             */
-            comment: string;
-            /**
-             * Outcome
-             * @enum {string}
-             */
-            outcome: "safe" | "unreachable_escalated" | "emergency_called";
         };
     };
     responses: never;
@@ -2599,7 +2599,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["homereach__api__routes__CloseIn"];
+                "application/json": components["schemas"]["CloseIn"];
             };
         };
         responses: {
@@ -2831,7 +2831,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["homereach__api__safety_routes__CloseIn"];
+                "application/json": components["schemas"]["SafetyCloseIn"];
             };
         };
         responses: {

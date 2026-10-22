@@ -234,6 +234,34 @@
         "title": "ClinicalClearIn",
         "type": "object"
       },
+      "CloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "closure_reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Closure Reason",
+            "type": "string"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "closure_reason",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "CloseIn",
+        "type": "object"
+      },
       "EmptyIn": {
         "additionalProperties": false,
         "properties": {},
@@ -665,6 +693,32 @@
         "title": "ReviewIn",
         "type": "object"
       },
+      "SafetyCloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "default": "",
+            "description": "What was done and who was reached. No patient identifiers.",
+            "maxLength": 300,
+            "title": "Comment",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "safe",
+              "unreachable_escalated",
+              "emergency_called"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "SafetyCloseIn",
+        "type": "object"
+      },
       "StartIn": {
         "additionalProperties": false,
         "properties": {
@@ -841,60 +895,6 @@
           "rationale"
         ],
         "title": "VerificationIn",
-        "type": "object"
-      },
-      "homereach__api__routes__CloseIn": {
-        "additionalProperties": false,
-        "properties": {
-          "closure_reason": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Closure Reason",
-            "type": "string"
-          },
-          "expected_version": {
-            "title": "Expected Version",
-            "type": "integer"
-          },
-          "rationale": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Rationale",
-            "type": "string"
-          }
-        },
-        "required": [
-          "closure_reason",
-          "rationale",
-          "expected_version"
-        ],
-        "title": "CloseIn",
-        "type": "object"
-      },
-      "homereach__api__safety_routes__CloseIn": {
-        "additionalProperties": false,
-        "properties": {
-          "comment": {
-            "default": "",
-            "description": "What was done and who was reached. No patient identifiers.",
-            "maxLength": 300,
-            "title": "Comment",
-            "type": "string"
-          },
-          "outcome": {
-            "enum": [
-              "safe",
-              "unreachable_escalated",
-              "emergency_called"
-            ],
-            "title": "Outcome",
-            "type": "string"
-          }
-        },
-        "required": [
-          "outcome"
-        ],
-        "title": "CloseIn",
         "type": "object"
       }
     }
@@ -2590,7 +2590,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/homereach__api__routes__CloseIn"
+                "$ref": "#/components/schemas/CloseIn"
               }
             }
           },
@@ -2903,7 +2903,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/homereach__api__safety_routes__CloseIn"
+                "$ref": "#/components/schemas/SafetyCloseIn"
               }
             }
           },
