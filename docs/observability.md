@@ -26,11 +26,11 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `audit_chain_integrity` | `homereach_audit_chain_failures`, `homereach_audit_chain_verified_seq` | New records each scrape; a full pass every 6 hours. A failure is latched until restart |
 | `break_glass_review_overdue` | `homereach_break_glass_reviews_overdue` (also `homereach_break_glass_grants_total`, `homereach_break_glass_uses_total`) | Grants not reviewed within 72 hours of ending (ID-4). The counters give a real-time signal that emergency access was taken or used |
 | `recovery_epoch_behind` | `homereach_recovery_epoch_behind`, `homereach_recovery_epoch_stored` | 1 when the database epoch is below the configured floor or below one this process has already seen (a restore not yet fenced). The high-water mark is in memory, so a restart forgets it; the floor is the durable guard |
-| `missed_checkout_alerts` | **none** | Safety alerts exist only in memory (`domain/safety.py`). There is nothing durable to count. This is a known gap |
+| `missed_checkout_alerts` | `homereach_safety_alerts_overdue` (also `homereach_safety_alerts_raised_total`) | Alerts not acknowledged within the primary window (10 minutes after planned end plus grace), **plus** visits still checked in past that point that have no alert row yet, so it does not depend on anyone having looked. Counts only; nobody is paged until the alert manager is wired (H2.1) |
 
 `homereach_sli_measured{sli="..."}` is 1 or 0 for every SLI. **A 0 means "not measured", never "healthy".** The model SLIs read 0
-while scoring is off, `source_freshness_p95` reads 0 until an ingest source exists, and `missed_checkout_alerts` reads 0 permanently
-until it has a store. The `SliUnmeasured` alert covers only the SLIs that should always be measured.
+while scoring is off and `source_freshness_p95` reads 0 until an ingest source exists. The `SliUnmeasured` alert covers only the SLIs
+that should always be measured, which now includes `missed_checkout_alerts`.
 
 ## How the database numbers are produced
 
