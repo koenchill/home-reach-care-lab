@@ -11,6 +11,7 @@ import { useLoad } from "../state/useLoad";
 const when = (iso: string | null): string => (iso ? formatDateTime(iso) : t("common.none"));
 
 function principalStatus(p: AccessPrincipal): string {
+  if (p.suspended && p.restore_requested_by) return t("access.status.restorePending", { by: p.restore_requested_by });
   if (p.suspended) return t("access.status.suspended");
   if (p.dormant) return t("access.status.dormant");
   return t("access.status.active");
@@ -86,7 +87,9 @@ export function AccessReview() {
             setReviewing(null);
           }}
           onSuspend={(subject, reason) => run(() => client.suspend(subject, reason).then(() => t("access.suspended", { subject })))}
-          onRestore={(subject) => run(() => client.restore(subject).then(() => t("access.restored", { subject })))}
+          onRestore={(subject) => run(() => client.restore(subject).then(() => t("access.restoreAsked", { subject })))}
+          onApproveRestore={(subject) => run(() => client.approveRestore(subject).then(() => t("access.restored", { subject })))}
+          onCancelRestore={(subject) => run(() => client.cancelRestore(subject).then(() => t("access.restoreCancelled", { subject })))}
           onEnd={(id) => run(() => client.endBreakGlass(id).then(() => t("access.ended", { id })))}
           onReview={(id, outcome, comment) => run(() => client.reviewBreakGlass(id, { outcome, comment }).then(() => t("access.reviewed", { id })))}
           onAttest={(comment) => run(() => client.attest(report.data.digest, comment).then((a) => t("access.attested", { id: a.id })))}
@@ -106,6 +109,8 @@ interface ReportProps {
   onCancel: () => void;
   onSuspend: (subject: string, reason: string) => Promise<void>;
   onRestore: (subject: string) => Promise<void>;
+  onApproveRestore: (subject: string) => Promise<void>;
+  onCancelRestore: (subject: string) => Promise<void>;
   onEnd: (id: string) => Promise<void>;
   onReview: (id: string, outcome: "appropriate" | "inappropriate", comment: string) => Promise<void>;
   onAttest: (comment: string) => Promise<void>;
@@ -149,7 +154,16 @@ function Report(p: ReportProps) {
               <td>{when(s.last_seen_at)}</td>
               <td>{principalStatus(s)}</td>
               <td>
-                {s.suspended ? (
+                {s.suspended && s.restore_requested_by ? (
+                  <>
+                    <button type="button" disabled={p.disabled} onClick={() => void p.onApproveRestore(s.subject)}>
+                      {t("access.restore.approve", { subject: s.subject })}
+                    </button>{" "}
+                    <button type="button" disabled={p.disabled} onClick={() => void p.onCancelRestore(s.subject)}>
+                      {t("access.restore.cancel", { subject: s.subject })}
+                    </button>
+                  </>
+                ) : s.suspended ? (
                   <button type="button" disabled={p.disabled} onClick={() => void p.onRestore(s.subject)}>
                     {t("access.restore", { subject: s.subject })}
                   </button>

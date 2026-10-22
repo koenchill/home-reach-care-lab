@@ -1146,7 +1146,8 @@
     },
     "/api/v1/access/subjects/{subject}/restore": {
       "post": {
-        "operationId": "restore_subject_api_v1_access_subjects__subject__restore_post",
+        "description": "First of two steps to let a suspended subject back in. They stay suspended until a different administrator approves.",
+        "operationId": "request_restore_subject_api_v1_access_subjects__subject__restore_post",
         "parameters": [
           {
             "in": "path",
@@ -1165,7 +1166,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Restore Subject Api V1 Access Subjects  Subject  Restore Post",
+                  "title": "Response Request Restore Subject Api V1 Access Subjects  Subject  Restore Post",
                   "type": "object"
                 }
               }
@@ -1183,7 +1184,99 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Restore Subject",
+        "summary": "Request Restore Subject",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/subjects/{subject}/restore/approve": {
+      "post": {
+        "description": "Second step, by an administrator other than the one who asked. Only this lets the subject back in.",
+        "operationId": "approve_restore_subject_api_v1_access_subjects__subject__restore_approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Approve Restore Subject Api V1 Access Subjects  Subject  Restore Approve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Restore Subject",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/subjects/{subject}/restore/cancel": {
+      "post": {
+        "description": "Withdraw or decline a waiting restoration. The subject stays suspended.",
+        "operationId": "cancel_restore_subject_api_v1_access_subjects__subject__restore_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Restore Subject Api V1 Access Subjects  Subject  Restore Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Restore Subject",
         "tags": [
           "access governance"
         ]

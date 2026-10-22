@@ -34,6 +34,7 @@ OBSERVE_EVERY = timedelta(minutes=15)  # how often a subject's "last seen" is wr
 DORMANT_AFTER = timedelta(days=90)
 ATTEST_EVERY = timedelta(days=90)
 REVIEW_WITHIN = timedelta(hours=72)  # after a grant ends, someone else must have reviewed it by then
+RESTORE_REQUEST_VALID = timedelta(days=7)  # a request to restore a suspended subject waits this long for a second administrator
 DEFAULT_MINUTES, MIN_MINUTES = 60, 5
 MAX_GRANTS_PER_DAY = 3
 USES_SHOWN = 50
@@ -216,14 +217,60 @@ def suspend(session: Session, sink: SqlAuditSink, principal: PM.Principal, subje
     return row
 
 
-def restore(session: Session, sink: SqlAuditSink, principal: PM.Principal, subject: str, correlation_id: str) -> M.AccessSubject:
+def _suspended(session: Session, principal: PM.Principal, subject: str) -> M.AccessSubject:
     row = session.get(M.AccessSubject, (principal.tenant_id, subject))
     if row is None or not row.suspended:
         raise _conflict("this subject is not suspended")
-    row.suspended = False
+    return row
+
+
+def pending_restore(row: M.AccessSubject, now: datetime) -> bool:
+    """A request waits for a second administrator, and only for `RESTORE_REQUEST_VALID`: an old request is not approved by habit."""
+    return bool(row.suspended and row.restore_requested_by and row.restore_requested_at
+                and now - row.restore_requested_at <= RESTORE_REQUEST_VALID)
+
+
+def request_restore(session: Session, sink: SqlAuditSink, principal: PM.Principal, subject: str, now: datetime,
+                    correlation_id: str) -> M.AccessSubject:
+    """First of two steps. The subject stays suspended. A different access administrator must approve."""
+    row = _suspended(session, principal, subject)
+    if pending_restore(row, now):
+        raise _conflict("a restoration for this subject is already waiting for a second administrator")
+    row.restore_requested_by, row.restore_requested_at = principal.subject, now
+    session.flush()
+    _audit(sink, session, principal.subject, principal.tenant_id, "access.subject.restore.request", correlation_id,
+           object_=f"subject:{subject}", purpose=PM.ADMIN, details={})
+    return row
+
+
+def approve_restore(session: Session, sink: SqlAuditSink, principal: PM.Principal, subject: str, now: datetime,
+                    correlation_id: str) -> M.AccessSubject:
+    """Second step, by someone other than the person who asked. Only now is the subject let back in."""
+    row = _suspended(session, principal, subject)
+    if not pending_restore(row, now):
+        raise _conflict("nobody has asked to restore this subject, or the request has expired: ask again")
+    if row.restore_requested_by == principal.subject:
+        raise _denied("a different administrator must approve this restoration")
+    if subject == principal.subject:
+        raise _denied("you cannot approve your own restoration")
+    requested_by = row.restore_requested_by
+    row.suspended, row.restore_requested_by, row.restore_requested_at = False, None, None
     session.flush()
     _audit(sink, session, principal.subject, principal.tenant_id, "access.subject.restore", correlation_id, object_=f"subject:{subject}",
-           purpose=PM.ADMIN, details={})
+           purpose=PM.ADMIN, details={"requested_by": requested_by})
+    return row
+
+
+def cancel_restore(session: Session, sink: SqlAuditSink, principal: PM.Principal, subject: str, now: datetime,
+                   correlation_id: str) -> M.AccessSubject:
+    """Withdraw or decline a restoration that is waiting. Either administrator can; the subject stays suspended."""
+    row = _suspended(session, principal, subject)
+    if not pending_restore(row, now):
+        raise _conflict("nobody has asked to restore this subject, or the request has expired")
+    row.restore_requested_by, row.restore_requested_at = None, None
+    session.flush()
+    _audit(sink, session, principal.subject, principal.tenant_id, "access.subject.restore.cancel", correlation_id,
+           object_=f"subject:{subject}", purpose=PM.ADMIN, details={})
     return row
 
 
@@ -274,6 +321,8 @@ def build_report(session: Session, tenant: str, now: datetime, since_days: int =
             "first_seen_at": _iso(s.first_seen_at), "last_seen_at": _iso(s.last_seen_at),
             "dormant": (not s.suspended) and (s.last_seen_at is None or now - s.last_seen_at > DORMANT_AFTER),
             "suspended": bool(s.suspended), "suspended_at": _iso(s.suspended_at), "suspended_by": s.suspended_by,
+            "restore_requested_by": s.restore_requested_by if pending_restore(s, now) else None,
+            "restore_requested_at": _iso(s.restore_requested_at) if pending_restore(s, now) else None,
         })
     cutoff = now - timedelta(days=since_days)
     grants = session.execute(select(M.AccessGrant).where(

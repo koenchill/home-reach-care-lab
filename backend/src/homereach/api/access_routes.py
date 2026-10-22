@@ -86,10 +86,28 @@ def suspend_subject(subject: SubjectPath, body: SuspendIn, ctx: CtxDep) -> dict:
 
 
 @router.post("/subjects/{subject}/restore")
-def restore_subject(subject: SubjectPath, ctx: CtxDep) -> dict:
+def request_restore_subject(subject: SubjectPath, ctx: CtxDep) -> dict:
+    """First of two steps to let a suspended subject back in. They stay suspended until a different administrator approves."""
     ctx.authorize("access.subject.restore", None, PM.ADMIN, details={"subject": subject})
-    row = access.restore(ctx.session, ctx.app_state.audit_sink, ctx.principal, subject, ctx.correlation_id)
+    row = access.request_restore(ctx.session, ctx.app_state.audit_sink, ctx.principal, subject, ctx.now, ctx.correlation_id)
+    return {"subject": row.subject, "suspended": True, "restore_state": "pending_approval", "requested_by": row.restore_requested_by,
+            "valid_until": (ctx.now + access.RESTORE_REQUEST_VALID).isoformat()}
+
+
+@router.post("/subjects/{subject}/restore/approve")
+def approve_restore_subject(subject: SubjectPath, ctx: CtxDep) -> dict:
+    """Second step, by an administrator other than the one who asked. Only this lets the subject back in."""
+    ctx.authorize("access.subject.restore.approve", None, PM.ADMIN, details={"subject": subject})
+    row = access.approve_restore(ctx.session, ctx.app_state.audit_sink, ctx.principal, subject, ctx.now, ctx.correlation_id)
     return {"subject": row.subject, "suspended": False}
+
+
+@router.post("/subjects/{subject}/restore/cancel")
+def cancel_restore_subject(subject: SubjectPath, ctx: CtxDep) -> dict:
+    """Withdraw or decline a waiting restoration. The subject stays suspended."""
+    ctx.authorize("access.subject.restore.cancel", None, PM.ADMIN, details={"subject": subject})
+    row = access.cancel_restore(ctx.session, ctx.app_state.audit_sink, ctx.principal, subject, ctx.now, ctx.correlation_id)
+    return {"subject": row.subject, "suspended": True, "restore_state": "none"}
 
 
 @router.get("/review-report")

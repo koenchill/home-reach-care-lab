@@ -114,6 +114,9 @@ export interface AccessPrincipal {
   suspended: boolean;
   suspended_at: string | null;
   suspended_by: string | null;
+  /** Set while a restoration waits for a second administrator. */
+  restore_requested_by: string | null;
+  restore_requested_at: string | null;
 }
 
 export interface AccessReport {
@@ -146,6 +149,8 @@ export interface AccessReport {
 export interface SubjectState {
   subject: string;
   suspended: boolean;
+  restore_state?: "pending_approval" | "none";
+  requested_by?: string | null;
   note?: string;
 }
 
