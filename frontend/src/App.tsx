@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { OfflineBanner, SyntheticBanner } from "./components/Banners";
+import { OfflineStrip } from "./components/OfflineStrip";
 import { t } from "./i18n";
 import { AccessReview } from "./pages/AccessReview";
 import { Downtime } from "./pages/Downtime";
 import { EmergencyAccess } from "./pages/EmergencyAccess";
+import { MyVisits } from "./pages/MyVisits";
 import { ReferralDetail } from "./pages/ReferralDetail";
 import { SignIn } from "./pages/SignIn";
 import { Workspace } from "./pages/Workspace";
@@ -32,6 +34,7 @@ export function App() {
   else if (hash === "#/downtime") page = <Downtime />;
   else if (hash === "#/access") page = <AccessReview />;
   else if (hash === "#/emergency-access") page = <EmergencyAccess />;
+  else if (hash === "#/visits") page = <MyVisits />;
   else page = <Workspace />;
 
   return (
@@ -42,11 +45,12 @@ export function App() {
       <header>
         <SyntheticBanner />
         <OfflineBanner online={online} />
+        {signedIn && <OfflineStrip />}
         <div className="bar">
           <span className="brand">{t("app.title")}</span>
           {signedIn && (
             <nav aria-label={t("app.nav.label")}>
-              <a href="#/">{t("nav.workspace")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a>{" "}
+              <a href="#/">{t("nav.workspace")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a>{" "}
               <a href="#/emergency-access">{t("nav.emergency")}</a>{" "}
               <button type="button" onClick={signOut}>
                 {t("nav.signOut")}

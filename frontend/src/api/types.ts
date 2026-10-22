@@ -156,3 +156,52 @@ export interface Attestation {
   report_digest: string;
   audit_seq: number | null;
 }
+
+// Offline work (INT-7). The schedule carries the fewest fields the screen needs; the queue keeps no more than these.
+export type OfflineAction = "check_in" | "check_out" | "visit_note";
+
+export interface LeaseGrant {
+  lease_token: string;
+  expires_at: string;
+  allowed_actions: string[];
+  denied_actions: string[];
+}
+
+export interface Visit {
+  appointment_id: string;
+  referral_id: string;
+  start: string;
+  end: string;
+  state: string;
+  assignment_version: number;
+}
+
+export interface Schedule {
+  generated_at: string;
+  fields: string[];
+  visits: Visit[];
+}
+
+export interface QueuedEvent {
+  client_event_id: string;
+  action: OfflineAction;
+  appointment_id: string;
+  occurred_at: string;
+  base_assignment_version: number;
+  payload: { text?: string };
+}
+
+export interface SyncResult {
+  client_event_id: string;
+  status: "accepted" | "accepted_unverified" | "conflict" | "rejected";
+  code: string | null;
+  detail: string;
+  occurred_at: string;
+  requires_reauth: boolean;
+  applied: boolean;
+}
+
+export interface SyncResponse {
+  results: SyncResult[];
+  policy: string;
+}

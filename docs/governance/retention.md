@@ -13,7 +13,7 @@ period and what the code already does; it deliberately invents no durations.
 | Experiment assignments and interventions | database | _to be set; follows ethics decision_ | statistician | Append-only. A referral with any experiment record is never purged by the job (`research_records`) |
 | Downtime export / paper log | paper or file | _to be set (short)_ | operations | Not stored by the app; destroy after back-entry |
 | Browser data | client | none | platform | Token in memory only; `no-store` on every response; storage APIs banned by lint |
-| Offline data | client lease | lease length | clinical lead | Server side: whitelisted fields and expiring lease (`domain.offline`). Client-side purge on expiry/sign-out is not built: the UI keeps nothing offline yet |
+| Offline data | client lease | lease length | clinical lead | Server side: whitelisted fields and expiring lease (`domain.offline`). Client side: the offline queue (`#/visits`) is in memory only and is emptied on sign-out, session expiry or a refused token; cached visits go at lease end, and unsent events are kept until sent. Nothing is written to browser storage. A store that survives a reload is not built and needs this table revisited first |
 | Logs and telemetry | observability | _to be set_ | platform | Redaction tests; no identifiers in logs |
 
 ## Rules
