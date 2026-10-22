@@ -1,6 +1,6 @@
 # Runbook: backup, restore and recovery fencing
 
-Status: **draft, unapproved. No restore has ever been performed (H2.2 Open).** RPO/RTO are **not decided** (H0.8); the values
+Status: **draft, unapproved. No restore has ever been performed in a real environment (H2.2 Open);** a rehearsal on throwaway containers runs in CI (below). RPO/RTO are **not decided** (H0.8); the values
 below are blanks for the platform owner, not targets engineering has chosen.
 
 | Item | Value |
@@ -58,6 +58,22 @@ is lost on restart). The floor from your deployment records is the durable guard
 Accept writes on a stale replica; start workers before fencing; restore over unpreserved evidence; mark the restore verified
 without the audit-chain check.
 
+## Rehearsal in CI (not the drill)
+
+`scripts/restore-drill.ps1` walks the steps above on every build, against the built image and a throwaway PostgreSQL: back up with
+`pg_dump` (custom format), keep writing and advance the epoch, stop everything and keep the damaged database, restore with
+`pg_restore` into a brand new database, then check that the schema is at head, the audit chain verifies end to end, the restored
+database holds exactly what the backup held (same chain head, nothing newer), row-level security is still forced on every tenant
+table, and that an API started with the floor reports the epoch as behind until it is advanced once. It also damages the restored
+chain to show the check can fail. Run it yourself with `./scripts/restore-drill.ps1` (needs Docker).
+
+What it proves is that the procedure and tooling work against real processes. What it does **not** prove: backups from the chosen
+backup service, point-in-time recovery, restore at production size or under traffic, that anyone can do this from the runbook under
+pressure, or any RPO or RTO (it prints its timings for a few hundred rows; they mean nothing for sizing). It also records one limit
+honestly: an API started with no floor and no memory of the lost epoch reports `ok`, which is why the floor from your deployment records
+is required.
+
 ## Drill record (to complete)
 
-Measured restore time, data-loss window, defects found, owner sign-off. **Empty.**
+Measured restore time, data-loss window, defects found, owner sign-off. **Empty.** The CI rehearsal above does not fill this in: the
+record is for a drill in the target environment, run by the people who would do it for real.
