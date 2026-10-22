@@ -693,6 +693,32 @@
         "title": "ReviewIn",
         "type": "object"
       },
+      "SafetyCloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "default": "",
+            "description": "What was done and who was reached. No patient identifiers.",
+            "maxLength": 300,
+            "title": "Comment",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "safe",
+              "unreachable_escalated",
+              "emergency_called"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "SafetyCloseIn",
+        "type": "object"
+      },
       "StartIn": {
         "additionalProperties": false,
         "properties": {
@@ -2785,6 +2811,132 @@
           }
         },
         "summary": "Add Verification"
+      }
+    },
+    "/api/v1/safety/alerts": {
+      "get": {
+        "description": "Open alerts (oldest first) then those closed in the last 7 days. Any checked-in visit that is past its planned end plus grace\nand has no alert yet is recorded as one first, so the list is complete the moment someone looks.",
+        "operationId": "list_alerts_api_v1_safety_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Alerts Api V1 Safety Alerts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Alerts",
+        "tags": [
+          "lone-worker safety"
+        ]
+      }
+    },
+    "/api/v1/safety/alerts/{alert_id}/acknowledge": {
+      "post": {
+        "description": "Say that you have taken this alert and are acting on it. The first acknowledgement stands.",
+        "operationId": "acknowledge_alert_api_v1_safety_alerts__alert_id__acknowledge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "pattern": "^sa-[0-9a-f]{12}$",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Acknowledge Alert Api V1 Safety Alerts  Alert Id  Acknowledge Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge Alert",
+        "tags": [
+          "lone-worker safety"
+        ]
+      }
+    },
+    "/api/v1/safety/alerts/{alert_id}/close": {
+      "post": {
+        "description": "Record the outcome (safe, unreachable and escalated, or emergency services called). It cannot be changed afterwards.",
+        "operationId": "close_alert_api_v1_safety_alerts__alert_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "pattern": "^sa-[0-9a-f]{12}$",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SafetyCloseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Close Alert Api V1 Safety Alerts  Alert Id  Close Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Alert",
+        "tags": [
+          "lone-worker safety"
+        ]
       }
     },
     "/api/v1/schedule-proposals": {

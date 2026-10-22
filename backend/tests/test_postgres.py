@@ -213,6 +213,31 @@ def test_shared_rate_limit_holds_across_instances_atomically_and_under_row_level
         assert (n > 0) == expect_rows, (tenant, n)
 
 
+def test_lone_worker_alerts_work_on_postgres_and_are_row_level_secured(pg):
+    from datetime import timedelta
+
+    from .test_safety_alerts import GRACE, alerts, checked_in
+
+    with pg.connect() as c:
+        row = c.exec_driver_sql("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname='safety_alert'").one()
+    assert tuple(row) == (True, True)
+    e = Env(url=PG_URL)
+    e.init()
+    visit = checked_in(e)
+    e.now = visit["end"] + GRACE + timedelta(minutes=1)
+    (a,) = alerts(e)
+    assert [x["id"] for x in alerts(e)] == [a["id"]]  # looking again raises nothing new
+    assert e.call("POST", f"/safety/alerts/{a['id']}/close", "oncall", json={"outcome": "safe"}).status_code == 200
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        with pg.begin() as c:
+            c.exec_driver_sql("SET LOCAL ROLE app_rls")
+            if tenant:
+                c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+            n = c.execute(text("SELECT count(*) FROM safety_alert")).scalar()
+        assert (n > 0) == expect_rows, (tenant, n)
+
+
 def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
     e = Env(url=PG_URL)
     e.init()

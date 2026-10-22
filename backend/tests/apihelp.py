@@ -25,6 +25,7 @@ USERS = {
     "clin2": ("clin-2", ["field_clinician"]),
     "sci": ("sci-1", ["applied_scientist"]),
     "ops": ("ops-1", ["operations_leader"]),
+    "oncall": ("oncall-1", ["on_call_supervisor"]),
     "audit": ("aud-1", ["auditor"]),
     "priv": ("priv-1", ["privacy_officer"]),
     "admin": ("admin-1", ["platform_admin"]),
