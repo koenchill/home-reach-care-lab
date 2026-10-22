@@ -9,6 +9,8 @@ header { border-bottom: 1px solid #767676; }
 .banner { padding: 0.5rem 1rem; text-align: center; font-weight: 600; }
 .banner-synthetic { background: #fff3bf; color: #4a3b00; }
 .banner-offline { background: #7a1020; color: #fff; }
+.banner-safety { background: #7a1020; color: #fff; }
+.banner-safety a { color: #fff; }
 table { border-collapse: collapse; width: 100%; }
 caption { text-align: left; font-weight: 600; padding: 0.25rem 0; }
 th, td { border: 1px solid #767676; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SafetyAlert, SafetyAlerts } from "../api/types";
-import { err, expectNoA11yViolations, mockFetch, setOnline, signedInApp } from "../test/helpers";
+import { WORKSPACE, err, expectNoA11yViolations, mockFetch, setOnline, signedInApp } from "../test/helpers";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -151,5 +151,70 @@ describe("safety alerts", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText("There are no open alerts.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("safety alert strip on other pages", () => {
+  const WORKSPACE_ROUTE = { "GET /api/v1/workspace": { body: WORKSPACE } };
+
+  it("tells a responder on any page how many alerts are open and how many nobody has acknowledged, with a link", async () => {
+    const m = mockFetch({
+      ...WORKSPACE_ROUTE,
+      [LIST]: list([alert(), alert({ id: "sa-000000000002", state: "acknowledged", level: "acknowledged", acknowledged_by: "oncall-1" }), alert({ id: "sa-000000000003", state: "closed", level: "closed" })]),
+    });
+    await signedInApp(m.fetch, "#/");
+    const strip = await screen.findByText("Open safety alerts: 2. Not yet acknowledged: 1.");
+    expect(strip.closest("[role=alert]")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Open safety alerts" })).toHaveAttribute("href", "#/safety");
+    await expectNoA11yViolations();
+  });
+
+  it("says nothing when the person may not see alerts, and does not ask again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let asked = 0;
+      const m = mockFetch({ ...WORKSPACE_ROUTE, [LIST]: () => (++asked, err(403, "authorization_denied")) });
+      await signedInApp(m.fetch, "#/");
+      await screen.findByRole("table", { name: "Open referrals" });
+      await waitFor(() => expect(asked).toBe(1));
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(asked).toBe(1);
+      expect(screen.queryByRole("link", { name: "Open safety alerts" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Open safety alerts:|safety alert list could not/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows nothing when the list is current and empty", async () => {
+    const m = mockFetch({ ...WORKSPACE_ROUTE, [LIST]: list([]) });
+    await signedInApp(m.fetch, "#/");
+    await screen.findByRole("table", { name: "Open referrals" });
+    await waitFor(() => expect(m.calls.some((c) => c.url.endsWith("/safety/alerts"))).toBe(true));
+    expect(screen.queryByRole("link", { name: "Open safety alerts" })).not.toBeInTheDocument();
+  });
+
+  it("warns that it may be out of date when a responder's list cannot be refreshed, and keeps the last counts", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let n = 0;
+      const m = mockFetch({ ...WORKSPACE_ROUTE, [LIST]: () => (++n === 1 ? list([alert()]) : err(503, "unavailable")) });
+      await signedInApp(m.fetch, "#/");
+      await screen.findByText("Open safety alerts: 1. Not yet acknowledged: 1.");
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await screen.findByText(/safety alert list could not be refreshed and may be out of date/)).toBeInTheDocument();
+      expect(screen.getByText("Open safety alerts: 1. Not yet acknowledged: 1.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is not shown on the alerts page, which shows the list itself, and does not poll twice there", async () => {
+    let n = 0;
+    const m = mockFetch({ [LIST]: () => (++n, list([alert()])) });
+    await signedInApp(m.fetch, "#/safety");
+    await screen.findByRole("table", { name: "Safety alerts" });
+    expect(screen.queryByRole("link", { name: "Open safety alerts" })).not.toBeInTheDocument();
+    expect(n).toBe(1);
   });
 });
