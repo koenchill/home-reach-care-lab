@@ -1,6 +1,7 @@
 /** Browser side of OIDC sign-in: authorization code with PKCE, as a public client (no client secret exists in the browser).
  *
- *  What is and is not kept. The access token goes to the caller and is held in memory only. The one thing written to browser
+ *  What is and is not kept. The access token, and a refresh token if the provider issues one, go to the caller and are held in memory
+ *  only (never storage, a URL or a log); renewal uses the refresh token and takes the provider's replacement (rotation) when it sends one. The one thing written to browser
  *  storage is the short-lived "pending" record (PKCE verifier, state, nonce, where to return to), in sessionStorage, because a
  *  full-page redirect to the provider loses memory. It holds no credential, is removed the moment the provider sends the user
  *  back (whether or not sign-in succeeds), and expires after ten minutes. The id token is read once for its nonce and dropped.
@@ -16,6 +17,9 @@ export interface OidcConfig {
   scope: string;
   audience: string | null;
   logoutUrl: string | null;
+  /** The longest a person stays signed in by quiet renewal, counted from the interactive sign-in. Only matters when the provider
+   *  issues a refresh token (scope `offline_access` at most providers). */
+  maxSessionMs: number;
 }
 
 export type SignInFailure = "denied" | "expired" | "mismatch" | "exchange" | "network";
@@ -37,10 +41,28 @@ export interface SignedIn {
   accessToken: string;
   expiresInSeconds: number;
   returnTo: string | null;
+  /** Present only if the provider issued one. The caller keeps it in memory and nowhere else. */
+  refreshToken: string | null;
+}
+
+export interface Renewed {
+  accessToken: string;
+  expiresInSeconds: number;
+  /** The provider's replacement (rotation), or null if it sent none and the old one stays in use. */
+  refreshToken: string | null;
+}
+
+/** `permanent` means the provider refused the refresh token (expired, revoked, already used): stop trying. Otherwise try again. */
+export class RenewError extends Error {
+  constructor(public readonly permanent: boolean) {
+    super(permanent ? "renewal refused" : "renewal failed");
+    this.name = "RenewError";
+  }
 }
 
 export const PENDING_KEY = "hr.oidc.pending";
 export const PENDING_TTL_MS = 10 * 60 * 1000;
+export const DEFAULT_MAX_SESSION_MINUTES = 8 * 60;
 const DEFAULT_EXPIRES_IN = 900; // used only if the provider omits expires_in; the API's own expiry check is what really ends a session
 const SAFE_RETURN = /^#\/[A-Za-z0-9/_\-.~%]*$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -63,7 +85,7 @@ function checkUrl(name: string, value: string): string | null {
  *  Partly set or malformed settings are reported by name, never echoing values, and sign-in stays off. */
 export function readConfig(env: Env, origin: string): { config: OidcConfig | null; problem: string | null } {
   const get = (k: string) => (env[`VITE_OIDC_${k}`] ?? "").trim();
-  const any = ["AUTHORIZE_URL", "TOKEN_URL", "CLIENT_ID", "REDIRECT_URI", "SCOPE", "AUDIENCE", "LOGOUT_URL"].some((k) => get(k));
+  const any = ["AUTHORIZE_URL", "TOKEN_URL", "CLIENT_ID", "REDIRECT_URI", "SCOPE", "AUDIENCE", "LOGOUT_URL", "MAX_SESSION_MINUTES"].some((k) => get(k));
   if (!any) return { config: null, problem: null };
   const missing = ["AUTHORIZE_URL", "TOKEN_URL", "CLIENT_ID"].filter((k) => !get(k));
   if (missing.length) return { config: null, problem: `missing ${missing.map((k) => `VITE_OIDC_${k}`).join(", ")}` };
@@ -77,8 +99,14 @@ export function readConfig(env: Env, origin: string): { config: OidcConfig | nul
   if (problem) return { config: null, problem };
   const scope = get("SCOPE") || "openid";
   if (!scope.split(/\s+/).includes("openid")) return { config: null, problem: "VITE_OIDC_SCOPE must include openid" };
+  const rawMax = get("MAX_SESSION_MINUTES");
+  const maxMinutes = rawMax ? Number(rawMax) : DEFAULT_MAX_SESSION_MINUTES;
+  if (!Number.isInteger(maxMinutes) || maxMinutes < 5 || maxMinutes > 24 * 60) return { config: null, problem: "VITE_OIDC_MAX_SESSION_MINUTES must be a whole number from 5 to 1440" };
   return {
-    config: { authorizeUrl: get("AUTHORIZE_URL"), tokenUrl: get("TOKEN_URL"), clientId: get("CLIENT_ID"), redirectUri, scope, audience: get("AUDIENCE") || null, logoutUrl },
+    config: {
+      authorizeUrl: get("AUTHORIZE_URL"), tokenUrl: get("TOKEN_URL"), clientId: get("CLIENT_ID"), redirectUri, scope, audience: get("AUDIENCE") || null, logoutUrl,
+      maxSessionMs: maxMinutes * 60_000,
+    },
     problem: null,
   };
 }
@@ -188,7 +216,7 @@ export async function completeSignIn(cfg: OidcConfig, cb: Callback, store: Stora
     throw new SignInError("network");
   }
   if (!res.ok) throw new SignInError("exchange");
-  let json: { access_token?: unknown; token_type?: unknown; expires_in?: unknown; id_token?: unknown };
+  let json: { access_token?: unknown; token_type?: unknown; expires_in?: unknown; id_token?: unknown; refresh_token?: unknown };
   try {
     json = (await res.json()) as typeof json;
   } catch {
@@ -201,7 +229,39 @@ export async function completeSignIn(cfg: OidcConfig, cb: Callback, store: Stora
     if (n === null || !sameValue(n, pending.nonce)) throw new SignInError("mismatch");
   }
   const expiresIn = typeof json.expires_in === "number" && json.expires_in > 0 ? Math.floor(json.expires_in) : DEFAULT_EXPIRES_IN;
-  return { accessToken: json.access_token, expiresInSeconds: expiresIn, returnTo: pending.returnTo };
+  const refreshToken = typeof json.refresh_token === "string" && json.refresh_token.trim() ? json.refresh_token : null;
+  return { accessToken: json.access_token, expiresInSeconds: expiresIn, returnTo: pending.returnTo, refreshToken };
+}
+
+/** Asks the token endpoint for a new access token with the refresh token held in memory. Throws `RenewError`; provider error text is
+ *  never surfaced. A refusal (400, 401, 403) is permanent; a network failure, 429 or a server error is worth retrying. */
+export async function renewSession(cfg: OidcConfig, refreshToken: string, fetchImpl: typeof fetch): Promise<Renewed> {
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: cfg.clientId });
+  let res: Response;
+  try {
+    res = await fetchImpl(cfg.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: body.toString(),
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+  } catch {
+    throw new RenewError(false);
+  }
+  if (!res.ok) throw new RenewError(res.status === 400 || res.status === 401 || res.status === 403);
+  let json: { access_token?: unknown; token_type?: unknown; expires_in?: unknown; refresh_token?: unknown };
+  try {
+    json = (await res.json()) as typeof json;
+  } catch {
+    throw new RenewError(false);
+  }
+  if (typeof json.access_token !== "string" || !json.access_token.trim()) throw new RenewError(true);
+  if (typeof json.token_type !== "string" || json.token_type.toLowerCase() !== "bearer") throw new RenewError(true);
+  const expiresIn = typeof json.expires_in === "number" && json.expires_in > 0 ? Math.floor(json.expires_in) : DEFAULT_EXPIRES_IN;
+  const next = typeof json.refresh_token === "string" && json.refresh_token.trim() ? json.refresh_token : null;
+  return { accessToken: json.access_token, expiresInSeconds: expiresIn, refreshToken: next };
 }
 
 /** Where to send the browser to end the provider's own session as well (optional; only if the provider offers it). */

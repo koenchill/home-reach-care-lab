@@ -71,6 +71,7 @@ and show "set up incorrectly" on the sign-in page; the cause is named in the bui
 | `VITE_OIDC_REDIRECT_URI` | the page origin plus `/` | Must be registered at the provider exactly |
 | `VITE_OIDC_SCOPE` | `openid` | Must include `openid` |
 | `VITE_OIDC_AUDIENCE` | none | Sent as `audience` if the provider needs it to issue a token for the API (must equal `HOMEREACH_OIDC_AUDIENCE`) |
+| `VITE_OIDC_MAX_SESSION_MINUTES` | `480` | Whole number, 5 to 1440. The longest a person stays signed in by quiet renewal, counted from the interactive sign-in. Only matters when the provider issues a refresh token (usually: add `offline_access` to `VITE_OIDC_SCOPE`, and enable refresh token rotation at the provider). With no refresh token nothing is renewed and the session ends with the access token (`adr/0004-oidc-identity.md`) |
 | `VITE_OIDC_LOGOUT_URL` | none | If set, sign-out also goes here (with `client_id` and `post_logout_redirect_uri`) to end the provider's session |
 
 The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
