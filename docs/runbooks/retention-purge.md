@@ -1,0 +1,65 @@
+# Runbook: scheduled retention purge
+
+Status: **draft, unapproved. Never run in a real environment.** Owner: privacy officer, with platform operations. No retention
+period is set (H0.2, H0.3), so today the job counts nothing and can delete nothing. This runbook describes how to run it once
+the periods are decided; it does not choose them.
+
+## What runs
+
+`python -m homereach.retention` (in the same image as the API) purges **one tenant** under **one signed claim**. It reads its
+settings from the environment exactly as the API does: database, key folder, recovery epoch floor and `HOMEREACH_RETENTION_DAYS`
+(see `../governance/retention.md` for the classes and what each removes).
+
+| Mode | Command | Effect |
+| --- | --- | --- |
+| Dry run (default) | `python -m homereach.retention --tenant T --claim-file -` | Counts what would go, per class and per reason kept. Deletes nothing. Writes one audit entry (`result: dry_run`). |
+| Execute | the same plus `--execute --approval-ref REF` | Deletes. The audit entry records `executed`, the counts, the periods and `REF`. |
+
+Exit status: `0` done, `1` refused or failed, `2` misuse (for example `--execute` without `--approval-ref`). The report is one JSON
+line on standard output: counts and reasons only, never identifiers.
+
+## Safety rules the command enforces
+
+- Executing needs `--approval-ref`, the reference of the written approval of the periods. A dry run does not.
+- Executing with `HOMEREACH_RETENTION_DAYS` empty is refused as a probable mistake. A dry run then reports each class as `no_period_configured`.
+- The claim must be for command `job.purge`, name the same tenant as `--tenant`, be unexpired (at most one hour) and not predate the
+  current recovery epoch. Anything else is refused, and the refusal is audited, before any data is read.
+- A legal hold always wins: a tenant hold skips every class, patient and referral holds keep those records and are counted as blocked.
+- The audit chain, the disclosure log and the score display log are never purged.
+
+## Getting a claim
+
+The issuer (not the API, not the worker) signs it, with the current epoch from `GET /api/v1/system/recovery-epoch`:
+
+```
+python -m homereach.security.claims issue --keys ISSUER_DIR --log issued.jsonl --operator NAME \
+    --job-id purge-2026-11 --tenant T --command job.purge --ttl-minutes 30 --epoch N > claim.txt
+```
+
+Pass the claim by file or standard input, never as a command-line argument (other users can read process arguments), and delete it
+afterwards. Attributing a claim to an authenticated person or workload needs the identity provider (H2.1).
+
+## Scheduling
+
+The scheduler belongs to the hosting platform (H2.1), so none is built here. Any scheduler that can run the image and hand it a
+fresh claim will do (a container platform's scheduled job, or a cron entry on the issuer's host). Rules for how to schedule it:
+
+1. **Schedule dry runs only.** A recurring dry run gives the privacy officer counts to review. Do not schedule `--execute`: an
+   execution should be a deliberate, approved act with its own claim and its own `--approval-ref`.
+2. A claim lasts at most an hour, so the scheduler must obtain a new one for each run. A job that cannot get one fails closed.
+3. Alert on a non-zero exit status of the scheduled job. Nothing in this repository sends that alert (alert routing is H2.1, H0.8).
+4. Run it per tenant; each tenant needs its own claim.
+
+## First real execution
+
+1. Compliance sets the periods and signs the approval (H0.2, H0.3, GOV-3). Record its reference.
+2. Set `HOMEREACH_RETENTION_DAYS` in the environment of the job (the API also reads it, but only to check it parses at startup).
+3. Run a dry run in staging; the privacy officer reads the counts and the `blocked` reasons and confirms holds are respected.
+4. Take a verified backup first (`backup-restore.md`). A restore must not bring purged data back without purging again.
+5. Execute with `--approval-ref`. Check the audit entry and run the audit chain verification (`audit-integrity.md`).
+6. Record the counts and the sign-off next to the approval. Reconcile (`reconciliation.md`) if closed referrals were purged.
+
+## Evidence
+
+`backend/tests/test_retention_runner.py` (dry-run default, approval required, empty-period refusal, claim refusals, epoch fencing,
+legal hold, no identifiers) and `backend/tests/test_retention_legal_hold.py` (what each class removes and keeps).
