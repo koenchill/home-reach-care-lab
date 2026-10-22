@@ -205,6 +205,9 @@ export const en = {
   "offline.strip.problems": "{count} events were not accepted by the server.",
   "offline.strip.link": "Open my visits",
 
+  "safety.strip.open": "Open safety alerts: {open}. Not yet acknowledged: {unacknowledged}.",
+  "safety.strip.stale": "The safety alert list could not be refreshed and may be out of date.",
+  "safety.strip.link": "Open safety alerts",
   "safety.title": "Safety alerts",
   "safety.help": "A clinician is still checked in after the planned end of a visit plus the grace period. This list does not call or message anyone: follow the lone-worker procedure and use the phone numbers in the downtime export. An alert closes only when a person records an outcome.",
   "safety.offline": "You are offline. This list may be out of date and nothing can be recorded.",

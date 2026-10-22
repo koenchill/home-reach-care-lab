@@ -22,8 +22,11 @@ acknowledged by a person.
 - **It does not call, message or page anyone.** Until an on-call arrangement and a paging route exist (H4.1, H2.1), someone must be
   looking at the list, or the `MissedCheckoutUnacknowledged` alert must reach a person.
 - The screen is `#/safety` ("Safety alerts"). It refreshes every 30 seconds while open, and says so when it could not refresh or the
-  device is offline, because an out-of-date list must not look current. It shows nothing on other pages: a supervisor who is not on that
-  page sees no sign of a new alert. It has had no usability review with real supervisors.
+  device is offline, because an out-of-date list must not look current. On every other page a red strip shows how many alerts are open
+  and how many nobody has acknowledged, with a link, for anyone allowed to see alerts (everyone else gets one refusal and sees nothing). If a
+  responder's list cannot be refreshed the strip says so; **no strip is not proof of no alert** when the application is closed, the device
+  is asleep or the person is signed out, because nothing is pushed to the device. Having the application open also records any alert that
+  has become due. Neither screen has had a usability review with real supervisors.
 - The clocks (grace 15 minutes, 10 to the primary, 10 to the backup) are proposals. The clinical lead and operations leader set them.
 
 ## Procedure
