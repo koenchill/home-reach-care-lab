@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- Warning strip before the session ends (from five minutes ahead, an alert in the last minute): how many unsent offline events will be lost, and a "Sign in again now" button only when none are waiting. Nothing renews a session (ID-1, INT-7, #74).
 - Backup and restore rehearsal run in CI (`scripts/restore-drill.ps1`): dump, restore into a new PostgreSQL, audit chain, row-level security and recovery-epoch checks. It is not the staging drill and gives no RPO or RTO (OPS-9, #73).
 - Two administrators to restore a suspended person: one asks, a different one approves; requests expire after 7 days (ID-4, #72). **Migration 0010.**
 - Strip on every page for people allowed to read lone-worker alerts, with open and unacknowledged counts and a stale-list warning (OPS-5, #71).

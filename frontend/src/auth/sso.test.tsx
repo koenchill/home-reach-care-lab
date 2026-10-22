@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { SessionProvider } from "../state/session";
+import { OfflineQueue } from "../offline/queue";
+import { SessionProvider, useSession } from "../state/session";
 import { WORKSPACE, expectNoA11yViolations } from "../test/helpers";
 import { PENDING_KEY, type OidcConfig } from "./oidc";
 
@@ -168,5 +169,79 @@ describe("builds without single sign-on", () => {
     mount(fakeServer().fetch, { oidc: { config: null, problem: "VITE_OIDC_TOKEN_URL must use https" }, devTokenSignIn: false });
     expect(screen.getByRole("alert")).toHaveTextContent("set up incorrectly");
     expect(document.body.textContent).not.toMatch(/VITE_OIDC/);
+  });
+});
+
+describe("session ending", () => {
+  const tokenFor = (seconds: number) => () => new Response(JSON.stringify({ access_token: "AT-sso", token_type: "Bearer", expires_in: seconds }), { status: 200 });
+  const signedInFor = async (seconds: number, props: Partial<Parameters<typeof SessionProvider>[0]> = {}, extra: React.ReactNode = null) => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const server = fakeServer(tokenFor(seconds));
+    render(
+      <SessionProvider fetchImpl={server.fetch} oidc={SSO} devTokenSignIn={false} {...props}>
+        {extra}
+        <App />
+      </SessionProvider>,
+    );
+    await screen.findByRole("table", { name: "Open referrals" });
+    return server;
+  };
+
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("says nothing while there is plenty of time, then warns a few minutes before the token ends, and offers to sign in again", async () => {
+    const navigate = vi.fn();
+    await signedInFor(600, { navigate });
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+    await advance(400_000); // 200 seconds left
+    expect(await screen.findByText(/Your session ends in about 4 minutes and is not renewed automatically/)).toBeInTheDocument();
+    await expectNoA11yViolations();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in again now" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    expect(new URL(String(navigate.mock.calls[0]?.[0])).origin).toBe("https://idp.example.org");
+  });
+
+  it("becomes an alert in the last minute, and the sign-in page replaces it when the session ends", async () => {
+    await signedInFor(600);
+    await advance(550_000);
+    const strip = await screen.findByText("Your session ends in under a minute.");
+    expect(strip.closest("[role=alert]")).not.toBeNull();
+    await advance(60_000);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+  });
+
+  it("when events are waiting, says they will be lost and does not offer a sign-in that would lose them now", async () => {
+    let offline: OfflineQueue | undefined;
+    const Probe = () => {
+      offline = useSession().offline;
+      return null;
+    };
+    await signedInFor(600, {}, <Probe />);
+    const soon = Date.now() + 8 * 3600_000;
+    offline?.start(
+      { lease_token: "lease-1", expires_at: new Date(soon).toISOString(), allowed_actions: ["check_in", "check_out", "visit_note"], denied_actions: [] },
+      [{ appointment_id: "A-1", referral_id: "R-1", start: new Date(Date.now() + 3600_000).toISOString(), end: new Date(Date.now() + 7200_000).toISOString(), state: "source_confirmed", assignment_version: 1 }],
+    );
+    offline?.record("check_in", "A-1");
+    await advance(400_000);
+    expect(await screen.findByText(/1 events not yet sent will be lost when it ends/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in again now" })).not.toBeInTheDocument();
+  });
+
+  it("shows no warning for a development token, whose end is not known", async () => {
+    const m = { fetch: fakeServer().fetch };
+    render(
+      <SessionProvider fetchImpl={m.fetch} oidc={{ config: null, problem: null }} devTokenSignIn>
+        <App />
+      </SessionProvider>,
+    );
+    await userEvent.type(screen.getByLabelText("Access token"), "test-token");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("table", { name: "Open referrals" });
+    await advance(3_600_000);
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
   });
 });

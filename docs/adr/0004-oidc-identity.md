@@ -58,7 +58,7 @@ tenant claim contract, group names and MFA policy are human gate **H2.1**, so no
 - **Sign-in not offered by accident.** A production build with no settings shows "not set up", not a token box. The paste-a-token box
   exists only in development builds.
 - **Limits.** The provider's own session on a shared device outlives ours unless `VITE_OIDC_LOGOUT_URL` is set and the provider
-  supports it. No silent renewal. No back-channel logout. Tested with a fake token endpoint only; a real provider may need
+  supports it. No silent renewal: instead, a strip on every page warns from five minutes before the token ends (and in the last minute as an alert), says how many unsent offline events will be lost, and offers "Sign in again now" only when none are waiting, because the redirect leaves the page and its memory. It appears only when the provider told us `expires_in`. Whether to keep a refresh token in memory is still undecided. No back-channel logout. Tested with a fake token endpoint only; a real provider may need
   settings (CORS on the token endpoint, redirect registration, an `audience` parameter) that only a staging sign-in will show.
 
 ## Consequences
