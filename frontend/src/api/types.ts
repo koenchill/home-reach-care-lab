@@ -205,3 +205,41 @@ export interface SyncResponse {
   results: SyncResult[];
   policy: string;
 }
+
+export type SafetyLevel = "primary" | "backup" | "welfare_check" | "acknowledged" | "closed";
+export type SafetyOutcome = "safe" | "unreachable_escalated" | "emergency_called";
+
+export interface SafetyAlert {
+  id: string;
+  state: "open" | "acknowledged" | "closed";
+  level: SafetyLevel;
+  /** Who should be responding now: a role while the alert is waiting, the welfare-check protocol last. Null once acknowledged or closed. */
+  respond_now: string | null;
+  appointment_id: string;
+  clinician_id: string;
+  last_known_location_ref: string;
+  planned_end: string;
+  raised_at: string;
+  minutes_open: number;
+  primary: string;
+  backup: string;
+  welfare_check_route: string;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  disposition: SafetyOutcome | null;
+  disposition_note: string | null;
+  disposition_by: string | null;
+  closed_at: string | null;
+}
+
+export interface SafetyAlerts {
+  as_of: string;
+  clocks_minutes: { grace: number; primary_ack: number; backup_ack: number };
+  alerts: SafetyAlert[];
+  limits: string[];
+}
+
+export interface SafetyClose {
+  outcome: SafetyOutcome;
+  comment: string;
+}
