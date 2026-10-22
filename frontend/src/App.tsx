@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { OfflineBanner, SyntheticBanner } from "./components/Banners";
 import { OfflineStrip } from "./components/OfflineStrip";
 import { SafetyStrip } from "./components/SafetyStrip";
+import { SessionStrip } from "./components/SessionStrip";
 import { t } from "./i18n";
 import { AccessReview } from "./pages/AccessReview";
 import { Downtime } from "./pages/Downtime";
@@ -48,6 +49,7 @@ export function App() {
       <header>
         <SyntheticBanner />
         <OfflineBanner online={online} />
+        {signedIn && <SessionStrip />}
         {signedIn && <OfflineStrip />}
         {signedIn && hash !== "#/safety" && <SafetyStrip />}
         <div className="bar">

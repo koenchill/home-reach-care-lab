@@ -210,6 +210,10 @@ export const en = {
   "offline.strip.problems": "{count} events were not accepted by the server.",
   "offline.strip.link": "Open my visits",
 
+  "session.strip.ends": "Your session ends in about {minutes} minutes and is not renewed automatically.",
+  "session.strip.minute": "Your session ends in under a minute.",
+  "session.strip.unsent": "{count} events not yet sent will be lost when it ends. Get a connection so they send.",
+  "session.strip.renew": "Sign in again now",
   "safety.strip.open": "Open safety alerts: {open}. Not yet acknowledged: {unacknowledged}.",
   "safety.strip.stale": "The safety alert list could not be refreshed and may be out of date.",
   "safety.strip.link": "Open safety alerts",
