@@ -12,6 +12,8 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- Two administrators to restore a suspended person: one asks, a different one approves; requests expire after 7 days (ID-4, #72). **Migration 0010.**
+- Strip on every page for people allowed to read lone-worker alerts, with open and unacknowledged counts and a stale-list warning (OPS-5, #71).
 - Supervisor screen for lone-worker alerts (`#/safety`): acknowledge, record one of three outcomes, stale-list and offline warnings (OPS-5, #69).
 - Durable lone-worker (missed check-out) alerts, acknowledge and close endpoints, `homereach_safety_alerts_overdue` and the `MissedCheckoutUnacknowledged` rule (OPS-5, #68). **Migration 0009.**
 - Session-only offline visit queue (`#/visits`) and `GET /api/v1/offline/schedule`; nothing is stored in the browser (INT-7, #67).
@@ -29,6 +31,7 @@ precaution says so.
 - Retention purge job and legal holds (#23, **migration 0005**); recovery epoch stored in the database (#20, **migration 0004**).
 
 ### Changed
+- **`POST /api/v1/access/subjects/{subject}/restore` no longer restores.** It records a request; `.../restore/approve` by a different administrator restores, and `.../restore/cancel` withdraws it (ID-4, #72). Anything that called `restore` expecting an immediate effect must also call `approve` as a second person.
 - User-visible product name is now **Apt Referral Platform**. Package names, environment variables (`HOMEREACH_*`), image and database names, metric and alert names are unchanged on purpose (#58, #60).
 - Breaking-change check on the OpenAPI contract and a wallet-text guard run on every pull request (#19).
 
@@ -45,4 +48,5 @@ Roll back by redeploying the previous image. Down-migrations are not used (`docs
 
 - Past **#68** (migration 0009): missed check-outs are no longer recorded or counted. Tell the on-call supervisor, who must then watch visits by other means.
 - Past **#52** (migration 0007): local suspensions and break-glass are no longer enforced, so a suspended person can sign in again. Disable them in the identity provider first.
+- Past **#72** (migration 0010): one administrator can restore a suspended person alone again, and a waiting restoration request is ignored. Tell the administrators.
 - Past **#55** (migration 0008): rate limits go back to per instance.

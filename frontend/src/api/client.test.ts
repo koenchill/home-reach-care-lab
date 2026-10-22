@@ -73,11 +73,15 @@ describe("client", () => {
     const { c, fetchImpl } = client(() => new Response("{}", { status: 200 }));
     await c.suspend("a b/../c", "left");
     await c.restore("x@y");
+    await c.approveRestore("x@y");
+    await c.cancelRestore("x@y");
     await c.reviewBreakGlass("bg-000000000001", { outcome: "inappropriate", comment: "why" });
     const urls = fetchImpl.mock.calls.map((x) => (x as unknown as [string, RequestInit])[0]);
     expect(urls).toEqual([
       "/api/v1/access/subjects/a%20b%2F..%2Fc/suspend",
       "/api/v1/access/subjects/x%40y/restore",
+      "/api/v1/access/subjects/x%40y/restore/approve",
+      "/api/v1/access/subjects/x%40y/restore/cancel",
       "/api/v1/access/break-glass/bg-000000000001/review",
     ]);
     expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body).toBe(JSON.stringify({ reason: "left" }));

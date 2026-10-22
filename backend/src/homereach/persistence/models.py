@@ -458,6 +458,9 @@ class AccessSubject(Base):
     suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     suspended_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     suspend_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Restoring needs two administrators: one asks, a different one approves (ID-4). Both are empty when nothing is waiting.
+    restore_requested_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    restore_requested_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AccessGrant(Base):

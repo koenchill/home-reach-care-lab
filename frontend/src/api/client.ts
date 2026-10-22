@@ -33,6 +33,8 @@ export const ENDPOINTS = {
   attest: { method: "post", path: "/api/v1/access/attestations" },
   suspend: { method: "post", path: "/api/v1/access/subjects/{subject}/suspend" },
   restore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore" },
+  approveRestore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore/approve" },
+  cancelRestore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore/cancel" },
   breakGlass: { method: "post", path: "/api/v1/access/break-glass" },
   endBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/end" },
   reviewBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/review" },
@@ -131,7 +133,10 @@ export function createClient(opts: ClientOptions) {
       request<Attestation>("post", ENDPOINTS.attest.path, { report_digest: reportDigest, comment }),
     suspend: (subject: string, reason: string) =>
       request<SubjectState>("post", fillWith(ENDPOINTS.suspend.path, "subject", subject), { reason }),
+    /** First of two steps: asks to let a suspended person back in. A different administrator must approve. */
     restore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.restore.path, "subject", subject)),
+    approveRestore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.approveRestore.path, "subject", subject)),
+    cancelRestore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.cancelRestore.path, "subject", subject)),
     takeBreakGlass: (body: BreakGlassRequest) => request<BreakGlassGrant>("post", ENDPOINTS.breakGlass.path, body),
     endBreakGlass: (grantId: string) => request<BreakGlassGrant>("post", fillWith(ENDPOINTS.endBreakGlass.path, "grant_id", grantId)),
     reviewBreakGlass: (grantId: string, body: ReviewRequest) =>

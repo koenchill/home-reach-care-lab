@@ -15,9 +15,9 @@ function report(over: Partial<AccessReport> = {}): AccessReport {
     digest: DIGEST,
     totals: { subjects: 3, privileged: 1, dormant: 1, suspended: 1, break_glass_grants: 2, break_glass_uses: 1, reviews_pending: 1, reviews_overdue: 0, reviews_inappropriate: 0 },
     principals: [
-      { subject: "admin-1", roles: ["tenant_admin"], privileged: true, first_seen_at: "2026-09-01T12:00:00+00:00", last_seen_at: "2026-10-21T13:00:00+00:00", dormant: false, suspended: false, suspended_at: null, suspended_by: null },
-      { subject: "coord-1", roles: ["coordinator"], privileged: false, first_seen_at: "2026-01-01T12:00:00+00:00", last_seen_at: "2026-02-01T12:00:00+00:00", dormant: true, suspended: false, suspended_at: null, suspended_by: null },
-      { subject: "temp-1", roles: ["scheduler"], privileged: false, first_seen_at: "2026-09-02T12:00:00+00:00", last_seen_at: "2026-10-01T12:00:00+00:00", dormant: false, suspended: true, suspended_at: "2026-10-02T12:00:00+00:00", suspended_by: "admin-1" },
+      { subject: "admin-1", roles: ["tenant_admin"], privileged: true, first_seen_at: "2026-09-01T12:00:00+00:00", last_seen_at: "2026-10-21T13:00:00+00:00", dormant: false, suspended: false, suspended_at: null, suspended_by: null, restore_requested_by: null, restore_requested_at: null },
+      { subject: "coord-1", roles: ["coordinator"], privileged: false, first_seen_at: "2026-01-01T12:00:00+00:00", last_seen_at: "2026-02-01T12:00:00+00:00", dormant: true, suspended: false, suspended_at: null, suspended_by: null, restore_requested_by: null, restore_requested_at: null },
+      { subject: "temp-1", roles: ["scheduler"], privileged: false, first_seen_at: "2026-09-02T12:00:00+00:00", last_seen_at: "2026-10-01T12:00:00+00:00", dormant: false, suspended: true, suspended_at: "2026-10-02T12:00:00+00:00", suspended_by: "admin-1", restore_requested_by: null, restore_requested_at: null },
     ],
     break_glass: [
       {
@@ -53,7 +53,7 @@ describe("access review", () => {
     expect(within(rows[0] as HTMLElement).getByText(/privileged/)).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("Dormant")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).getByText("Suspended")).toBeInTheDocument();
-    expect(within(rows[2] as HTMLElement).getByRole("button", { name: "Restore temp-1" })).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByRole("button", { name: "Ask to restore temp-1" })).toBeInTheDocument();
     const grants = screen.getByRole("table", { name: "Emergency access grants" });
     expect(within(grants).getByText(/Patient unreachable/)).toBeInTheDocument();
     expect(within(grants).getByText(/pending, due/)).toBeInTheDocument();
@@ -92,15 +92,61 @@ describe("access review", () => {
     expect(reads).toBe(2);
   });
 
-  it("restores a suspended person", async () => {
+  it("asking to restore a suspended person does not restore them, and says a different administrator must approve", async () => {
     const m = mockFetch({
       [REPORT_URL]: { body: report() },
-      "POST /api/v1/access/subjects/temp-1/restore": { body: { subject: "temp-1", suspended: false } },
+      "POST /api/v1/access/subjects/temp-1/restore": { body: { subject: "temp-1", suspended: true, restore_state: "pending_approval", requested_by: "admin-1" } },
     });
     const user = await signedInApp(m.fetch, "#/access");
-    await user.click(await screen.findByRole("button", { name: "Restore temp-1" }));
-    expect(await screen.findByText("temp-1 is restored.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Ask to restore temp-1" }));
+    expect(await screen.findByText("temp-1 stays suspended until a different administrator approves.")).toBeInTheDocument();
+    expect(screen.queryByText("temp-1 is restored.")).not.toBeInTheDocument();
     expect(m.calls.find((c) => c.method === "POST")?.body).toBeUndefined();
+  });
+
+  const pending = () => {
+    const r = report();
+    return report({ principals: r.principals.map((p) => (p.subject === "temp-1" ? { ...p, restore_requested_by: "admin-1", restore_requested_at: "2026-10-21T13:30:00+00:00" } : p)) });
+  };
+
+  it("shows a waiting restoration with who asked, and offers approve and decline instead of asking again", async () => {
+    const m = mockFetch({ [REPORT_URL]: { body: pending() } });
+    await signedInApp(m.fetch, "#/access");
+    expect(await screen.findByText("Suspended. admin-1 has asked to restore; a different administrator must approve.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve restoring temp-1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Decline restoring temp-1" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask to restore temp-1" })).not.toBeInTheDocument();
+    await expectNoA11yViolations();
+  });
+
+  it("approves a waiting restoration", async () => {
+    const m = mockFetch({
+      [REPORT_URL]: { body: pending() },
+      "POST /api/v1/access/subjects/temp-1/restore/approve": { body: { subject: "temp-1", suspended: false } },
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    await user.click(await screen.findByRole("button", { name: "Approve restoring temp-1" }));
+    expect(await screen.findByText("temp-1 is restored.")).toBeInTheDocument();
+  });
+
+  it("declines a waiting restoration and says the person stays suspended", async () => {
+    const m = mockFetch({
+      [REPORT_URL]: { body: pending() },
+      "POST /api/v1/access/subjects/temp-1/restore/cancel": { body: { subject: "temp-1", suspended: true, restore_state: "none" } },
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    await user.click(await screen.findByRole("button", { name: "Decline restoring temp-1" }));
+    expect(await screen.findByText("The request to restore temp-1 was withdrawn. They stay suspended.")).toBeInTheDocument();
+  });
+
+  it("shows the API's refusal when the same administrator tries to approve their own request", async () => {
+    const m = mockFetch({
+      [REPORT_URL]: { body: pending() },
+      "POST /api/v1/access/subjects/temp-1/restore/approve": err(403, "authorization_denied", "a different administrator must approve this restoration"),
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    await user.click(await screen.findByRole("button", { name: "Approve restoring temp-1" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("a different administrator must approve this restoration");
   });
 
   it("shows the API's refusal in words, and keeps the form so nothing typed is lost", async () => {

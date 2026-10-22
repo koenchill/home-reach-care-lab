@@ -43,6 +43,7 @@ column first.
 | 0007 | Subject register, break-glass grants, review attestations | No local suspension or break-glass enforcement: **a suspended person can sign in again** | List suspended subjects, disable each in the identity provider, then roll back. Review any open break-glass grants |
 | 0008 | `rate_window` | Rate limits are per instance and reset on restart | Accept weaker limits, or add a limit at the edge |
 | 0009 | `safety_alert` | **Missed check-outs are no longer recorded, shown or counted** | Tell the on-call supervisor and operations leader; they must watch visits another way until the newer release returns. Open alerts stay in the table and are not lost |
+| 0010 | `access_subject.restore_requested_by` and `restore_requested_at` | One administrator restores a suspended person alone, in one step; a waiting request is ignored (the person stays suspended) | Tell the administrators that two-person restoring is off; decline or approve waiting requests first so none is left hanging |
 
 Data that must not be lost on rollback is anything in the tables above; they are never dropped by a rollback.
 

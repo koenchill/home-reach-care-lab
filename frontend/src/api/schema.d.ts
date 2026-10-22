@@ -115,8 +115,51 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restore Subject */
-        post: operations["restore_subject_api_v1_access_subjects__subject__restore_post"];
+        /**
+         * Request Restore Subject
+         * @description First of two steps to let a suspended subject back in. They stay suspended until a different administrator approves.
+         */
+        post: operations["request_restore_subject_api_v1_access_subjects__subject__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/subjects/{subject}/restore/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Restore Subject
+         * @description Second step, by an administrator other than the one who asked. Only this lets the subject back in.
+         */
+        post: operations["approve_restore_subject_api_v1_access_subjects__subject__restore_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/subjects/{subject}/restore/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Restore Subject
+         * @description Withdraw or decline a waiting restoration. The subject stays suspended.
+         */
+        post: operations["cancel_restore_subject_api_v1_access_subjects__subject__restore_cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1517,7 +1560,73 @@ export interface operations {
             };
         };
     };
-    restore_subject_api_v1_access_subjects__subject__restore_post: {
+    request_restore_subject_api_v1_access_subjects__subject__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_restore_subject_api_v1_access_subjects__subject__restore_approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_restore_subject_api_v1_access_subjects__subject__restore_cancel_post: {
         parameters: {
             query?: never;
             header?: never;

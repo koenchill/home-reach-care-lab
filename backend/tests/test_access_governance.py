@@ -202,12 +202,64 @@ def test_suspending_a_subject_denies_them_at_once_and_restoring_lets_them_back(e
     assert denied.status_code == 401
     assert any(a.result == "deny:session revoked" and a.actor == "coord-1" for a in audit_rows(env, kind="auth"))
     assert env.call("POST", "/access/subjects/coord-1/suspend", "tadmin", json={"reason": "again"}).status_code == 409
-    assert env.call("POST", "/access/subjects/coord-1/restore", "tadmin").status_code == 200
+    asked = env.call("POST", "/access/subjects/coord-1/restore", "tadmin")
+    assert asked.status_code == 200 and asked.json()["suspended"] is True and asked.json()["restore_state"] == "pending_approval"
+    assert env.call("GET", "/referrals/S-101", "coord").status_code == 401  # asking is not enough
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "priv").status_code == 200
     assert env.call("GET", "/referrals/S-101", "coord").status_code == 200
-    assert env.call("POST", "/access/subjects/coord-1/restore", "tadmin").status_code == 409
+    assert env.call("POST", "/access/subjects/coord-1/restore", "tadmin").status_code == 409  # no longer suspended
     changes = [a.action for a in audit_rows(env, kind="auth") if a.action.startswith("access.subject.")]
-    assert changes == ["access.subject.suspend", "access.subject.restore"]  # the change itself, beside the decision rows
+    assert changes == ["access.subject.suspend", "access.subject.restore.request", "access.subject.restore"]  # beside the decision rows
     assert chain_intact(env)
+
+
+def suspend_coord(env):
+    assert env.call("POST", "/access/subjects/coord-1/suspend", "tadmin", json={"reason": "left the organisation"}).status_code == 200
+
+
+def test_restoring_needs_a_different_administrator_to_approve(env):
+    suspend_coord(env)
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "priv").status_code == 409  # nobody asked yet
+    assert env.call("POST", "/access/subjects/coord-1/restore", "tadmin").status_code == 200
+    assert env.call("POST", "/access/subjects/coord-1/restore", "priv").status_code == 409  # one request at a time
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "tadmin").status_code == 403  # not the one who asked
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "ops").status_code == 403  # not an administrator
+    assert env.call("GET", "/referrals/S-101", "coord").status_code == 401
+    people = {p["subject"]: p for p in env.call("GET", "/access/review-report", "tadmin").json()["principals"]}
+    assert people["coord-1"]["suspended"] is True and people["coord-1"]["restore_requested_by"] == "tadm-1"
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "priv").status_code == 200
+    people = {p["subject"]: p for p in env.call("GET", "/access/review-report", "tadmin").json()["principals"]}
+    assert people["coord-1"]["suspended"] is False and people["coord-1"]["restore_requested_by"] is None
+    approved = [a for a in audit_rows(env, kind="auth") if a.action == "access.subject.restore"]
+    assert len(approved) == 1 and approved[0].actor == "priv-1"
+    assert chain_intact(env)
+
+
+def test_a_waiting_restoration_can_be_withdrawn_by_either_administrator_and_leaves_the_subject_suspended(env):
+    suspend_coord(env)
+    assert env.call("POST", "/access/subjects/coord-1/restore/cancel", "tadmin").status_code == 409  # nothing waiting
+    env.call("POST", "/access/subjects/coord-1/restore", "tadmin")
+    declined = env.call("POST", "/access/subjects/coord-1/restore/cancel", "priv")
+    assert declined.status_code == 200 and declined.json()["restore_state"] == "none"
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "priv").status_code == 409  # the request is gone
+    assert env.call("GET", "/referrals/S-101", "coord").status_code == 401
+    assert env.call("POST", "/access/subjects/coord-1/restore", "priv").status_code == 200  # a fresh request is allowed
+    assert [a.action for a in audit_rows(env, kind="auth") if a.action.startswith("access.subject.restore")] == [
+        "access.subject.restore.request", "access.subject.restore.cancel", "access.subject.restore.request"]
+
+
+def test_a_restoration_request_expires_and_cannot_be_approved_late(env):
+    suspend_coord(env)
+    env.call("POST", "/access/subjects/coord-1/restore", "tadmin")
+    with env.session() as s:
+        row = s.get(M.AccessSubject, (TENANT, "coord-1"))
+        row.restore_requested_at = row.restore_requested_at - access.RESTORE_REQUEST_VALID - timedelta(minutes=1)
+        s.commit()
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "priv").status_code == 409
+    people = {p["subject"]: p for p in env.call("GET", "/access/review-report", "tadmin").json()["principals"]}
+    assert people["coord-1"]["restore_requested_by"] is None  # an expired request is not shown as waiting
+    assert env.call("POST", "/access/subjects/coord-1/restore", "priv").status_code == 200  # a new one replaces it
+    assert env.call("POST", "/access/subjects/coord-1/restore/approve", "tadmin").status_code == 200
 
 
 def test_suspension_rules(env):
