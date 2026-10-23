@@ -69,7 +69,8 @@ What this shows, and what it does not:
 - **A second process makes it worse, not better**, which is the sign the limit is the lock and not CPU.
 - **Deferring the append roughly doubles one process's ceiling (about 70 to about 100) and lets two processes carry about 140**; past
   that the process or the database, not the chain, is the limit, and this measurement cannot say which.
-- It does **not** show a production figure. It covers reads only. Writes (booking, state changes) take the lock for longer and, in the
+- It does **not** show a production figure. It covers reads only (a first mixed run is in `load-testing.md`: one process, 20% bookings,
+  passed at 20 per second and failed at 25). Writes (booking, state changes) take the lock for longer and, in the
   prototype, are not deferred at all, so a mixed load would gain less than this. The real database, network and disks will differ, and
   so will the agreed load.
 
@@ -119,6 +120,9 @@ reason A and B cannot meet.
 ## Not done
 
 - No change to the code on `dev`. The prototype is a local branch and is not for merge.
-- No write mix in the load harness, so the mixed ceiling is unmeasured.
+- The load harness now has a booking write mix, and one exploratory run set with it (`load-testing.md`, "The mixed ceiling"): with
+  bookings as a fifth of the traffic one process passed at 20 per second and failed at 25, against about 40 per second for reads alone in
+  the same session. So **the mixed ceiling is lower than the reads-only figure above, as expected**. It was not run with the deferred-append
+  prototype, so how much of the gap deferring would close is still unmeasured; it is not a figure for the target database.
 - No measurement on the target database or with the generator on a separate machine.
 - No metric for time spent waiting on the chain lock; the only sign today is the `503` after 3 seconds.

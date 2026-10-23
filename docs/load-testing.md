@@ -23,6 +23,23 @@ access to the workspace (for example a coordinator). The referral ids are read f
 `--referral-ids`. Options: `--mix workspace=2,referral=5,slots=3` (weights), `--window` (seconds per row of the over-time table),
 `--workers` (most requests in flight), `--slo-p95-ms` (default 500) and `--slo-error-rate` (default 0.001).
 
+**Booking traffic (opt-in).** `--mix referral=5,slots=3,book=2 --allow-writes` adds `book`, the booking a coordinator makes: read the
+referral's slots, take one, `POST /appointments` with an `Idempotency-Key`. One `book` sample is that whole action, timed from its
+scheduled start (so it is two HTTP requests, one counted request in the plan). It **changes data**: each booking uses up one `ready`
+referral and a slot, and stays until `POST /workspace/reset` (a test environment only). So:
+
+- Only referrals whose id starts with `--book-prefix` (default `L-`, what `loadseed` writes) are booked, and the run is refused if there
+  are fewer of them than bookings planned, or more bookings than `--max-writes` (default 1000). Seed enough: in the measurements below
+  about half of a `loadseed` population (1,125 of 2,000) was `ready`, about a quarter of the ready ones had no feasible slot, and the
+  booked ones are used up.
+- A `409` (slot taken, referral already booked) is a **conflict**: counted, not an error. A ready referral with **no feasible slot posts
+  nothing** and is **skipped**, counted on its own (it still cost a slots read). More than 10% conflicts, or more than half skipped, makes
+  the run `invalid`; so does more than 5% `429`, because the per-user command limit (`HOMEREACH_COMMAND_RATE_PER_MINUTE`, default 30 a
+  minute) is then what was measured. Raise it in the test environment.
+- After a connection the server closed while idle, the booking is sent once more with the **same** `Idempotency-Key`, which the endpoint
+  treats as the same request, so it cannot book twice.
+- Writes are refused without `--allow-writes`; the loopback and `--allow-remote` rules are unchanged.
+
 Exit status: `0` pass, `1` fail, `2` invalid run or misuse. The JSON report goes to standard output and a short summary to standard error.
 
 ## Data of a realistic size
@@ -56,15 +73,14 @@ open queue you expect, not the biggest number you can type: every open referral 
 
 ## What it does not cover
 
-- **Commands.** Booking, cancelling, check-in, ingest and the outbox are not exercised: they change data and use up slots, and the
-  database rate limiter makes a single test user a poor model of many users. A write mix needs a seeded environment that can be reset.
+- **Commands other than booking.** Cancelling, check-in, ingest and the outbox are not exercised, and the database rate limiter makes a
+  single test user a poor model of many users (raise the limit to run bookings at all).
 - **Scoring**, the downtime export and offline sync.
 - **A realistic user population.** One token sends all the traffic. Per-user effects (the rate limit, caches) are not modelled.
 - **Network and edge.** The edge (WAF, TLS termination, load balancer) is not built yet (OPS-8), so its limits are not part of any result.
 - **Data volume.** Results are only meaningful at the data size you expect. Use `loadseed` (above) and record how many referrals the run had.
-- **A write mix.** Still open. Booking changes a referral's state and uses up a slot, so a write run needs data it can consume and a
-  reset between runs (`loadseed` plus the workspace reset in a non-production environment gives that); the sender also retries a
-  connection the server closed while idle, which is safe for a GET and must not be reused for a POST.
+- **A realistic write mix.** Booking is the only write, and slots are chosen in turn rather than as coordinators choose them, so
+  contention for a popular slot is not modelled (in a probe of 119 bookings at four at a time, one was refused as infeasible).
 
 ## What the first measurements found
 
@@ -149,6 +165,34 @@ What this does not show: **it is not a capacity figure.** One laptop, generator 
 user, no write traffic, and the harness reads only the first page (a coordinator who clicks "Show more" costs more). The workspace p95 rose
 from 72 ms to 185 ms between 10 and 20 requests per second, which is the audit-chain ceiling (open limit above) starting to show, so a
 production-shaped run may differ either way. Read the by-endpoint table in the report, not only the overall line.
+
+**The mixed ceiling, with bookings in the mix** (same exploratory setup: one API process, PostgreSQL 16 in a container, load generator on
+the same laptop, 6,000 referrals and 80 clinicians from `loadseed`, `HOMEREACH_COMMAND_RATE_PER_MINUTE=100000`, 40 s measured after a 5 s
+warm-up, one run per row unless stated). "Mixed" is referral 5, slots 3, book 2: **20% of the counted requests are bookings**, and a
+booking is a slots read plus a `POST`, so at 20 per second there are about 4 bookings and about 24 HTTP requests a second.
+
+| Load | Mix | Overall p95 | Booking p95 | Errors | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 40 per second | reads only | 459 ms | | 0 | pass (close to the budget) |
+| 60 per second | reads only | 17.9 s | | 16 `503` (0.7%) | fail: over capacity |
+| 20 per second | mixed | 232 ms, then 423 ms on a repeat | 299 ms, then 862 ms | 0 | pass, twice |
+| 25 per second | mixed | 1.56 s | 2.3 s | 0 | fail on latency alone |
+| 30 per second | mixed | 14.5 s | 16.5 s | 29% `503` | fail: shedding |
+| 40 per second | mixed | 29.4 s | 31.4 s | 6% `503` | fail: shedding |
+| 60 per second | mixed | 69.8 s | 70.9 s | 21% `503` | fail: shedding |
+
+What this shows: **with bookings making up a fifth of the traffic, one process passed at 20 per second and failed at 25**, against about
+40 per second for reads alone in the same session (and about 70 in the earlier measurements in ADR-0008: this session's reads-only
+ceiling is lower, so compare within the table, not across sessions; this run's database was also larger and kept growing). Bookings are
+the expensive requests (booking p95 about 1.5 to 2 times the reads at 20 per second). The `503`s are admission control (`server_busy`),
+the designed answer to overload. Past the ceiling the server shed load and did not fall over, and the next run was fine.
+
+What it does not show: **it is not a capacity figure.** The numbers are not monotonic (30 per second did worse than 40, and the repeat at
+20 per second had a p95 almost twice the first), which is run-to-run noise plus a database that grew by about 960 bookings (and their audit records) during the
+session; treat each row as a bracket, not a measurement to the unit. Single 40 s runs, no repeats beyond the one, one tenant, one user,
+the generator on the machine under test, the rate limit lifted, bookings spread evenly over slots, a seeded roster, and the laptop's
+Docker PostgreSQL. It does not say how much of the booking cost is the audit lock (a booking holds it longer than a read: this is
+the caveat ADR-0008 carried) and it did not test the deferred-append prototype with writes.
 
 ## Before the first real run
 
