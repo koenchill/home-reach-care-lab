@@ -107,6 +107,23 @@ role `privacy_officer`, backup `priv-2`. The security official (45 CFR 164.308(a
 `tadm-2`. A person who holds both roles, or two accounts held by one person, still defeats the control. A live directory that
 actually contains these subjects is H2.1.
 
+### Breach notification clocks
+
+These are the federal floors in the Breach Notification Rule. A privacy officer has not reviewed them. The incident owner is not named,
+and H0.3 stays open. A state or a contract can require notice sooner. The service does not send notices. This project
+is not a covered entity or a business associate, and it holds no protected data. No notice has been sent.
+
+| Notice | Clock | Rule |
+| --- | --- | --- |
+| Individuals | Without unreasonable delay, and no later than 60 calendar days after discovery | 45 CFR 164.404 |
+| Media | If more than 500 residents of one state or jurisdiction are affected, without unreasonable delay and no later than 60 calendar days after discovery | 45 CFR 164.406 |
+| Secretary of HHS, 500 or more individuals | At the same time as the notice to individuals (itself no later than 60 calendar days after discovery) | 45 CFR 164.408(b) |
+| Secretary of HHS, fewer than 500 individuals | No later than 60 calendar days after the end of the calendar year in which the breach was discovered | 45 CFR 164.408(c) |
+| Business associate to the covered entity | No later than 60 calendar days after discovery of the breach | 45 CFR 164.410 |
+| Law-enforcement delay | Notice waits for the time a law-enforcement official says an investigation would be impeded | 45 CFR 164.412 |
+
+The runbook is `runbooks/breach-response.md`.
+
 ### A release
 
 No tag is cut, and `main` is not moved by this record.
