@@ -1,21 +1,20 @@
 # Retention, purge and local-data rules (Appendix A #24, #36)
 
-Status: **draft.** Retention periods are legal/compliance decisions (H0.2, H0.3, Open). The owner recorded on 2026-10-23 that no
-period is adopted (`owner-decisions.md`). This document lists **what** must have a period and what the code already does; it
-deliberately invents no durations.
+Status: **working periods adopted; gates still open.** The periods below are the owner's working rule (`owner-decisions.md`).
+H0.2 and H0.3 stay open: a state that requires longer than six years has not been chosen, and no compliance officer has signed.
 
 | Data | Where | Period | Owner | Code behaviour today |
 | --- | --- | --- | --- | --- |
-| Referral and scheduling records | database | _to be set_ | compliance | Row-level security per tenant. Closed referrals (with their appointments, verifications, scores, state history, source events) are purged only by the retention job (class `closed_referral`) |
-| Audit chain | `audit_event` | _to be set (usually longest)_ | privacy/security | Hash-chained; never edited or deleted by the app |
-| Access/disclosure log | `access_disclosure_log` | _to be set_ | privacy | Viewable per patient. Append-only; workspace reset keeps it |
-| Idempotency receipts | database | _to be set (short)_ | platform | Keyed; replay returns the stored result. Purgeable by the retention job (class `idempotency_receipt`) |
-| Score instances, display log | database | _to be set_ | applied scientist | Immutable; invalidated, not deleted. Score instances go only with their closed referral; the display log is never purged by the job |
-| Experiment assignments and interventions | database | _to be set; follows ethics decision_ | statistician | Append-only. A referral with any experiment record is never purged by the job (`research_records`) |
-| Downtime export / paper log | paper or file | _to be set (short)_ | operations | Not stored by the app; destroy after back-entry |
+| Referral and scheduling records | database | 2192 days after close | compliance | Row-level security per tenant. Closed referrals (with their appointments, verifications, scores, state history, source events) are purged only by the retention job (class `closed_referral`) |
+| Audit chain | `audit_event` | at least 2192 days, kept in practice | privacy/security | Hash-chained; never edited or deleted by the app |
+| Access/disclosure log | `access_disclosure_log` | at least 2192 days, kept in practice | privacy | Viewable per patient. Append-only; workspace reset keeps it. Covers the six-year accounting in 45 CFR 164.528 |
+| Idempotency receipts | database | 30 days after the receipt expires | platform | Keyed; replay returns the stored result. Purgeable by the retention job (class `idempotency_receipt`) |
+| Score instances, display log | database | instances with the referral; display log at least 2192 days | applied scientist | Immutable; invalidated, not deleted. Score instances go only with their closed referral; the display log is never purged by the job |
+| Experiment assignments and interventions | database | not set; ethics decision (H6.1) | statistician | Append-only. A referral with any experiment record is never purged by the job (`research_records`) |
+| Downtime export / paper log | paper or file | 30 days after back-entry | operations | Not stored by the app; destroy after back-entry |
 | Browser data | client | none | platform | Token in memory only; `no-store` on every response; storage APIs banned by lint |
 | Offline data | client lease | lease length | clinical lead | Server side: whitelisted fields and expiring lease (`domain.offline`). Client side: the offline queue (`#/visits`) is in memory only and is emptied on sign-out, session expiry or a refused token; cached visits go at lease end, and unsent events are kept until sent. Nothing is written to browser storage. A store that survives a reload is not built and needs this table revisited first |
-| Logs and telemetry | observability | _to be set_ | platform | Redaction tests; no identifiers in logs |
+| Logs and telemetry | observability | 366 days if redacted; 2192 days if an identifier is found | platform | Redaction tests; no identifiers in logs |
 
 ## Rules
 
@@ -31,11 +30,11 @@ deliberately invents no durations.
 ## Retention job and legal holds
 
 Built and tested, with a command line entry (`python -m homereach.retention`; dry run by default, `--execute` needs `--approval-ref`);
-**not scheduled or enabled anywhere, and no period is set** (the periods are the compliance decision).
+**not scheduled**. The working periods apply when `HOMEREACH_RETENTION_DAYS` is unset.
 
-- **Periods:** `HOMEREACH_RETENTION_DAYS` is a JSON object such as `{"outbox_event": 30}`. There are no defaults. A class that is
-  not listed is never purged. The valid classes are `idempotency_receipt`, `outbox_event` (done/dead only) and
-  `closed_referral`. A malformed value stops the service at startup.
+- **Periods:** `HOMEREACH_RETENTION_DAYS` is a JSON object. Unset means `{"closed_referral":2192,"idempotency_receipt":30,"outbox_event":90}`.
+  An empty value configures nothing, and execute is then refused. A class that is not listed is never purged. The valid classes are
+  `idempotency_receipt`, `outbox_event` (done/dead only) and `closed_referral`. A malformed value stops the service at startup.
 - **Dry run first:** the job (`job.purge`, machine-only, signed claim) counts and changes nothing by default. Executing needs
   an `approval_ref` naming the approval of the periods, which is written to the audit chain with the counts. The audit entry
   carries counts and reasons only, never identifiers.
@@ -50,7 +49,7 @@ Built and tested, with a command line entry (`python -m homereach.retention`; dr
 
 ## Follow-ups (not done)
 
-- The periods themselves, and who approves them (H0.2, H0.3).
+- A state that requires longer than 2192 days, and a compliance signature (H0.2, H0.3). The working periods stand until then.
 - Scheduling the job and running a first dry run in a real environment, reviewed by the privacy officer. The command exists
   (`python -m homereach.retention`, see `../runbooks/retention-purge.md`); a scheduler is the hosting platform's (H2.1).
 - Decide whether erasure of the audit chain, the disclosure log and the score display log is ever allowed. The job deliberately never does it.

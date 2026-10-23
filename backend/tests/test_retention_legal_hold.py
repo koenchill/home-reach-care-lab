@@ -68,6 +68,19 @@ def test_policy_has_no_defaults_and_rejects_bad_values():
             RetentionPolicy.from_env_value(bad)
 
 
+def test_an_unset_period_setting_uses_the_working_periods(monkeypatch: pytest.MonkeyPatch):
+    from homereach.api.settings import Settings
+    from homereach.retention.purge import SIX_YEARS_DAYS, STANDARD_DAYS, standard_env_value
+
+    monkeypatch.delenv("HOMEREACH_RETENTION_DAYS", raising=False)
+    assert Settings().retention_days == standard_env_value()
+    assert RetentionPolicy.from_env_value(Settings().retention_days).days == STANDARD_DAYS
+    assert STANDARD_DAYS["closed_referral"] == SIX_YEARS_DAYS == 6 * 365 + 2
+    assert STANDARD_DAYS["idempotency_receipt"] == 30 and STANDARD_DAYS["outbox_event"] == 90
+    monkeypatch.setenv("HOMEREACH_RETENTION_DAYS", "")
+    assert Settings().retention_days == ""
+
+
 def test_unconfigured_classes_are_skipped_and_nothing_is_touched(env):
     close_old(env, "S-101")
     before = count(env, M.Referral)

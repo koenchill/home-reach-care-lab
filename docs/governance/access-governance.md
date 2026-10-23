@@ -107,4 +107,6 @@ Staff must still be told not to put patient details in them; the guard cannot re
 - **First-request race.** Two first-ever requests from one subject at the same moment can collide on the register; the loser receives a
   409 and retries.
 - **Metrics are per process**, like the rest of observability (see `../observability.md`).
-- **Reviewers are named by role, not by rota.** Who is the privacy officer and the backup is a human decision (H0.8).
+- **The synthetic office holders are named.** Privacy official `priv-1` (backup `priv-2`), security official `tadm-1` (backup
+  `tadm-2`), one role each (`owner-decisions.md`, `domain/roles.py`). They are subject ids, not real people. A directory that
+  contains them is H2.1.

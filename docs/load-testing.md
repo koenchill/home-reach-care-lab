@@ -1,7 +1,8 @@
 # Load and soak testing (OPS-10)
 
-Status: **harness built and tested; no capacity result exists.** The owner recorded on 2026-10-23 that no load, RPO or RTO is
-adopted (`governance/owner-decisions.md`, H0.8 still open), and nothing has been measured against realistic infrastructure (H2.1). The results table at the end is empty on purpose. A first set of
+Status: **harness built and tested; no capacity result exists.** The pilot cap is 10 requests per second, bookings at most a
+fifth, 25 concurrent staff, soak 60 minutes (`governance/owner-decisions.md`). That cap is not a capacity acceptance, and nothing
+has been measured against realistic infrastructure (H2.1). H0.8 stays open until a run on the target database meets the cap. The results table at the end is empty on purpose. A first set of
 **exploratory runs on one laptop** found five problems (fixed in code: concurrent reads refused, a stall under overload, the harness's own error, the whole-queue workspace, and per-clinician queries when reading slots) and one limit (open: the audit chain); they are in "What the first measurements found" and
 are not capacity figures.
 
@@ -196,8 +197,8 @@ the caveat ADR-0008 carried) and it did not test the deferred-append prototype w
 
 ## Before the first real run
 
-1. Decide the load (H0.8): peak requests per second, number of concurrent staff, the soak length. Record it with its owner. None is
-   adopted (`governance/owner-decisions.md`).
+1. The pilot cap is recorded (`governance/owner-decisions.md`): 10 requests per second, 25 concurrent staff, soak 60 minutes.
+   A run that meets it on the target database is still H0.8.
 2. Stand up staging with the production shape (PostgreSQL, the shared rate limiter, more than one API instance) and realistic data volume.
 3. Run a short smoke (`--rps 5 --duration 60`) to prove the token and ids work. Then the agreed load for the agreed time.
 4. Record the result below with the commit, the environment and the report file.

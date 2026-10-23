@@ -1,17 +1,18 @@
 # Subprocessor and hosting register (Appendix A #8, #21)
 
-Status: **template, intentionally empty of real vendors.** No hosting, identity, messaging, OCR/LLM or analytics vendor has been
-chosen or contracted (H0.3, H2.1 Open). The owner recorded on 2026-10-23 that none will be invented (`owner-decisions.md`).
-Protected health information must not be sent to any service without a signed agreement that covers it.
+Status: **vendors selected; no agreement and no account.** Hosting and identity are the owner's working choice
+(`owner-decisions.md`). Microsoft offers a HIPAA business associate agreement for in-scope Azure services and for Entra ID.
+**None is signed, and no subscription or tenant exists** (H0.3, H2.1 Open). Protected health information must not be sent to any
+service until that agreement is signed.
 
 | Service | Purpose | Data classes it would touch | Agreement in place | Region | Approved by / date |
 | --- | --- | --- | --- | --- | --- |
-| _Cloud hosting_ | Run API, workers, database | protected | **No** | _tbd_ | _none_ |
-| _Identity provider (OIDC)_ | Staff sign-in | staff identifiers | **No** | _tbd_ | _none_ |
+| Microsoft Azure (Database for PostgreSQL, containers for the API and workers) | Run API, workers, database | protected | **No** | East US (`eastus`); recovery copy in the paired region West US (`westus`) | selected 2026-10-23; agreement not signed |
+| Microsoft Entra ID | Staff sign-in | staff identifiers | **No** | United States tenant, not created | selected 2026-10-23; agreement not signed |
 | _Messaging provider_ | Patient reminders | contact details, appointment times | **No** | _tbd_ | _none_ |
-| _Evidence/object store_ | Verification evidence | protected | **No** | _tbd_ | _none_ |
+| No separate store. The API rejects file uploads | Verification evidence | protected | **No** | would be the same Azure subscription | _none_ |
 | _Model/LLM or OCR provider_ | Document extraction (if ever used) | protected | **No** | _tbd_ | _none_ |
-| _Observability_ | Logs, metrics, traces | must be redacted | **No** | _tbd_ | _none_ |
+| Azure Monitor, same subscription | Logs, metrics, traces | must be redacted | **No** | East US | selected 2026-10-23; agreement not signed |
 
 ## Rules
 

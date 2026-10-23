@@ -18,6 +18,17 @@ REASON = "Patient is unreachable and the on-call supervisor needs the referral t
 BG = "/access/break-glass"
 
 
+def test_the_two_access_offices_are_different_people_and_the_role_map_cannot_grant_system():
+    from homereach.domain import roles as R
+
+    officers = {R.PRIVACY_OFFICIAL, R.PRIVACY_OFFICIAL_BACKUP, R.SECURITY_OFFICIAL, R.SECURITY_OFFICIAL_BACKUP}
+    assert len(officers) == 4
+    assert R.PRIVACY_OFFICIAL != R.SECURITY_OFFICIAL
+    mapping = R.standard_oidc_role_map()
+    assert mapping[R.PRIVACY_OFFICER] == "privacy_officer" and mapping[R.TENANT_ADMIN] == "tenant_admin"
+    assert "system" not in mapping and set(mapping) == R.HUMAN_ROLES
+
+
 @pytest.fixture
 def env() -> Env:
     e = Env(metrics_token="metrics-token-for-tests")
