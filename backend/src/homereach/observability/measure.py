@@ -75,6 +75,7 @@ class Measurements:
             measured["audit_chain_lock_timeout"] = True  # counted in this process as requests wait; no database read
             measured.update(self._operations(now))
             measured.update(self._epoch())
+            measured.update(self._retention())
             measured.update(self._audit(t, now))
             measured.update(self._model(now, t))
             for name, ok in measured.items():
@@ -152,6 +153,21 @@ class Measurements:
         m.epoch_behind.set(1.0 if status.behind else 0.0)
         m.epoch_stored.set(status.stored)
         return {"recovery_epoch_behind": True}
+
+    # ---- retention purge -------------------------------------------------------------------------------------------
+    def _retention(self) -> dict[str, bool]:
+        """How many tenants have a latest retention run that failed. Never-run is not a failure: nothing is scheduled yet."""
+        from homereach.retention.outcome import failed_tenants
+
+        self.m.retention_failed.clear()
+        try:
+            with self._st.session_factory() as s:
+                failed = failed_tenants(s)
+        except Exception as exc:
+            log.error("sli collection: retention outcomes could not be read (%s)", type(exc).__name__)
+            return {"retention_run_failed": False}
+        self.m.retention_failed.set(failed)
+        return {"retention_run_failed": True}
 
     # ---- audit chain -----------------------------------------------------------------------------------------------
     def _audit_job(self, sink: Any, now: datetime) -> dict[str, bool]:

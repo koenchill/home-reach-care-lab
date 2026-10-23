@@ -16,7 +16,9 @@ settings from the environment exactly as the API does: database, key folder, rec
 | Execute | the same plus `--execute --approval-ref REF` | Deletes. The audit entry records `executed`, the counts, the periods and `REF`. |
 
 Exit status: `0` done, `1` refused or failed, `2` misuse (for example `--execute` without `--approval-ref`). The report is one JSON
-line on standard output: counts and reasons only, never identifiers.
+line on standard output: counts and reasons only, never identifiers. The outcome is also one integer in `system_state` per tenant
+(1 finished, 0 refused or failed; the key is a hash of the tenant id and `updated_by` is the tenant id). A tenant that has never run
+has no row. The row is as trustworthy as the database.
 
 ## Safety rules the command enforces
 
@@ -47,7 +49,10 @@ fresh claim will do (a container platform's scheduled job, or a cron entry on th
 1. **Schedule dry runs only.** A recurring dry run gives the privacy officer counts to review. Do not schedule `--execute`: an
    execution should be a deliberate, approved act with its own claim and its own `--approval-ref`.
 2. A claim lasts at most an hour, so the scheduler must obtain a new one for each run. A job that cannot get one fails closed.
-3. Alert on a non-zero exit status of the scheduled job. Nothing in this repository sends that alert (alert routing is H2.1, H0.8).
+3. A non-zero exit is a failed run. The command stores that, per tenant, and the API counts it (`homereach_retention_runs_failed`, alert
+   `RetentionRunFailed`, a ticket). A later run that finishes clears that tenant. **A run that cannot open the database stores nothing**,
+   so the scheduler must also alert on a non-zero exit; that is the only signal for that case. Nothing pages anyone until alert routing
+   exists (H2.1, H0.8).
 4. Run it per tenant; each tenant needs its own claim.
 
 ## First real execution

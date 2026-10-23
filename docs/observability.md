@@ -29,10 +29,11 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `suspension_unconfirmed_overdue` | `homereach_suspensions_unconfirmed_overdue` | Suspensions that nobody in the other access role confirmed within 72 hours (ID-4 dual control). Also blocks signing off the access review; see `runbooks/access-confirmation.md` |
 | `recovery_epoch_behind` | `homereach_recovery_epoch_behind`, `homereach_recovery_epoch_stored` | 1 when the database epoch is below the configured floor or below one this process has already seen (a restore not yet fenced). The high-water mark is in memory, so a restart forgets it; the floor is the durable guard |
 | `missed_checkout_alerts` | `homereach_safety_alerts_overdue` (also `homereach_safety_alerts_raised_total`) | Alerts not acknowledged within the primary window (10 minutes after planned end plus grace), **plus** visits still checked in past that point that have no alert row yet, so it does not depend on anyone having looked. Counts only; nobody is paged until the alert manager is wired (H2.1) |
+| `retention_run_failed` | `homereach_retention_runs_failed` | Tenants whose latest retention purge was refused or failed. A tenant that has never run is not counted (nothing is scheduled until hosting). Unreadable is unmeasured, not zero. See `runbooks/retention-purge.md` |
 
 `homereach_sli_measured{sli="..."}` is 1 or 0 for every SLI. **A 0 means "not measured", never "healthy".** The model SLIs read 0
 while scoring is off and `source_freshness_p95` reads 0 until an ingest source exists. The `SliUnmeasured` alert covers only the SLIs
-that should always be measured, which now includes `missed_checkout_alerts`.
+that should always be measured, which now includes `missed_checkout_alerts` and `retention_run_failed`.
 
 ## How the database numbers are produced
 
