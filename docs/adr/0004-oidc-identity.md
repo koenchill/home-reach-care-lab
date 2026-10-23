@@ -42,8 +42,9 @@ so quiet renewal has a refresh token. **No tenant id exists, and this paper does
   tenant, the app roles, and one real sign-in in staging need H2.1. The agreement is not signed (`../governance/subprocessors.md`).
 - **Discovery.** We take an explicit JWKS URL instead of reading `/.well-known/openid-configuration`. Simple and auditable; discovery
   can come later.
-- **Revocation.** Revocation is a set held in memory per instance (as for the dev port), bounded by the token lifetime cap. Real
-  revocation needs a shared store and the provider's back-channel logout (ID-4).
+- **A live back-channel logout.** The endpoint and the shared store are built and tested against a mock provider (below). Registering
+  `POST /api/v1/oidc/backchannel-logout` at Entra and confirming one real logout token need H2.1. The development token's revocation
+  set stays in memory on one instance.
 - **Token type.** We accept the provider's JWT access or ID token as configured by audience. Whether to require a specific `typ`
   or `azp` depends on how the provider is set up.
 - **Operator-facing identity events.** Sign-in and rejection counters for monitoring (OPS-5).
@@ -87,8 +88,30 @@ so quiet renewal has a refresh token. **No tenant id exists, and this paper does
   supports it. When renewal is not happening (no refresh token issued, refused, or the cap reached), a strip on every page warns from
   five minutes before the token ends (and in the last minute as an alert), says how many unsent offline events will be lost, and offers
   "Sign in again now" only when none are waiting, because the redirect leaves the page and its memory. It appears only when the provider
-  told us `expires_in`. No back-channel logout. Tested with a fake token endpoint only; a real provider may need
+  told us `expires_in`. Back-channel logout is a separate path, below. Tested with a fake token endpoint only; a real provider may need
   settings (CORS on the token endpoint, redirect registration, an `audience` parameter) that only a staging sign-in will show.
+
+## Back-channel logout (addendum)
+
+When the provider ends a session it can POST a logout token to `POST /api/v1/oidc/backchannel-logout` (OpenID Connect Back-Channel
+Logout 1.0: `application/x-www-form-urlencoded`, field `logout_token`). The token is signed by the same keys as an access token. Its
+audience is the browser client id (`HOMEREACH_OIDC_CLIENT_ID`), not the API audience. It must not carry `nonce`. With the client id
+unset, which is the default, the address answers 404 and nothing is stored.
+
+What is stored, in `session_revocation` (migration 0013, no tenant column and no row-level security, like `system_state`), is the
+session id when the token has one, otherwise the subject. The logout token itself is not stored, logged or returned, and its id is
+kept only so the same token is rejected the second time. The row lasts as long as an access token is allowed to (`HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS`),
+which is longer than the logout token, because the access token can still be presented after the logout token has expired. Every
+API instance reads the same table, so a logout received by one ends the session on the others. The development token does not consult
+the table.
+
+A logout that names a session ends that session only. An access token that does not carry `sid` is not ended by it; ending every
+session for the person requires a logout token with no `sid`. That is the spec, and it is why the staging drill checks that the
+access token carries `sid`. The next request is refused with the same answer as any revoked session, and that refusal is in the
+audit chain. The logout itself has no tenant (the token does not carry one), so the chain entry is the refusal, not the logout.
+
+The route is unauthenticated: the signature is the credential. The body is size-limited like any other request. An edge limit in
+front of it is still hosting (OPS-8). Nothing here points the service at Microsoft, and no tenant is connected.
 
 ## Consequences
 

@@ -55,6 +55,7 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_OIDC_MFA_AMR` | `mfa` | Comma-separated `amr` values that count as multi-factor. Check what your provider emits |
 | `HOMEREACH_OIDC_LEEWAY_SECONDS` | `60` | Clock-skew allowance, 0 to 300 |
 | `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS` | `3600` | Rejects tokens whose `exp - iat` is longer (bounds how long a revoked session can keep working). 60 to 86400 |
+| `HOMEREACH_OIDC_CLIENT_ID` | empty | The browser client's id (`VITE_OIDC_CLIENT_ID`). Empty, the default, means back-channel logout is off and `POST /api/v1/oidc/backchannel-logout` answers 404. When set, it must be the `aud` of the provider's logout token: one visible token, at most 200 characters. A session the provider ends is then refused on every API instance until the access token would have expired anyway |
 
 ## Browser sign-in (frontend build settings, ID-1)
 
@@ -74,6 +75,8 @@ and show "set up incorrectly" on the sign-in page; the cause is named in the bui
 | `VITE_OIDC_MAX_SESSION_MINUTES` | `480` | Whole number, 5 to 1440. The longest a person stays signed in by quiet renewal, counted from the interactive sign-in. Only matters when the provider issues a refresh token (usually: add `offline_access` to `VITE_OIDC_SCOPE`, and enable refresh token rotation at the provider). With no refresh token nothing is renewed and the session ends with the access token (`adr/0004-oidc-identity.md`) |
 | `VITE_OIDC_LOGOUT_URL` | none | If set, sign-out also goes here (with `client_id` and `post_logout_redirect_uri`) to end the provider's session |
 | `VITE_OIDC_REVOCATION_URL` | none | If set, sign-out first posts the refresh token here (RFC 7009: `token`, `token_type_hint=refresh_token`, `client_id`; no secret). The token is not put in the URL. A refusal or a wait past 3 seconds does not stop sign-out. With no refresh token, or with this unset, sign-out only drops the token locally. The provider must allow this origin by CORS, the same as the token URL |
+
+Back-channel logout is the provider calling the API, not the browser calling the provider, so it is not a `connect-src` entry. The address has to be reachable by the provider, which is hosting (H2.1). A logout that names a session (`sid`) ends that session only, and only if the access token also carries `sid`. A logout that names only the subject ends every session for that person.
 
 The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
 nonce, return path) across the redirect to the provider: no token, no clinical or personal data. It is removed when the provider

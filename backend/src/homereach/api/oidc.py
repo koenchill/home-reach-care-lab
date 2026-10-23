@@ -38,8 +38,13 @@ log = logging.getLogger("homereach.identity")
 ASYMMETRIC_ALGORITHMS = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"})
 GENERIC_FAILURE = "invalid or expired credentials"
 MAX_TOKEN_CHARS = 8192
+MAX_LOGOUT_ID = 256
 TENANT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 REQUIRED_CLAIMS = ("exp", "iat", "sub", "iss", "aud")
+LOGOUT_CLAIMS = ("exp", "iat", "iss", "aud", "jti", "events")
+# OpenID Connect Back-Channel Logout 1.0. The member's value must be an empty object.
+LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
+BACKCHANNEL_LOGOUT_PATH = "/api/v1/oidc/backchannel-logout"
 
 
 class Reject(Exception):
@@ -48,6 +53,23 @@ class Reject(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+@dataclass(frozen=True)
+class LogoutNotice:
+    """What a valid logout token asks us to end. The token itself is not kept."""
+
+    jti: str
+    subject: str | None
+    session_id: str | None
+    expires_at: float
+
+
+def _opaque_id(value: Any, reason: str) -> str:
+    """A session id, subject or token id we are willing to store: bounded text, no control characters."""
+    if not isinstance(value, str) or not value or len(value) > MAX_LOGOUT_ID or any(ord(c) < 32 for c in value):
+        raise Reject(reason)
+    return value
 
 
 @dataclass(frozen=True)
@@ -197,8 +219,7 @@ class OidcIdentity:
             raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, GENERIC_FAILURE) from None
 
     # -- verification
-    def _verify(self, token: str) -> dict[str, Any]:
-        cfg = self.config
+    def _signing_key(self, token: str) -> tuple[str, Any]:
         if not token or len(token) > MAX_TOKEN_CHARS:
             raise Reject("bad_token_size")
         try:
@@ -206,15 +227,18 @@ class OidcIdentity:
         except jwt.PyJWTError:
             raise Reject("malformed") from None
         alg, kid = header.get("alg"), header.get("kid")
-        if alg not in cfg.algorithms:
+        if alg not in self.config.algorithms:
             raise Reject("algorithm_not_allowed")
         if not isinstance(kid, str) or not kid:
             raise Reject("no_kid")
-        key = self.jwks.key_for(kid)
+        return alg, self.jwks.key_for(kid)
+
+    def _decode(self, token: str, audience: str, required: tuple[str, ...]) -> dict[str, Any]:
+        alg, key = self._signing_key(token)
         try:
             claims = jwt.decode(
-                token, key.key, algorithms=[alg], audience=cfg.audience, issuer=cfg.issuer,
-                options={"require": list(REQUIRED_CLAIMS), "verify_exp": False, "verify_nbf": False, "verify_iat": False},
+                token, key.key, algorithms=[alg], audience=audience, issuer=self.config.issuer,
+                options={"require": list(required), "verify_exp": False, "verify_nbf": False, "verify_iat": False},
             )
         except jwt.InvalidAudienceError:
             raise Reject("audience") from None
@@ -226,6 +250,30 @@ class OidcIdentity:
             raise Reject("signature_or_format") from None
         self._check_time(claims)
         return claims
+
+    def _verify(self, token: str) -> dict[str, Any]:
+        return self._decode(token, self.config.audience, REQUIRED_CLAIMS)
+
+    def logout_notice(self, token: str, client_id: str) -> LogoutNotice:
+        """Validate a back-channel logout token. Raises Reject; the reason is for the log, never the response.
+
+        The audience is the browser client id, not the API audience. A token that carries `sid` ends that session; one
+        that carries only `sub` ends every session for that person. `nonce` is forbidden by the spec.
+        """
+        claims = self._decode(token, client_id, LOGOUT_CLAIMS)
+        if "nonce" in claims:
+            raise Reject("nonce_not_allowed")
+        events = claims.get("events")
+        if not isinstance(events, dict) or events.get(LOGOUT_EVENT) != {}:
+            raise Reject("bad_events")
+        session_id = _opaque_id(claims["sid"], "bad_session") if "sid" in claims else None
+        subject = _opaque_id(claims["sub"], "bad_subject") if "sub" in claims else None
+        if session_id is None and subject is None:
+            raise Reject("no_session")
+        return LogoutNotice(
+            jti=_opaque_id(claims.get("jti"), "bad_jti"), subject=subject, session_id=session_id,
+            expires_at=_number(claims["exp"]),
+        )
 
     def _check_time(self, claims: dict[str, Any]) -> None:
         cfg, now = self.config, self.clock()
@@ -258,8 +306,12 @@ class OidcIdentity:
         if not isinstance(raw_roles, list):
             raise Reject("bad_roles")
         roles = frozenset(cfg.role_map[r] for r in raw_roles if isinstance(r, str) and r in cfg.role_map)
+        sid = claims.get("sid")
+        idp_sid = sid if isinstance(sid, str) and sid and len(sid) <= MAX_LOGOUT_ID and not any(ord(c) < 32 for c in sid) else None
         ids = {sub, *(str(claims[k]) for k in ("jti", "sid") if claims.get(k) is not None)}
-        return Principal(subject=sub, tenant_id=tenant, roles=roles, kind="human", session_revoked=bool(ids & self.revoked))
+        return Principal(
+            subject=sub, tenant_id=tenant, roles=roles, kind="human", session_revoked=bool(ids & self.revoked), idp_sid=idp_sid,
+        )
 
 
 def identity_from_settings(settings: Any) -> OidcIdentity:

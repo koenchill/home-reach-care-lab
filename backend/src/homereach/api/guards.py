@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from homereach.domain.errors import HTTP_STATUS, ProblemCode
 from homereach.observability.redaction import contains_phi_like
 
+from .oidc import BACKCHANNEL_LOGOUT_PATH
 from .settings import Settings
 
 FORBIDDEN_KEYS = re.compile(
@@ -103,7 +104,15 @@ class GuardMiddleware:
                 if len(body) > self.s.max_body_bytes:
                     await reject(ProblemCode.PAYLOAD_TOO_LARGE, "payload too large")
                     return
-            if body:
+            # The identity provider posts a logout token as a form, not JSON. It is not scanned: it is a signed token,
+            # and the route checks the signature. Every other mutating request stays JSON-only.
+            form_logout = scope.get("path") == BACKCHANNEL_LOGOUT_PATH and ctype == "application/x-www-form-urlencoded"
+            if scope.get("path") == BACKCHANNEL_LOGOUT_PATH and body and not form_logout:
+                await reject(ProblemCode.UNSUPPORTED_MEDIA_TYPE, "content type must be application/x-www-form-urlencoded")
+                return
+            if form_logout:
+                scope["state"]["form_body"] = body
+            if body and not form_logout:
                 if ctype != "application/json":
                     await reject(ProblemCode.UNSUPPORTED_MEDIA_TYPE, "content type must be application/json")
                     return

@@ -71,6 +71,21 @@ class SystemState(Base):
     updated_by: Mapped[str] = mapped_column(String(64), default="")
 
 
+class SessionRevocation(Base):
+    """A session the identity provider ended (back-channel logout), or a logout token already accepted.
+
+    Deployment-wide, not tenant data: the provider names a session (`sid`) or a subject (`sub`), not one of our tenants,
+    so there is no tenant column and no row-level security (the same choice as `system_state`). `jti` rows exist only so a
+    logout token cannot be accepted twice. A row is ignored after `expires_at`. An access token cannot outlive the configured
+    maximum, so a session row does not need to outlive that.
+    """
+
+    __tablename__ = "session_revocation"
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)  # sid, sub or jti
+    value: Mapped[str] = mapped_column(String(256), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class Referral(Base):
     __tablename__ = "referral"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
