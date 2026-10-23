@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createClient, type Client } from "../api/client";
 import { pendingStore } from "../auth/pending";
-import { beginSignIn, completeSignIn, logoutLocation, readCallback, readConfig, RenewError, renewSession, revokeRefreshToken, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
+import { beginSignIn, completeSignIn, endApiSession, logoutLocation, readCallback, readConfig, RenewError, renewSession, revokeRefreshToken, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
 import { OfflineQueue } from "../offline/queue";
 
 export type SignInProblem = SignInFailure | "unexpected";
@@ -199,14 +199,21 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
 
   const value = useMemo<SessionValue>(() => {
     const signOut = () => {
+      const access = vault.get();
       const refresh = vault.refresh();
-      clear(); // drops both tokens before the revocation request, so a slow provider cannot keep the session alive
+      clear(); // drops both tokens before either request, so a slow answer cannot keep the session alive
       const go = () => {
         const away = config ? logoutLocation(config) : null;
         if (away) navigate(away);
       };
-      if (config?.revocationUrl && refresh) void revokeRefreshToken(config, refresh, doFetch).finally(go);
-      else go();
+      const afterApi = () => {
+        if (config?.revocationUrl && refresh) void revokeRefreshToken(config, refresh, doFetch).finally(go);
+        else go();
+      };
+      // End the access token at the API before leaving for the provider, so a copy of it stops working. A refusal or a
+      // timeout does not stop sign-out. The snapshot is the only copy still held, and only for this one request.
+      if (access) void endApiSession(access, doFetch).finally(afterApi);
+      else afterApi();
     };
     const signIn = (token: string) => accept(token);
     const startSso = () => {

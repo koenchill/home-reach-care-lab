@@ -270,6 +270,51 @@ export async function renewSession(cfg: OidcConfig, refreshToken: string, fetchI
   return { accessToken: json.access_token, expiresInSeconds: expiresIn, refreshToken: next };
 }
 
+/** Our API. Sign-out posts the access token here, with no body, before dropping it. Same origin as the rest of the app. */
+export const SESSION_END_PATH = "/api/v1/session/end";
+/** How long sign-out waits for the API to accept the end. Past this, sign-out continues and the token may work until it expires. */
+export const SESSION_END_TIMEOUT_MS = 3_000;
+
+/** Tells the API to refuse this access token from now on, on every instance. The token goes in the Authorization header, never
+ *  the URL or the body. A 204, or a 401 (it was already refused), counts as done. Anything else, including a wait past
+ *  `SESSION_END_TIMEOUT_MS`, returns false and does not throw. The response body is not read. */
+export async function endApiSession(accessToken: string, fetchImpl: typeof fetch): Promise<boolean> {
+  if (!accessToken.trim()) return false;
+  const ctrl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = fetchImpl(SESSION_END_PATH, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    signal: ctrl.signal,
+  });
+  const limited = new Promise<Response>((resolve, reject) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      reject(new Error("timeout"));
+    }, SESSION_END_TIMEOUT_MS);
+    attempt.then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      () => {
+        clearTimeout(timer);
+        reject(new Error("session end failed"));
+      },
+    );
+  });
+  try {
+    const res = await limited;
+    return res.status === 204 || res.status === 401;
+  } catch {
+    return false;
+  }
+}
+
 /** Tells the provider to invalidate the refresh token held in memory (RFC 7009). A public client: the body carries the token, a type hint
  *  and the client id, and no secret. The token is never put in the URL. A missing endpoint, a refusal, a network error or a wait past
  *  `REVOKE_TIMEOUT_MS` returns false and does not throw; sign-out continues either way. The response body is not read. */

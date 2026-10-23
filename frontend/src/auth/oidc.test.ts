@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { beginSignIn, completeSignIn, logoutLocation, PENDING_KEY, PENDING_TTL_MS, readCallback, readConfig, RenewError, renewSession, REVOKE_TIMEOUT_MS, revokeRefreshToken, SignInError, type OidcConfig } from "./oidc";
+import { beginSignIn, completeSignIn, endApiSession, logoutLocation, PENDING_KEY, PENDING_TTL_MS, readCallback, readConfig, RenewError, renewSession, REVOKE_TIMEOUT_MS, revokeRefreshToken, SESSION_END_PATH, SESSION_END_TIMEOUT_MS, SignInError, type OidcConfig } from "./oidc";
 import { challengeFor, randomToken } from "./pkce";
 
 const CFG: OidcConfig = {
@@ -259,6 +259,29 @@ describe("signing out", () => {
     const hung = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
     const pending = revokeRefreshToken({ ...CFG, revocationUrl: "https://idp.example.org/revoke" }, "RT-SECRET", hung);
     await vi.advanceTimersByTimeAsync(REVOKE_TIMEOUT_MS);
+    await expect(pending).resolves.toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("tells the API to end the access token, and does not put the token in the address", async () => {
+    const calls: { url: string; method: string; authorization: string; body: string }[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const headers = init.headers as Record<string, string>;
+      calls.push({ url: String(input), method: init.method ?? "", authorization: headers.authorization ?? "", body: String(init.body ?? "") });
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    expect(await endApiSession("AT-SECRET", fetchImpl)).toBe(true);
+    expect(calls).toEqual([{ url: SESSION_END_PATH, method: "POST", authorization: "Bearer AT-SECRET", body: "" }]);
+    expect(calls[0]?.url).not.toContain("AT-SECRET");
+    const already = vi.fn(async () => new Response(null, { status: 401 })) as unknown as typeof fetch;
+    expect(await endApiSession("AT-SECRET", already)).toBe(true);
+    const refused = vi.fn(async () => new Response("AT-SECRET", { status: 500 })) as unknown as typeof fetch;
+    expect(await endApiSession("AT-SECRET", refused)).toBe(false);
+    expect(await endApiSession("  ", fetchImpl)).toBe(false);
+    vi.useFakeTimers();
+    const hung = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const pending = endApiSession("AT-SECRET", hung);
+    await vi.advanceTimersByTimeAsync(SESSION_END_TIMEOUT_MS);
     await expect(pending).resolves.toBe(false);
     vi.useRealTimers();
   });

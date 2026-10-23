@@ -24,6 +24,8 @@ export function mockFetch(routes: Routes) {
     const headers = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>));
     calls.push({ method, url, headers, body: init.body ? JSON.parse(String(init.body)) : undefined });
     const route = routes[`${method} ${url}`];
+    // Sign-out tells the API to end the access token. Tests that do not care get a quiet 204.
+    if (!route && method === "POST" && url === "/api/v1/session/end") return new Response(null, { status: 204 });
     if (!route) throw new Error(`unexpected request: ${method} ${url}`);
     const r = typeof route === "function" ? route(init, url) : route;
     return new Response(JSON.stringify(r.body), { status: r.status ?? 200, headers: { "content-type": "application/json" } });

@@ -3413,6 +3413,27 @@
         "summary": "Create Proposals"
       }
     },
+    "/api/v1/session/end": {
+      "post": {
+        "description": "The browser calls this while it still holds the access token, then drops it.\n\nDoes not go through the role matrix: a person with no mapped role, and a person who is suspended, can still end the\ntoken they are holding. A repeat does not write the audit chain again. The token, its id and the session id are not\nlogged or returned.",
+        "operationId": "end_session_api_v1_session_end_post",
+        "responses": {
+          "204": {
+            "description": "This access token is ended. Empty body. A token that was already ended answers the same."
+          },
+          "401": {
+            "description": "No acceptable access token."
+          },
+          "403": {
+            "description": "Only a person can end their session."
+          }
+        },
+        "summary": "End Session",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/system/degraded-modes": {
       "get": {
         "description": "What keeps working, what stops and what must never happen for each dependency, plus the scoring state this node sees.",
