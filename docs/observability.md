@@ -23,7 +23,7 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `unreconciled_reservations` | `homereach_unreconciled_reservations` | Appointments in `unresolved` for more than 1 hour. The SLI text says "reconciling"; `unresolved` is the state that means reconciliation could not close it |
 | `model_abstention_rate` | `homereach_score_requests_total{outcome}` | `abstained` = model unavailable or expired, or inputs outside the model's contract. Per process; use `increase()` |
 | `model_input_drift_psi` | `homereach_model_input_psi_max` | Largest PSI, last 7 days against the 30 before, per tenant, recomputed hourly. Needs 200 scores per window; below that it is **absent** |
-| `audit_chain_integrity` | `homereach_audit_chain_failures`, `homereach_audit_chain_verified_seq` | New records each scrape; a full pass every 6 hours. A failure is latched until restart |
+| `audit_chain_integrity` | `homereach_audit_chain_failures`, `homereach_audit_chain_verified_seq` | New records each scrape; a full pass every 6 hours, inside a scrape (default) or as a scheduled job (`HOMEREACH_AUDIT_FULL_PASS=job`, which also exports `homereach_audit_full_pass_age_seconds`). A failure is latched until restart |
 | `break_glass_review_overdue` | `homereach_break_glass_reviews_overdue` (also `homereach_break_glass_grants_total`, `homereach_break_glass_uses_total`) | Grants not reviewed within 72 hours of ending (ID-4). The counters give a real-time signal that emergency access was taken or used |
 | `recovery_epoch_behind` | `homereach_recovery_epoch_behind`, `homereach_recovery_epoch_stored` | 1 when the database epoch is below the configured floor or below one this process has already seen (a restore not yet fenced). The high-water mark is in memory, so a restart forgets it; the floor is the durable guard |
 | `missed_checkout_alerts` | `homereach_safety_alerts_overdue` (also `homereach_safety_alerts_raised_total`) | Alerts not acknowledged within the primary window (10 minutes after planned end plus grace), **plus** visits still checked in past that point that have no alert row yet, so it does not depend on anyone having looked. Counts only; nobody is paged until the alert manager is wired (H2.1) |
@@ -41,10 +41,25 @@ and the SLIs read as unmeasured, rather than serving old values. The metrics end
 
 The audit chain is read in batches of 5,000 records, so the memory the pass needs no longer grows with the chain (measured on a chain of
 100,000 records: peak 138 MB read in one piece, 13 MB in batches of 5,000, same result and about the same time). **The time still grows
-with the chain, and the pass still runs inside the scrape that is due, holding the metrics lock**: that scrape (and any other that
-arrives meanwhile) takes as long as the pass. Once the chain is large enough that this nears the scrape timeout, move the full pass to a
-scheduled job (`python -m homereach.audit.anchor publish` already verifies the whole chain, in batches, before anchoring). Not yet
-measured on PostgreSQL or at production volumes.
+with the chain, and by default the pass still runs inside the scrape that is due, holding the metrics lock**: that scrape (and any
+other that arrives meanwhile) takes as long as the pass.
+
+**The pass can run as a scheduled job instead** (`HOMEREACH_AUDIT_FULL_PASS=job`; the default is still `scrape`, so nothing changes
+until a deployment opts in). `python -m homereach.audit.fullpass run` verifies the whole chain in batches, in its own process, and stores
+two numbers in `system_state` (the last record an intact pass verified, and the first bad record or 0, each with the time the job
+finished). The scrape then never reads the chain from its start: it adopts the job's position (rebuilt from the record at that position,
+so a record that has since gone missing is reported as a failure) and checks only what follows, which is cheap however long the chain is.
+Three things to know:
+
+- **The job must run.** Nothing else verifies the chain from the start in this mode. A missing result, or one older than
+  `HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS` (12 by default), makes `audit_chain_integrity` read as **unmeasured** (and
+  `SliUnmeasured` raises a ticket after an hour); `homereach_audit_full_pass_age_seconds` shows the age. A failure already found stays
+  reported however old the result is, and survives a restart until a later pass finds the chain intact.
+- **The stored result is as trustworthy as the database.** An edit by someone who can also write `system_state` is not found this way;
+  the anchors (`audit/anchor.py`) are the check that does not depend on the database.
+- **Nothing schedules it yet.** There is no hosting (H2.1); a 6-hour interval is the documented one. Running it by hand, or in CI, works.
+
+Not yet measured on PostgreSQL at production volumes.
 
 ## Logs
 

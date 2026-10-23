@@ -251,6 +251,37 @@ def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
         assert c.exec_driver_sql("SELECT value FROM system_state WHERE key='recovery_epoch'").scalar() == 1
 
 
+def test_scheduled_full_audit_pass_stores_its_result_and_the_scrape_starts_from_it_on_postgres(pg):
+    from homereach.audit import fullpass
+
+    from .test_metrics import sample
+
+    e = Env(url=PG_URL, metrics_token="metrics-token-for-tests", audit_full_pass="job")
+    e.init()
+    assert e.book("S-101", e.first_slot("S-101", "C-1")).status_code == 202
+    auth = {"authorization": "Bearer metrics-token-for-tests"}
+
+    def scrape() -> str:
+        e.app.state.measurements.refresh(force=True)
+        return e.client.get("/metrics", headers=auth).text
+
+    assert sample(scrape(), "homereach_sli_measured", sli="audit_chain_integrity") == 0  # no pass has run: nothing is claimed
+    with e.session() as s:
+        res = fullpass.run(s, e.app.state.audit_sink, e.now)
+    assert res.bad == 0 and res.seq >= 2
+    text = scrape()
+    assert sample(text, "homereach_sli_measured", sli="audit_chain_integrity") == 1
+    assert sample(text, "homereach_audit_chain_verified_seq") == res.seq and sample(text, "homereach_audit_chain_failures") == 0
+    with pg.connect() as c:  # the result lives in the deployment-wide table, not in a tenant table
+        keys = {k: v for k, v in c.exec_driver_sql("SELECT key, value FROM system_state").all()}
+    assert keys[fullpass.KEY_SEQ] == res.seq and keys[fullpass.KEY_BAD] == 0
+    with pg.begin() as c:  # an edit to an old record: the pass finds it, then the scrape reports it
+        c.exec_driver_sql("UPDATE audit_event SET actor = 'mallory' WHERE seq = 1")
+    with e.session() as s:
+        assert fullpass.run(s, e.app.state.audit_sink, e.now).bad == 1
+    assert sample(scrape(), "homereach_audit_chain_failures") == 1
+
+
 def test_legal_hold_has_forced_rls_and_purge_respects_foreign_keys_on_postgres(pg):
     from homereach.retention.purge import RetentionPolicy
 

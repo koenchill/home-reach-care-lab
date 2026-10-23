@@ -48,7 +48,9 @@ class Tenant(Base):
 
 
 class SystemState(Base):
-    """Deployment-wide integer state (not tenant data, so no row-level security). Currently only the recovery epoch."""
+    """Deployment-wide integer state (not tenant data, so no row-level security). The recovery epoch, and the result of the audit chain's
+    full verification pass (`audit.fullpass`: two keys, the last record verified and the first bad record or 0, each stamped with when
+    the job finished)."""
 
     __tablename__ = "system_state"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
