@@ -90,7 +90,7 @@ class Settings:
     max_inflight: int = field(default_factory=lambda: _env_int("HOMEREACH_MAX_INFLIGHT", 0))
     admission_wait_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_ADMISSION_WAIT_SECONDS", 2))
     # The worklist is returned a page at a time (OPS-10): how many referrals a page holds when the caller does not say, and the most a caller
-    # may ask for. The summary always covers the whole open queue. Product behaviour for the owner to decide (docs/load-testing.md).
+    # may ask for. The summary always covers the whole open queue. Kept at 50 and 200 (docs/governance/owner-decisions.md).
     workspace_page_size: int = field(default_factory=lambda: _env_int("HOMEREACH_WORKSPACE_PAGE_SIZE", 50))
     workspace_page_max: int = field(default_factory=lambda: _env_int("HOMEREACH_WORKSPACE_PAGE_MAX", 200))
     # Where rate-limit counts live (OPS-4): "database" is shared by every instance and survives restarts; "memory" is per process.

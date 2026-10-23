@@ -1,8 +1,8 @@
 # Subprocessor and hosting register (Appendix A #8, #21)
 
 Status: **template, intentionally empty of real vendors.** No hosting, identity, messaging, OCR/LLM or analytics vendor has been
-chosen or contracted (H0.3, H2.1 Open). Protected health information must not be sent to any service without a signed agreement
-that covers it.
+chosen or contracted (H0.3, H2.1 Open). The owner recorded on 2026-10-23 that none will be invented (`owner-decisions.md`).
+Protected health information must not be sent to any service without a signed agreement that covers it.
 
 | Service | Purpose | Data classes it would touch | Agreement in place | Region | Approved by / date |
 | --- | --- | --- | --- | --- | --- |

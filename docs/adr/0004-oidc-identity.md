@@ -1,7 +1,8 @@
 # ADR-0004: OIDC identity
 
-Status: accepted for the synthetic prototype. Built and tested against a **mock** identity provider only. Real identity provider,
-tenant claim contract, group names and MFA policy are human gate **H2.1**, so nothing here is approved for real users.
+Status: accepted for the synthetic prototype. Built and tested against a **mock** identity provider only. The owner recorded on
+2026-10-23 that no live provider is selected (`../governance/owner-decisions.md`). Real identity provider, tenant claim contract,
+group names and MFA policy are human gate **H2.1**, so nothing here is approved for real users.
 
 ## Decision
 

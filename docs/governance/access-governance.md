@@ -49,8 +49,8 @@ refused, and it is refused while any review or suspension confirmation is overdu
 attestation is audited. The expected cadence is every 90 days.
 
 **Dual control.** Two actions need a second person, and "second person" means **someone in the other access role**: a tenant
-administrator's action is finished by a privacy officer and the other way round (the proposals below are for the privacy officer and the
-tenant administrators to accept, H0.8; nothing in the code picks them for you except as stated here).
+administrator's action is finished by a privacy officer and the other way round. The 72-hour and 7-day windows below are the owner's
+working rule (`owner-decisions.md`); a privacy officer has not reviewed them, and who holds each role is still unset (H0.8).
 
 - *Suspension.* It takes effect immediately. Within **72 hours** a person in the other role, who is not the suspender, confirms it
   (`POST .../subjects/{subject}/suspend/confirm`). An unconfirmed suspension past 72 hours is **overdue**: it is flagged in the report
@@ -86,7 +86,8 @@ Staff must still be told not to put patient details in them; the guard cannot re
 - **Suspension does not reach the identity provider.** Both steps are needed.
 - **Dual control covers restoring, confirming a suspension and signing off the review.** Suspending is still immediate and by one
   person, by design; the second person comes after, not before. Restoring takes a different administrator **of either role**, not the
-  other role (only the two newer steps ask for the other role; making restore match is a change to decide, not made here). Separation
+  other role. That is deliberate (`owner-decisions.md`): restore is how a suspension is undone, so it stays available when the other
+  role has nobody free. Separation
   also exists between the person who used a grant and the person who reviews it. **A tenant needs people in both roles**
   (`tenant_admin` and `privacy_officer`, and at least two people for restoring), or a suspension made by one role cannot be confirmed,
   a sign-off cannot be countersigned, and the alert and the blocked sign-off say so (the identity provider and the database remain as the

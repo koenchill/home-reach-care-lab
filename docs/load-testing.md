@@ -1,7 +1,7 @@
 # Load and soak testing (OPS-10)
 
-Status: **harness built and tested; no capacity result exists.** The agreed load is a decision nobody has made (H0.8), and
-nothing has been measured against realistic infrastructure (H2.1). The results table at the end is empty on purpose. A first set of
+Status: **harness built and tested; no capacity result exists.** The owner recorded on 2026-10-23 that no load, RPO or RTO is
+adopted (`governance/owner-decisions.md`, H0.8 still open), and nothing has been measured against realistic infrastructure (H2.1). The results table at the end is empty on purpose. A first set of
 **exploratory runs on one laptop** found five problems (fixed in code: concurrent reads refused, a stall under overload, the harness's own error, the whole-queue workspace, and per-clinician queries when reading slots) and one limit (open: the audit chain); they are in "What the first measurements found" and
 are not capacity figures.
 
@@ -107,7 +107,7 @@ tokens. **These are not capacity figures** and say nothing about the production 
    (uvicorn does so after five seconds) and recorded the failure as a service error, which made a healthy server look 0.7% unavailable.
    It now reopens once, as a browser does; a timeout or a server that is down is still an error.
 
-4. **`GET /workspace` returned every open referral** (fixed in code, re-measured on PostgreSQL, see the table below). With 2,000 open referrals it took about 1.0 to 1.6 s and 668 KB per request, and one process served about one per second; at two per second it shed 47% of requests as `server_busy`. It is now paged: a keyset cursor over the same order (priority, waiting age, id), a default of 50 rows and a ceiling of 200 (`HOMEREACH_WORKSPACE_PAGE_SIZE`, `HOMEREACH_WORKSPACE_PAGE_MAX`), and the whole-queue counts, denominator and stale holds computed in SQL rather than by loading every referral. `tests/test_workspace_paging.py` bounds the database statements per page and checks the pages join without gaps or repeats. The page size is a product decision: a human administrator should confirm it against real queue sizes. `GET /referrals` uses the same cursor.
+4. **`GET /workspace` returned every open referral** (fixed in code, re-measured on PostgreSQL, see the table below). With 2,000 open referrals it took about 1.0 to 1.6 s and 668 KB per request, and one process served about one per second; at two per second it shed 47% of requests as `server_busy`. It is now paged: a keyset cursor over the same order (priority, waiting age, id), a default of 50 rows and a ceiling of 200 (`HOMEREACH_WORKSPACE_PAGE_SIZE`, `HOMEREACH_WORKSPACE_PAGE_MAX`), and the whole-queue counts, denominator and stale holds computed in SQL rather than by loading every referral. `tests/test_workspace_paging.py` bounds the database statements per page and checks the pages join without gaps or repeats. The page size stays 50, with a ceiling of 200 (`governance/owner-decisions.md`). It has not been checked against a real queue. `GET /referrals` uses the same cursor.
 5. **Reading slots and booking cost queries in proportion to the roster** (fixed in code, measured on PostgreSQL). Building what the scheduler needs asked the database once per clinician, once per resource pool and once per appointment, so the work grew with clinicians times appointments. With the standard seed plus 60 clinicians a booking took 95 statements (35 with the standard seed alone). It now loads the tenant's in-flight appointments, with their referrals' place and equipment, in one query that the clinician and pool builders share, and booking builds only the clinician it is booking. A slots read takes 8 statements and a booking 30, whatever the roster or the number of appointments (`tests/test_scheduling_inputs.py`, which also checks the new code returns what the old code did, on randomised data). One deliberate difference: an appointment whose referral belongs to another tenant now counts as having an unknown place (the API cannot produce that row; row-level security already gave this answer on PostgreSQL).
 
    Measured on one laptop, PostgreSQL 16, 2,000 referrals, 30 sequential slots reads (the first page of 50 slots), no appointments in the data:
@@ -132,7 +132,7 @@ tokens. **These are not capacity figures** and say nothing about the production 
 
 | Finding | Evidence | Why it is not fixed here |
 | --- | --- | --- |
-| **One global audit chain means one writer at a time.** | Every request holds the chain lock from its first audit record to its commit, so the whole system, across tenants, has a ceiling on requests per second. In the first runs on this laptop, referral and slot reads passed at 25 and 30 requests per second (p95 about 125 to 140 ms) and were over capacity at 40. After the fixes above (a request holds the lock for less time) the same reads passed at 70 and failed at 80 with one API process, and **two processes did worse, not better** (fail at 100): the limit is the lock, not CPU. A prototype that appends just before the commit passed at 100 with one process and at 140 with two. See `adr/0008-audit-chain-throughput.md` for all the numbers, the options and what each changes. | Appending the audit records at the end of the request (to shorten the lock), or one chain per tenant, changes what the chain proves. A decision for the security lead (ADR-0008, proposed: leave as is for now, with a trigger for revisiting); the numbers will differ on the production database. |
+| **One global audit chain means one writer at a time.** | Every request holds the chain lock from its first audit record to its commit, so the whole system, across tenants, has a ceiling on requests per second. In the first runs on this laptop, referral and slot reads passed at 25 and 30 requests per second (p95 about 125 to 140 ms) and were over capacity at 40. After the fixes above (a request holds the lock for less time) the same reads passed at 70 and failed at 80 with one API process, and **two processes did worse, not better** (fail at 100): the limit is the lock, not CPU. A prototype that appends just before the commit passed at 100 with one process and at 140 with two. See `adr/0008-audit-chain-throughput.md` for all the numbers, the options and what each changes. | Appending the audit records at the end of the request (to shorten the lock), or one chain per tenant, changes what the chain proves. The owner accepted leaving the chain as it is, with a trigger for revisiting (ADR-0008; `governance/owner-decisions.md`); the numbers will differ on the production database. |
 
 First exploratory runs (referral and slot reads, 5:3, 20 s measured after a 5 s warm-up; **superseded** by the table in ADR-0008, taken after the scheduler fix, where the ceiling is about 70 per second):
 
@@ -196,7 +196,8 @@ the caveat ADR-0008 carried) and it did not test the deferred-append prototype w
 
 ## Before the first real run
 
-1. Decide the load (H0.8): peak requests per second, number of concurrent staff, the soak length. Record it with its owner.
+1. Decide the load (H0.8): peak requests per second, number of concurrent staff, the soak length. Record it with its owner. None is
+   adopted (`governance/owner-decisions.md`).
 2. Stand up staging with the production shape (PostgreSQL, the shared rate limiter, more than one API instance) and realistic data volume.
 3. Run a short smoke (`--rps 5 --duration 60`) to prove the token and ids work. Then the agreed load for the agreed time.
 4. Record the result below with the commit, the environment and the report file.

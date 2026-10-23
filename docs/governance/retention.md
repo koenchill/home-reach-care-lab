@@ -1,7 +1,8 @@
 # Retention, purge and local-data rules (Appendix A #24, #36)
 
-Status: **draft.** Retention periods are legal/compliance decisions (H0.2, H0.3, Open). This document lists **what** must have a
-period and what the code already does; it deliberately invents no durations.
+Status: **draft.** Retention periods are legal/compliance decisions (H0.2, H0.3, Open). The owner recorded on 2026-10-23 that no
+period is adopted (`owner-decisions.md`). This document lists **what** must have a period and what the code already does; it
+deliberately invents no durations.
 
 | Data | Where | Period | Owner | Code behaviour today |
 | --- | --- | --- | --- | --- |

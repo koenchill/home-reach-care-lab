@@ -1,8 +1,9 @@
 # ADR-0008: How many requests the audit chain lets through
 
-Status: **proposed, for the security lead to decide.** Nothing here is accepted. The code on `dev` is unchanged by this paper.
-The measurements are exploratory (one laptop, synthetic data, load generator on the same machine) and are not capacity figures. The
-agreed load that would say whether this matters has not been set (H0.8).
+Status: **accepted for the synthetic prototype (option A), 2026-10-23.** The owner recorded the decision in
+`../governance/owner-decisions.md`. There is no separate security lead, and this does not close H0.8 or H7.1. The code on `dev` is
+unchanged. The measurements are exploratory (one laptop, synthetic data, load generator on the same machine) and are not capacity
+figures. The agreed load that would say whether this matters has not been set (H0.8).
 
 ## Problem
 
@@ -104,7 +105,7 @@ record exists when the response is sent, but it is chained (and so tamper-eviden
 number would have to return something else, and a crash between write and seal needs its own recovery. Not recommended without a
 reason A and B cannot meet.
 
-## Recommendation (for the security lead to accept, change or reject)
+## Recommendation (accepted: see the status above and `../governance/owner-decisions.md`)
 
 1. **Choose A for now**, because the need depends on a load nobody has set and the measured ceiling is well above a small pilot.
    Record that **adding API instances does not add capacity for audited requests** wherever capacity is planned (OPS-10, OPS-8).
@@ -113,9 +114,9 @@ reason A and B cannot meet.
 3. **If triggered, choose B**, with this work first: dedicated tests of the deferred path (rollback, the four immediate callers, mixed
    load, two processes), a decision on `ts` (keep decision time and say so in the runbook, or add a separate chained-at field), and a
    re-measurement on the real database with writes in the mix. C and D only if B is measured and not enough.
-4. **Questions only the security lead can answer:** (a) is a `ts` that is the decision time, and so not always rising with `seq`,
-   acceptable to the auditors and to the incident process? (b) must "the record is in the chain before the response" stay a hard
-   requirement? (If yes, D is out.)
+4. **Answered with the acceptance above.** A timestamp that does not rise with `seq` is not accepted, so it does not arise while A
+   stands and has to be settled before B could merge. "The record is in the chain before the response" stays a hard requirement, so
+   D is out.
 
 ## Not done
 
