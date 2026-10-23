@@ -5,18 +5,20 @@ behind a bearer token. With no client id configured the address does not exist (
 answer whatever was wrong, and the token is not logged or returned.
 
 Staff sign-out: the browser posts the access token it is dropping. That route is authenticated. It ends that token on
-every API instance, and the provider session when the token carries one. It does not need a client id.
+every API instance, and the provider session when the token carries one. Quiet renewal posts the same route with
+`scope` `token`, which ends only that access token and leaves the provider session. It does not need a client id.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 
@@ -108,50 +110,62 @@ def backchannel_logout(request: Request) -> Response:
 CtxDep = Annotated[Ctx, Depends(open_ctx)]
 
 
+class EndIn(BaseModel):
+    """`session` (the default, and what an empty body means) ends this provider session. `token` ends only this access token."""
+
+    model_config = ConfigDict(extra="forbid")
+    scope: Literal["session", "token"] = "session"
+
+
 @router.post(
     "/session/end",
     status_code=204,
     response_class=Response,
     responses={
-        204: {"description": "This access token is ended. Empty body. A token that was already ended answers the same."},
+        204: {"description": "Ended. Empty body. A token that was already ended answers the same."},
         401: {"description": "No acceptable access token."},
         403: {"description": "Only a person can end their session."},
+        422: {"description": "The body was not a scope of session or token."},
     },
 )
-def end_session(ctx: CtxDep) -> Response:
-    """The browser calls this while it still holds the access token, then drops it.
+def end_session(ctx: CtxDep, body: EndIn | None = None) -> Response:
+    """The browser calls this while it still holds the access token.
 
-    Does not go through the role matrix: a person with no mapped role, and a person who is suspended, can still end the
-    token they are holding. A repeat does not write the audit chain again. The token, its id and the session id are not
-    logged or returned.
+    Sign-out sends no body and ends the provider session when the token names one. Renewal sends `{"scope":"token"}` and
+    ends only this access token, so the replacement token in the same session keeps working. Does not go through the role
+    matrix. A repeat does not write the audit chain again. The token, its id and the session id are not logged or returned.
     """
-    principal = ctx.principal
-    if principal.kind != "human":
+    if ctx.principal.kind != "human":
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "only a person can end their session")
-    scope = _end_presented_token(ctx)
-    if scope is None:
+    requested = body.scope if body is not None else "session"
+    ended = _end_presented_token(ctx, requested)
+    if ended is None:
         return Response(status_code=204)
     ctx.app_state.audit_sink.append(
-        ctx.session, kind="auth", actor=ctx.actor, tenant=ctx.tenant, action="session.end", purpose="sign-out",
-        result=scope, correlation_id=ctx.correlation_id, details={"scope": scope},
+        ctx.session, kind="auth", actor=ctx.actor, tenant=ctx.tenant, action="session.end",
+        purpose="sign-out" if requested == "session" else "renewal", result=ended, correlation_id=ctx.correlation_id,
+        details={"scope": ended},
     )
     return Response(status_code=204)
 
 
-def _end_presented_token(ctx: Ctx) -> str | None:
-    """Record the end, and return what was ended (`session`, `token`, `subject`, `local_only`). None means already ended."""
+def _end_presented_token(ctx: Ctx, requested: str) -> str | None:
+    """Record the end. Returns what was ended (`session`, `token`, `subject`, `local_only`), or None if it already was."""
     ident = ctx.app_state.identity
     principal = ctx.principal
     if isinstance(ident, OidcIdentity):
         token_id, sid = principal.idp_jti, principal.idp_sid
         if revocation.blocks(ctx.session, principal.subject, sid, ctx.now, token_id):
             return None
-        if not token_id and not sid:
+        write_sid = sid if requested == "session" else None
+        if not token_id and not write_sid:
             return "local_only"
         hold = ctx.now + timedelta(seconds=ident.config.max_token_lifetime_seconds)
-        revocation.end_access(ctx.session, token_id=token_id, sid=sid, hold_until=hold, now=ctx.now)
-        return "session" if sid else "token"
+        revocation.end_access(ctx.session, token_id=token_id, sid=write_sid, hold_until=hold, now=ctx.now)
+        return "session" if write_sid else "token"
     if isinstance(ident, HmacIdentity):
+        if requested == "token" and not principal.idp_jti:
+            return "local_only"
         key = principal.idp_jti or principal.subject
         if key in ident.revoked:
             return None

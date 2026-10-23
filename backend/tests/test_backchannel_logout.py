@@ -254,8 +254,10 @@ def _ends(engine) -> list[AuditEventRow]:
         return list(s.execute(select(AuditEventRow).where(AuditEventRow.action == "session.end")).scalars())
 
 
-def end(client: TestClient, token: str):
-    return client.post("/api/v1/session/end", headers={"authorization": f"Bearer {token}"})
+def end(client: TestClient, token: str, scope: str | None = None):
+    if scope is None:
+        return client.post("/api/v1/session/end", headers={"authorization": f"Bearer {token}"})
+    return client.post("/api/v1/session/end", headers={"authorization": f"Bearer {token}"}, json={"scope": scope})
 
 
 # ---- the person signing out, rather than the provider --------------------------------------------------------------
@@ -288,6 +290,31 @@ def test_sign_out_on_one_instance_ends_that_session_on_every_instance():
         assert len(rows) == 1 and rows[0].result == "session"
         recorded = json.dumps(rows[0].details)
         assert "tok-a" not in recorded and "sess-9" not in recorded and access not in recorded
+
+
+def test_retiring_one_access_token_leaves_the_rest_of_that_session_working():
+    with running() as (idp, engine, client):
+        idp.now = time.time()
+        here, there = client(), client()
+        first = idp.mint(sid="sess-9", jti="tok-old", roles=["coordinators"])
+        renewed = idp.mint(sid="sess-9", jti="tok-new", roles=["coordinators"])
+        assert authed(here, "POST", "/workspace/initialize", first, json={}).status_code == 200
+        retired = end(there, first, "token")
+        assert retired.status_code == 204 and retired.content == b""
+        assert "tok-old" not in retired.text
+        assert _stored(engine) == [("tok", "tok-old")]
+        assert authed(here, "GET", "/referrals", first).status_code == 401
+        assert authed(there, "GET", "/referrals", renewed).status_code == 200
+        rows = _ends(engine)
+        assert len(rows) == 1 and rows[0].result == "token" and rows[0].purpose == "renewal"
+        assert end(here, first, "token").status_code == 204
+        assert len(_ends(engine)) == 1  # the retired token does not get a second audit row
+        bad = here.post("/api/v1/session/end", headers={"authorization": f"Bearer {renewed}"}, json={"scope": "nope"})
+        assert bad.status_code == 422 and "tok-new" not in bad.text and renewed not in bad.text
+        assert authed(here, "GET", "/referrals", renewed).status_code == 200
+        assert end(here, renewed).status_code == 204  # sign-out still ends the whole session
+        assert ("sid", "sess-9") in _stored(engine)
+        assert authed(there, "GET", "/referrals", renewed).status_code == 401
 
 
 def test_sign_out_without_a_session_id_ends_only_that_token():
