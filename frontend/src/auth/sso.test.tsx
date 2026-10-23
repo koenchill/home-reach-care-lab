@@ -16,6 +16,7 @@ const CFG: OidcConfig = {
   scope: "openid",
   audience: null,
   logoutUrl: "https://idp.example.org/logout",
+  revocationUrl: null,
   maxSessionMs: 8 * 3600_000,
 };
 const SSO = { config: CFG, problem: null };
@@ -147,6 +148,30 @@ describe("single sign-on", () => {
     const away = new URL(String(navigate.mock.calls[0]?.[0]));
     expect(away.origin + away.pathname).toBe(CFG.logoutUrl);
     expect(away.searchParams.get("client_id")).toBe("homereach-web");
+  });
+
+  it("revokes the refresh token on sign-out before leaving, and still leaves when the provider refuses", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const navigate = vi.fn();
+    const bodies: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url === CFG.tokenUrl) return new Response(JSON.stringify({ access_token: "AT-sso", token_type: "Bearer", expires_in: 600, refresh_token: "RT-SECRET" }), { status: 200 });
+      if (url === "/api/v1/workspace") return new Response(JSON.stringify(WORKSPACE), { status: 200 });
+      if (url === "https://idp.example.org/revoke") {
+        bodies.push(String(init.body ?? ""));
+        return new Response("RT-SECRET", { status: 503 });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+    mount(fetchImpl as unknown as typeof fetch, { navigate, oidc: { config: { ...CFG, revocationUrl: "https://idp.example.org/revoke" }, problem: null } });
+    await screen.findByRole("table", { name: "Open referrals" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(new URLSearchParams(bodies[0]).get("token")).toBe("RT-SECRET");
+    expect(String(navigate.mock.calls[0]?.[0])).not.toContain("RT-SECRET");
+    expect(document.body.textContent).not.toContain("RT-SECRET");
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("ignores a ?code= in the address when sign-in is not configured", async () => {

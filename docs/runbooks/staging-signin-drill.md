@@ -63,7 +63,7 @@ Sign in as the mapped-group account and leave the page open **without touching i
 | --- | --- | --- | --- |
 | 3.1 | Sign out | Back to signed out; protected requests fail | |
 | 3.2 | Press "back" or open the application again | Provider may sign you in without a prompt unless `VITE_OIDC_LOGOUT_URL` is set and honoured; **record which happens** | |
-| 3.3 | At the provider, check whether the refresh token from the signed-out session is still valid | The application does not revoke it (no revocation endpoint is configured). Record whether it still works and for how long; this is the cost recorded in ADR 0004 | |
+| 3.3 | At the provider, check whether the refresh token from the signed-out session is still valid | With `VITE_OIDC_REVOCATION_URL` set (Entra publishes this; the provider check names it), the token is no longer usable. With it unset, record whether it still works and for how long | |
 
 ## Record the result
 

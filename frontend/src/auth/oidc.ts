@@ -17,6 +17,8 @@ export interface OidcConfig {
   scope: string;
   audience: string | null;
   logoutUrl: string | null;
+  /** RFC 7009 revocation endpoint. Sign-out posts the refresh token here when one is held. Null means sign-out only drops it locally. */
+  revocationUrl: string | null;
   /** The longest a person stays signed in by quiet renewal, counted from the interactive sign-in. Only matters when the provider
    *  issues a refresh token (scope `offline_access` at most providers). */
   maxSessionMs: number;
@@ -64,6 +66,8 @@ export const PENDING_KEY = "hr.oidc.pending";
 export const PENDING_TTL_MS = 10 * 60 * 1000;
 export const DEFAULT_MAX_SESSION_MINUTES = 8 * 60;
 const DEFAULT_EXPIRES_IN = 900; // used only if the provider omits expires_in; the API's own expiry check is what really ends a session
+/** How long sign-out waits for the revocation endpoint before it continues anyway. */
+export const REVOKE_TIMEOUT_MS = 3_000;
 const SAFE_RETURN = /^#\/[A-Za-z0-9/_\-.~%]*$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -85,17 +89,19 @@ function checkUrl(name: string, value: string): string | null {
  *  Partly set or malformed settings are reported by name, never echoing values, and sign-in stays off. */
 export function readConfig(env: Env, origin: string): { config: OidcConfig | null; problem: string | null } {
   const get = (k: string) => (env[`VITE_OIDC_${k}`] ?? "").trim();
-  const any = ["AUTHORIZE_URL", "TOKEN_URL", "CLIENT_ID", "REDIRECT_URI", "SCOPE", "AUDIENCE", "LOGOUT_URL", "MAX_SESSION_MINUTES"].some((k) => get(k));
+  const any = ["AUTHORIZE_URL", "TOKEN_URL", "CLIENT_ID", "REDIRECT_URI", "SCOPE", "AUDIENCE", "LOGOUT_URL", "REVOCATION_URL", "MAX_SESSION_MINUTES"].some((k) => get(k));
   if (!any) return { config: null, problem: null };
   const missing = ["AUTHORIZE_URL", "TOKEN_URL", "CLIENT_ID"].filter((k) => !get(k));
   if (missing.length) return { config: null, problem: `missing ${missing.map((k) => `VITE_OIDC_${k}`).join(", ")}` };
   const redirectUri = get("REDIRECT_URI") || `${origin}/`;
   const logoutUrl = get("LOGOUT_URL") || null;
+  const revocationUrl = get("REVOCATION_URL") || null;
   const problem =
     checkUrl("VITE_OIDC_AUTHORIZE_URL", get("AUTHORIZE_URL")) ??
     checkUrl("VITE_OIDC_TOKEN_URL", get("TOKEN_URL")) ??
     checkUrl("VITE_OIDC_REDIRECT_URI", redirectUri) ??
-    (logoutUrl ? checkUrl("VITE_OIDC_LOGOUT_URL", logoutUrl) : null);
+    (logoutUrl ? checkUrl("VITE_OIDC_LOGOUT_URL", logoutUrl) : null) ??
+    (revocationUrl ? checkUrl("VITE_OIDC_REVOCATION_URL", revocationUrl) : null);
   if (problem) return { config: null, problem };
   const scope = get("SCOPE") || "openid";
   if (!scope.split(/\s+/).includes("openid")) return { config: null, problem: "VITE_OIDC_SCOPE must include openid" };
@@ -104,7 +110,7 @@ export function readConfig(env: Env, origin: string): { config: OidcConfig | nul
   if (!Number.isInteger(maxMinutes) || maxMinutes < 5 || maxMinutes > 24 * 60) return { config: null, problem: "VITE_OIDC_MAX_SESSION_MINUTES must be a whole number from 5 to 1440" };
   return {
     config: {
-      authorizeUrl: get("AUTHORIZE_URL"), tokenUrl: get("TOKEN_URL"), clientId: get("CLIENT_ID"), redirectUri, scope, audience: get("AUDIENCE") || null, logoutUrl,
+      authorizeUrl: get("AUTHORIZE_URL"), tokenUrl: get("TOKEN_URL"), clientId: get("CLIENT_ID"), redirectUri, scope, audience: get("AUDIENCE") || null, logoutUrl, revocationUrl,
       maxSessionMs: maxMinutes * 60_000,
     },
     problem: null,
@@ -262,6 +268,51 @@ export async function renewSession(cfg: OidcConfig, refreshToken: string, fetchI
   const expiresIn = typeof json.expires_in === "number" && json.expires_in > 0 ? Math.floor(json.expires_in) : DEFAULT_EXPIRES_IN;
   const next = typeof json.refresh_token === "string" && json.refresh_token.trim() ? json.refresh_token : null;
   return { accessToken: json.access_token, expiresInSeconds: expiresIn, refreshToken: next };
+}
+
+/** Tells the provider to invalidate the refresh token held in memory (RFC 7009). A public client: the body carries the token, a type hint
+ *  and the client id, and no secret. The token is never put in the URL. A missing endpoint, a refusal, a network error or a wait past
+ *  `REVOKE_TIMEOUT_MS` returns false and does not throw; sign-out continues either way. The response body is not read. */
+export async function revokeRefreshToken(cfg: OidcConfig, refreshToken: string, fetchImpl: typeof fetch): Promise<boolean> {
+  if (!cfg.revocationUrl || !refreshToken.trim()) return false;
+  try {
+    return await postRevocation(cfg.revocationUrl, refreshToken, cfg.clientId, fetchImpl);
+  } catch {
+    return false;
+  }
+}
+
+async function postRevocation(url: string, refreshToken: string, clientId: string, fetchImpl: typeof fetch): Promise<boolean> {
+  const body = new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token", client_id: clientId });
+  const ctrl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = fetchImpl(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal: ctrl.signal,
+  });
+  // Settle even when the fetch implementation ignores the abort signal, so sign-out is never stuck on the provider.
+  const limited = new Promise<Response>((resolve, reject) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      reject(new Error("timeout"));
+    }, REVOKE_TIMEOUT_MS);
+    attempt.then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      () => {
+        clearTimeout(timer);
+        reject(new Error("revocation failed"));
+      },
+    );
+  });
+  return (await limited).ok;
 }
 
 /** Where to send the browser to end the provider's own session as well (optional; only if the provider offers it). */

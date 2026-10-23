@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createClient, type Client } from "../api/client";
 import { pendingStore } from "../auth/pending";
-import { beginSignIn, completeSignIn, logoutLocation, readCallback, readConfig, RenewError, renewSession, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
+import { beginSignIn, completeSignIn, logoutLocation, readCallback, readConfig, RenewError, renewSession, revokeRefreshToken, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
 import { OfflineQueue } from "../offline/queue";
 
 export type SignInProblem = SignInFailure | "unexpected";
@@ -199,9 +199,14 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
 
   const value = useMemo<SessionValue>(() => {
     const signOut = () => {
-      clear();
-      const away = config ? logoutLocation(config) : null;
-      if (away) navigate(away);
+      const refresh = vault.refresh();
+      clear(); // drops both tokens before the revocation request, so a slow provider cannot keep the session alive
+      const go = () => {
+        const away = config ? logoutLocation(config) : null;
+        if (away) navigate(away);
+      };
+      if (config?.revocationUrl && refresh) void revokeRefreshToken(config, refresh, doFetch).finally(go);
+      else go();
     };
     const signIn = (token: string) => accept(token);
     const startSso = () => {
@@ -213,7 +218,7 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
       signedIn, expiresAt, renews, client, offline, signIn, signOut, devTokenSignIn,
       ssoConfigured: config !== null, ssoSettingsProblem: settingsProblem, startSso, completing, problem,
     };
-  }, [client, offline, signedIn, expiresAt, renews, clear, accept, config, settingsProblem, navigate, devTokenSignIn, completing, problem]);
+  }, [client, offline, signedIn, expiresAt, renews, vault, clear, accept, config, settingsProblem, navigate, doFetch, devTokenSignIn, completing, problem]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
