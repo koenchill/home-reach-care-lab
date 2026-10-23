@@ -164,25 +164,33 @@ def _blocked(ctx: Ctx, ref: M.Referral) -> dict | None:
 CLOSED_STATES = ("completed", "closed")
 
 
-def _keyset_page(ctx: Ctx, query: Any, cursor: str | None, limit: int) -> tuple[list[M.Referral], str | None]:
-    """One page of referrals in queue order: assigned service priority, then waiting age, then id (so the order is total and a page
-    boundary is never ambiguous). The cursor is the id of the last referral on the previous page. Costs one indexed query for the page
-    however long the queue is; the earlier code read every referral to hand back a few. A cursor naming a referral that has since
-    left the queue still works (its position is read from the row); one that never existed is a 422."""
-    query = query.order_by(M.Referral.service_priority, M.Referral.received_at, M.Referral.id)
+LIST_PAGE_DEFAULT = 100  # rows in one page of a list that grows over the years (legal holds, identity reviews, disclosures)
+LIST_PAGE_MAX = 500
+
+
+def _keyset(ctx: Ctx, query: Any, keys: tuple[Any, ...], scope: Any, cursor: str | None, limit: int) -> tuple[list[Any], str | None]:
+    """One page of `query` in the order of `keys`, whose last key is the row's unique id (so the order is total and a page boundary is
+    never ambiguous). The cursor is the id of the last row of the previous page; `scope` is a condition that every row, including the
+    cursor's, must meet (the tenant, and for the disclosure log the patient), so a cursor from another list is refused. Costs one
+    indexed query for the page however long the list is. A cursor naming a row that has since left the list still works (its position is
+    read from the row); one that never existed is a 422."""
+    query = query.order_by(*keys)
     if cursor:
-        at = ctx.session.execute(select(M.Referral.service_priority, M.Referral.received_at).where(
-            M.Referral.tenant_id == ctx.tenant, M.Referral.id == cursor)).first()
+        at = ctx.session.execute(select(*keys[:-1]).where(scope, keys[-1] == cursor)).first()
         if at is None:
             raise DomainError(ProblemCode.VALIDATION_ERROR, "unknown cursor")
-        prio, received = at
-        query = query.where(or_(
-            M.Referral.service_priority > prio,
-            and_(M.Referral.service_priority == prio, M.Referral.received_at > received),
-            and_(M.Referral.service_priority == prio, M.Referral.received_at == received, M.Referral.id > cursor)))
+        values = (*at, cursor)
+        query = query.where(or_(*[
+            and_(*[keys[j] == values[j] for j in range(i)], keys[i] > values[i]) for i in range(len(keys))]))
     rows = list(ctx.session.execute(query.limit(limit + 1)).scalars())
     page = rows[:limit]
     return page, (page[-1].id if len(rows) > limit else None)
+
+
+def _keyset_page(ctx: Ctx, query: Any, cursor: str | None, limit: int) -> tuple[list[M.Referral], str | None]:
+    """One page of referrals in queue order: assigned service priority, then waiting age, then id."""
+    return _keyset(ctx, query, (M.Referral.service_priority, M.Referral.received_at, M.Referral.id), M.Referral.tenant_id == ctx.tenant,
+                   cursor, limit)
 
 
 @router.get("/workspace")
@@ -261,13 +269,15 @@ def legal_hold_view(h: M.LegalHold) -> dict:
 
 
 @router.get("/legal-holds")
-def list_legal_holds(ctx: CtxDep, active_only: bool = True) -> dict:
+def list_legal_holds(ctx: CtxDep, active_only: bool = True, cursor: str | None = None,
+                     limit: int = Query(LIST_PAGE_DEFAULT, ge=1, le=LIST_PAGE_MAX)) -> dict:
+    """Oldest first. `next_cursor` is null on the last page: a list is never cut short without saying so."""
     ctx.authorize("legalhold.read", None, PM.PRIVACY)
     q = select(M.LegalHold).where(M.LegalHold.tenant_id == ctx.tenant)
     if active_only:
         q = q.where(M.LegalHold.released_at.is_(None))
-    rows = ctx.session.execute(q.order_by(M.LegalHold.placed_at, M.LegalHold.id)).scalars().all()
-    return {"items": [legal_hold_view(h) for h in rows]}
+    rows, nxt = _keyset(ctx, q, (M.LegalHold.placed_at, M.LegalHold.id), M.LegalHold.tenant_id == ctx.tenant, cursor, limit)
+    return {"items": [legal_hold_view(h) for h in rows], "next_cursor": nxt}
 
 
 @router.post("/legal-holds", status_code=201)
@@ -572,13 +582,15 @@ def get_job(job_id: str, ctx: CtxDep) -> dict:
 
 
 @router.get("/patients/{patient_ref}/disclosures")
-def disclosures(patient_ref: str, ctx: CtxDep) -> dict:
+def disclosures(patient_ref: str, ctx: CtxDep, cursor: str | None = None,
+                limit: int = Query(LIST_PAGE_DEFAULT, ge=1, le=LIST_PAGE_MAX)) -> dict:
+    """Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is."""
     ctx.authorize("disclosures.read", None, PM.PRIVACY, details={"patient_ref": patient_ref})
-    rows = ctx.session.execute(select(M.AccessDisclosureLog).where(
-        M.AccessDisclosureLog.tenant_id == ctx.tenant, M.AccessDisclosureLog.patient_ref == patient_ref)
-        .order_by(M.AccessDisclosureLog.at)).scalars().all()
+    mine = and_(M.AccessDisclosureLog.tenant_id == ctx.tenant, M.AccessDisclosureLog.patient_ref == patient_ref)
+    rows, nxt = _keyset(ctx, select(M.AccessDisclosureLog).where(mine), (M.AccessDisclosureLog.at, M.AccessDisclosureLog.id), mine,
+                        cursor, limit)
     return {"patient_ref": patient_ref, "items": [{"disclosed_to": r.disclosed_to, "purpose": r.purpose, "at": r.at.isoformat(),
-                                                    "by": r.by} for r in rows]}
+                                                    "by": r.by} for r in rows], "next_cursor": nxt}
 
 
 @router.get("/export/downtime-schedule")
@@ -632,15 +644,16 @@ def close_referral(referral_id: str, body: CloseIn, ctx: CtxDep) -> dict:
 
 
 @router.get("/identity-reviews")
-def list_identity_reviews(ctx: CtxDep) -> dict:
+def list_identity_reviews(ctx: CtxDep, cursor: str | None = None,
+                          limit: int = Query(LIST_PAGE_DEFAULT, ge=1, le=LIST_PAGE_MAX)) -> dict:
+    """The pending reviews, oldest first. `next_cursor` is null on the last page."""
     ctx.authorize("identity.list", None, PM.OPERATIONS)
-    rows = ctx.session.execute(select(M.IdentityReview).where(
-        M.IdentityReview.tenant_id == ctx.tenant, M.IdentityReview.status == "pending")
-        .order_by(M.IdentityReview.created_at, M.IdentityReview.id)).scalars().all()
+    q = select(M.IdentityReview).where(M.IdentityReview.tenant_id == ctx.tenant, M.IdentityReview.status == "pending")
+    rows, nxt = _keyset(ctx, q, (M.IdentityReview.created_at, M.IdentityReview.id), M.IdentityReview.tenant_id == ctx.tenant, cursor, limit)
     return {"items": [{"id": r.id, "referral_id": r.referral_id, "reason": r.reason, "status": r.status,
                        "created_at": r.created_at.isoformat(),
                        "guidance": "Never merge on a guess: link only with evidence the records are the same person."}
-                      for r in rows]}
+                      for r in rows], "next_cursor": nxt}
 
 
 @router.post("/identity-reviews/{review_id}/decision")
