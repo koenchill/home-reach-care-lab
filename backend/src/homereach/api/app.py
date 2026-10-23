@@ -103,6 +103,13 @@ def create_app(
         st.model = load_model(settings.registry_dir, st.clock(), settings.env, st.keys["artifact"])
 
     st.metrics = AppMetrics()
+
+    def _chain_lock_wait(seconds: float, timed_out: bool) -> None:
+        st.metrics.chain_lock_wait.observe(seconds)
+        if timed_out:
+            st.metrics.chain_lock_timeouts.inc()
+
+    st.audit_sink.watch_lock_waits(_chain_lock_wait)  # this process only; a job uses its own sink and is not counted here
     st.measurements = Measurements(st)
     configure_logging(settings.effective_log_format)
     # Innermost, so a refusal still gets the guards' headers and request id. Waiting requests hold nothing: no connection, no thread.

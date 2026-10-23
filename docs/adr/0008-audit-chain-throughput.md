@@ -125,4 +125,6 @@ reason A and B cannot meet.
   the same session. So **the mixed ceiling is lower than the reads-only figure above, as expected**. It was not run with the deferred-append
   prototype, so how much of the gap deferring would close is still unmeasured; it is not a figure for the target database.
 - No measurement on the target database or with the generator on a separate machine.
-- No metric for time spent waiting on the chain lock; the only sign today is the `503` after 3 seconds.
+- The wait is now measured on the API process: `homereach_audit_chain_lock_timeouts_total` counts the `503`s that are the chain lock
+  (alert `AuditChainLockBusy`, the trigger in the recommendation above) and `homereach_audit_chain_lock_wait_seconds` shows the waits,
+  including the ones that gave up. A job's waits are not in it, and it resets when the process restarts.

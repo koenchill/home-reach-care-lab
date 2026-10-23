@@ -491,18 +491,23 @@ def test_a_writer_that_cannot_get_the_chain_lock_gives_up_quickly_and_the_bound_
     from homereach.persistence.db import session_factory
 
     factory = session_factory(pg)
-    sink = SqlAuditSink(b"test-audit-key", lock_wait_ms=300)
+    seen: list[tuple[float, bool]] = []
+    sink = SqlAuditSink(b"test-audit-key", lock_wait_ms=300, on_lock_wait=lambda seconds, timed_out: seen.append((seconds, timed_out)))
     with factory() as holder:
         holder.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CHAIN_LOCK_KEY})  # another writer is mid-request
         began = time.monotonic()
-        with factory() as waiter, pytest.raises(OperationalError):
+        with factory() as waiter, pytest.raises(OperationalError) as raised:
             sink.append(waiter, kind="read", actor="u", tenant="t1", action="referral.read", purpose="treatment", result="allow",
                         correlation_id="c1")
-        assert time.monotonic() - began < 3.0
+        waited = time.monotonic() - began
+        assert waited < 3.0
+        assert getattr(raised.value.orig, "sqlstate", None) == "55P03"  # the lock wait, not some other database error
+        assert len(seen) == 1 and seen[0][1] is True and seen[0][0] >= 0.2
         holder.rollback()
     with factory() as s:
         assert s.execute(text("SELECT count(*) FROM audit_event")).scalar() == 0  # the refused writer left nothing behind
         sink.append(s, kind="read", actor="u", tenant="t1", action="referral.read", purpose="treatment", result="allow", correlation_id="c2")
+        assert seen[-1][1] is False and seen[-1][0] < 1.0  # a wait that got the lock is recorded, and not as a timeout
         assert s.execute(text("SHOW lock_timeout")).scalar() == "0"  # reset after the wait: later statements in the request are unbounded as before
         s.commit()
         assert sink.verify(s) is None

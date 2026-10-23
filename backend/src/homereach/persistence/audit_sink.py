@@ -5,10 +5,14 @@ audit record, whatever the tenant (measure it: docs/load-testing.md)."""
 
 from __future__ import annotations
 
+import logging
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from homereach.audit.chain import GENESIS, AuditRecord, Checkpoint, build_record, verify_extend
@@ -19,6 +23,11 @@ from .models import AuditEventRow
 # The advisory-lock key for extending the audit chain (any fixed 64-bit number; nothing else in this application takes advisory locks).
 CHAIN_LOCK_KEY = 0x4850_4155_4449_5401  # "HPAUDIT" and a version byte
 CHAIN_LOCK_WAIT_MS = 3000  # the longest one request waits to extend the chain before it is refused with a 503
+LOCK_NOT_AVAILABLE = "55P03"  # PostgreSQL: lock_timeout elapsed. Any other error during the wait is a storage failure, not this.
+
+log = logging.getLogger("homereach.audit")
+# Seconds waited, and whether the wait gave up. The API counts these (observability); a sink with no observer still appends.
+LockWaitObserver = Callable[[float, bool], None]
 VERIFY_BATCH = 5000  # records read per query when the chain is verified; bounds memory, not the work
 _FIELDS = ("kind", "actor", "tenant", "action", "object", "purpose", "result", "correlation_id", "causation_id", "details")
 _COLUMN_NAMES = ("seq", "ts", *_FIELDS, "prev_hash", "hash")
@@ -26,10 +35,16 @@ _COLUMNS = (*(getattr(AuditEventRow, n) for n in _COLUMN_NAMES), AuditEventRow.k
 
 
 class SqlAuditSink:
-    def __init__(self, key: bytes | KeyRing, lock_wait_ms: int = CHAIN_LOCK_WAIT_MS, verify_batch: int = VERIFY_BATCH) -> None:
+    def __init__(self, key: bytes | KeyRing, lock_wait_ms: int = CHAIN_LOCK_WAIT_MS, verify_batch: int = VERIFY_BATCH,
+                 on_lock_wait: LockWaitObserver | None = None) -> None:
         self._key = as_ring(key, "audit")
         self._lock_wait_ms = max(1, int(lock_wait_ms))
         self._verify_batch = max(1, int(verify_batch))
+        self._on_lock_wait = on_lock_wait
+
+    def watch_lock_waits(self, observer: LockWaitObserver) -> None:
+        """Count waits from here on. Set once, at startup, after the metrics exist."""
+        self._on_lock_wait = observer
 
     def append(self, session: Session, *, kind: str, actor: str, tenant: str, action: str, purpose: str, result: str,
                correlation_id: str, object: str | None = None, causation_id: str | None = None,  # noqa: A002
@@ -44,9 +59,7 @@ class SqlAuditSink:
             # enough of them wait that the writer they are waiting for cannot get a thread to finish, and everything stalls until the
             # pool times out (measured: a collapse, not a slowdown). Giving up after `lock_wait_ms` answers 503 "storage temporarily
             # unavailable" (the existing OperationalError handler) and frees the thread, so the system sheds load and recovers.
-            session.execute(text("SELECT set_config('lock_timeout', :ms, true)"), {"ms": str(self._lock_wait_ms)})
-            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CHAIN_LOCK_KEY})
-            session.execute(text("SET LOCAL lock_timeout TO DEFAULT"))  # the bound is for this wait only, not for the rest of the request
+            self._wait_for_chain_lock(session)
         head = session.execute(select(AuditEventRow).order_by(AuditEventRow.seq.desc()).limit(1)).scalars().first()
         prev = head.hash if head else GENESIS
         seq = (head.seq if head else 0) + 1
@@ -58,6 +71,31 @@ class SqlAuditSink:
         session.add(AuditEventRow(**{f: getattr(rec, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}, key_id=rec.key_id or None))
         session.flush()
         return rec
+
+    def _wait_for_chain_lock(self, session: Session) -> None:
+        """Take the chain lock, or give up after `lock_wait_ms`. The bound is for this wait only: it is reset before the rest of the
+        request runs. A timeout is reported and re-raised, so the caller still answers 503; a different database error is re-raised
+        without being reported as a timeout."""
+        session.execute(text("SELECT set_config('lock_timeout', :ms, true)"), {"ms": str(self._lock_wait_ms)})
+        began = time.monotonic()
+        try:
+            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CHAIN_LOCK_KEY})
+        except OperationalError as exc:
+            waited = time.monotonic() - began
+            if getattr(getattr(exc, "orig", None), "sqlstate", None) == LOCK_NOT_AVAILABLE:
+                self._report_lock_wait(waited, timed_out=True)
+                log.warning("audit chain lock not acquired within %sms", self._lock_wait_ms)
+            raise
+        self._report_lock_wait(time.monotonic() - began, timed_out=False)
+        session.execute(text("SET LOCAL lock_timeout TO DEFAULT"))  # later statements in the request stay unbounded, as before
+
+    def _report_lock_wait(self, seconds: float, *, timed_out: bool) -> None:
+        if self._on_lock_wait is None:
+            return
+        try:
+            self._on_lock_wait(seconds, timed_out)
+        except Exception as exc:  # counting a wait must not turn a successful append into a failure
+            log.error("audit chain lock wait was not recorded (%s)", type(exc).__name__)
 
     def verify(self, session: Session) -> int | None:
         return self.verify_since(session, Checkpoint())[0]

@@ -72,6 +72,7 @@ class Measurements:
             now = now or self._st.clock()
             measured = dict.fromkeys((s.name for s in SLIS), False)
             measured["api_availability"] = measured["api_latency_p95"] = True  # this process is serving the scrape
+            measured["audit_chain_lock_timeout"] = True  # counted in this process as requests wait; no database read
             measured.update(self._operations(now))
             measured.update(self._epoch())
             measured.update(self._audit(t, now))
