@@ -271,7 +271,10 @@ describe("signing out", () => {
       return new Response(null, { status: 204 });
     }) as unknown as typeof fetch;
     expect(await endApiSession("AT-SECRET", fetchImpl)).toBe(true);
-    expect(calls).toEqual([{ url: SESSION_END_PATH, method: "POST", authorization: "Bearer AT-SECRET", body: "" }]);
+    expect(await endApiSession("AT-OLD", fetchImpl, "token")).toBe(true);
+    expect(calls[0]).toEqual({ url: SESSION_END_PATH, method: "POST", authorization: "Bearer AT-SECRET", body: "" });
+    expect(calls[1]).toEqual({ url: SESSION_END_PATH, method: "POST", authorization: "Bearer AT-OLD", body: "{\"scope\":\"token\"}" });
+    expect(calls[1]?.url).not.toContain("AT-OLD");
     expect(calls[0]?.url).not.toContain("AT-SECRET");
     const already = vi.fn(async () => new Response(null, { status: 401 })) as unknown as typeof fetch;
     expect(await endApiSession("AT-SECRET", already)).toBe(true);

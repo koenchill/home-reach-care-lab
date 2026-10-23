@@ -957,11 +957,11 @@ export interface paths {
         put?: never;
         /**
          * End Session
-         * @description The browser calls this while it still holds the access token, then drops it.
+         * @description The browser calls this while it still holds the access token.
          *
-         *     Does not go through the role matrix: a person with no mapped role, and a person who is suspended, can still end the
-         *     token they are holding. A repeat does not write the audit chain again. The token, its id and the session id are not
-         *     logged or returned.
+         *     Sign-out sends no body and ends the provider session when the token names one. Renewal sends `{"scope":"token"}` and
+         *     ends only this access token, so the replacement token in the same session keeps working. Does not go through the role
+         *     matrix. A repeat does not write the audit chain again. The token, its id and the session id are not logged or returned.
          */
         post: operations["end_session_api_v1_session_end_post"];
         delete?: never;
@@ -1275,6 +1275,18 @@ export interface components {
         };
         /** EmptyIn */
         EmptyIn: Record<string, never>;
+        /**
+         * EndIn
+         * @description `session` (the default, and what an empty body means) ends this provider session. `token` ends only this access token.
+         */
+        EndIn: {
+            /**
+             * Scope
+             * @default session
+             * @enum {string}
+             */
+            scope: "session" | "token";
+        };
         /** ExperimentIn */
         ExperimentIn: {
             /**
@@ -3317,9 +3329,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndIn"] | null;
+            };
+        };
         responses: {
-            /** @description This access token is ended. Empty body. A token that was already ended answers the same. */
+            /** @description Ended. Empty body. A token that was already ended answers the same. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3335,6 +3351,13 @@ export interface operations {
             };
             /** @description Only a person can end their session. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body was not a scope of session or token. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -138,8 +138,12 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
         const held = vault.refresh();
         if (!held || gen !== generation.current) return;
         try {
+          const previous = vault.get();
           const r = await renewSession(config, held, doFetch);
           if (gen !== generation.current) return; // signed out (or signed in again) while the request was out
+          // Retire the access token just replaced, and only that token, so a copy of it stops working and this session does not.
+          if (previous && previous !== r.accessToken) await endApiSession(previous, doFetch, "token");
+          if (gen !== generation.current) return;
           acceptRef.current?.(r.accessToken, r.expiresInSeconds, r.refreshToken ?? held, true);
         } catch (e) {
           if (gen !== generation.current) return;

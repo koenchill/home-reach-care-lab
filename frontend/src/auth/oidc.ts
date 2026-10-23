@@ -275,16 +275,20 @@ export const SESSION_END_PATH = "/api/v1/session/end";
 /** How long sign-out waits for the API to accept the end. Past this, sign-out continues and the token may work until it expires. */
 export const SESSION_END_TIMEOUT_MS = 3_000;
 
-/** Tells the API to refuse this access token from now on, on every instance. The token goes in the Authorization header, never
- *  the URL or the body. A 204, or a 401 (it was already refused), counts as done. Anything else, including a wait past
- *  `SESSION_END_TIMEOUT_MS`, returns false and does not throw. The response body is not read. */
-export async function endApiSession(accessToken: string, fetchImpl: typeof fetch): Promise<boolean> {
+/** Tells the API to refuse this access token from now on, on every instance. `session` (sign-out) also ends the provider
+ *  session when the token names one. `token` (quiet renewal) ends only this access token, so the replacement keeps working.
+ *  The token goes in the Authorization header, never the URL. A 204, or a 401 (it was already refused), counts as done.
+ *  Anything else, including a wait past `SESSION_END_TIMEOUT_MS`, returns false and does not throw. The response body is not read. */
+export async function endApiSession(accessToken: string, fetchImpl: typeof fetch, scope: "session" | "token" = "session"): Promise<boolean> {
   if (!accessToken.trim()) return false;
   const ctrl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const headers: Record<string, string> = { authorization: `Bearer ${accessToken}` };
+  if (scope === "token") headers["content-type"] = "application/json";
   const attempt = fetchImpl(SESSION_END_PATH, {
     method: "POST",
-    headers: { authorization: `Bearer ${accessToken}` },
+    headers,
+    body: scope === "token" ? JSON.stringify({ scope: "token" }) : undefined,
     cache: "no-store",
     credentials: "omit",
     redirect: "error",
