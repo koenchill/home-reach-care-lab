@@ -193,3 +193,51 @@ def test_a_real_run_with_a_bad_token_is_invalid_not_a_pass(served):
     code, out, err = cli("--base-url", base, "--rps", "20", "--duration", "0.5", "--warmup", "0", "--referral-ids", "S-101",
                          env={"HOMEREACH_LOAD_TOKEN": "not.a.token"})
     assert code == 2 and json.loads(out)["verdict"] == "invalid" and "INVALID" in err
+
+
+# ---- a connection the server closed while it sat idle (uvicorn does this after 5 seconds) -----------------------------------
+def _closing_server():
+    """Answers each connection once and then closes it WITHOUT saying so (no `Connection: close`), like a keep-alive timeout."""
+    import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    seen = {"connections": 0, "requests": 0}
+
+    def serve():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            seen["connections"] += 1
+            try:
+                conn.recv(4096)
+                seen["requests"] += 1
+                conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+            finally:
+                conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv, seen
+
+
+def test_a_connection_closed_by_the_server_while_idle_is_reopened_not_counted_as_an_error():
+    srv, seen = _closing_server()
+    try:
+        send = lt.make_sender(f"http://127.0.0.1:{srv.getsockname()[1]}", None, 2.0)
+        assert [send("/x") for _ in range(4)] == [200, 200, 200, 200]  # the 2nd to 4th find the old connection dead
+        assert seen["requests"] == 4
+    finally:
+        srv.close()
+
+
+def test_a_server_that_is_really_down_is_still_an_error():
+    import socket
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()  # nothing listens here now
+    assert lt.make_sender(f"http://127.0.0.1:{port}", None, 1.0)("/x") == 0

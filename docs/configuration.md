@@ -89,6 +89,11 @@ token URL's origin.
 | `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and bucket in any rolling minute; shared by every instance when the store is `database` |
 | `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same |
 | `HOMEREACH_RATE_LIMIT_STORE` | empty | `database` or `memory`. Empty means `database` on PostgreSQL and `memory` on SQLite. **Production requires `database`** (the counts are then shared across instances and survive restarts). `memory` is per process. `database` on a SQLite file is refused. Needs migration 0008; see `adr/0007-shared-rate-limiting.md` |
+| `HOMEREACH_DB_POOL_SIZE` | `10` | At least 1. Database connections kept open per API process (server databases only) |
+| `HOMEREACH_DB_MAX_OVERFLOW` | `20` | At least 0. Extra connections allowed in a burst, on top of the pool. Remember the database's own limit: instances times (pool plus overflow) must stay under its `max_connections`, with room for the rate limiter's small pool and for workers |
+| `HOMEREACH_DB_POOL_TIMEOUT_SECONDS` | `10` | At least 1. How long a request waits for a free connection before it fails |
+| `HOMEREACH_MAX_INFLIGHT` | `0` | At least 0. Requests worked on at once per process; `0` means half of pool plus overflow (15 by default). Must not exceed half of pool plus overflow: a request that is denied needs a second connection while it holds the first, and requests that wait for a worker must not hold connections the running ones need. Extra requests wait (below) and are then refused |
+| `HOMEREACH_ADMISSION_WAIT_SECONDS` | `2` | At least 0. How long a request waits for a place before it is refused with `503 server_busy` (and `Retry-After: 1`). `/healthz`, `/readyz` and `/metrics` are never held. A refused request counts against the availability objective. See `load-testing.md`, "What the first measurements found" |
 | `HOMEREACH_IDEMPOTENCY_TTL_HOURS` | `48` | At least 1 |
 
 ## Data lifecycle and recovery

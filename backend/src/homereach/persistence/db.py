@@ -15,7 +15,9 @@ from .models import Base
 DEFAULT_URL = "sqlite+pysqlite:///./homereach-dev.sqlite"
 
 
-def make_engine(url: str | None = None) -> Engine:
+def make_engine(url: str | None = None, *, pool_size: int = 5, max_overflow: int = 10, pool_timeout: float = 30.0) -> Engine:
+    """The pool arguments apply to server databases only (SQLite has its own arrangement). The API passes its settings; the defaults
+    are SQLAlchemy's, so command-line tools and tests that do not care keep the behaviour they had."""
     url = url or os.environ.get("HOMEREACH_DATABASE_URL", DEFAULT_URL)
     if url.startswith("sqlite"):
         kwargs: dict = {"connect_args": {"check_same_thread": False, "timeout": 15}}
@@ -39,7 +41,7 @@ def make_engine(url: str | None = None) -> Engine:
             cur.close()
 
         return engine
-    return create_engine(url, pool_pre_ping=True)
+    return create_engine(url, pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow, pool_timeout=pool_timeout)
 
 
 def create_all(engine: Engine) -> None:
