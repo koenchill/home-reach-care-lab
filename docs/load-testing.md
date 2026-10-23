@@ -2,7 +2,7 @@
 
 Status: **harness built and tested; no capacity result exists.** The agreed load is a decision nobody has made (H0.8), and
 nothing has been measured against realistic infrastructure (H2.1). The results table at the end is empty on purpose. A first set of
-**exploratory runs on one laptop** found two defects (fixed) and two limits (open); they are in "What the first measurements found" and
+**exploratory runs on one laptop** found five problems (fixed in code: concurrent reads refused, a stall under overload, the harness's own error, the whole-queue workspace, and per-clinician queries when reading slots) and one limit (open: the audit chain); they are in "What the first measurements found" and
 are not capacity figures.
 
 `scripts/load_test.py` is a standard-library Python script. It sends **read requests only** at a fixed arrival rate and reports
@@ -92,6 +92,16 @@ tokens. **These are not capacity figures** and say nothing about the production 
    It now reopens once, as a browser does; a timeout or a server that is down is still an error.
 
 4. **`GET /workspace` returned every open referral** (fixed in code, re-measured on PostgreSQL, see the table below). With 2,000 open referrals it took about 1.0 to 1.6 s and 668 KB per request, and one process served about one per second; at two per second it shed 47% of requests as `server_busy`. It is now paged: a keyset cursor over the same order (priority, waiting age, id), a default of 50 rows and a ceiling of 200 (`HOMEREACH_WORKSPACE_PAGE_SIZE`, `HOMEREACH_WORKSPACE_PAGE_MAX`), and the whole-queue counts, denominator and stale holds computed in SQL rather than by loading every referral. `tests/test_workspace_paging.py` bounds the database statements per page and checks the pages join without gaps or repeats. The page size is a product decision: a human administrator should confirm it against real queue sizes. `GET /referrals` uses the same cursor.
+5. **Reading slots and booking cost queries in proportion to the roster** (fixed in code, measured on PostgreSQL). Building what the scheduler needs asked the database once per clinician, once per resource pool and once per appointment, so the work grew with clinicians times appointments. With the standard seed plus 60 clinicians a booking took 95 statements (35 with the standard seed alone). It now loads the tenant's in-flight appointments, with their referrals' place and equipment, in one query that the clinician and pool builders share, and booking builds only the clinician it is booking. A slots read takes 8 statements and a booking 30, whatever the roster or the number of appointments (`tests/test_scheduling_inputs.py`, which also checks the new code returns what the old code did, on randomised data). One deliberate difference: an appointment whose referral belongs to another tenant now counts as having an unknown place (the API cannot produce that row; row-level security already gave this answer on PostgreSQL).
+
+   Measured on one laptop, PostgreSQL 16, 2,000 referrals, 30 sequential slots reads (the first page of 50 slots), no appointments in the data:
+
+   | Clinicians | Before p50 / p95 | After p50 / p95 |
+   | --- | --- | --- |
+   | 40 | 110 / 118 ms | 47 / 62 ms |
+   | 500 | 910 / 1091 ms | 90 / 108 ms |
+
+   **What this does not show:** it is not a capacity figure and it has no appointments in it (`loadseed` does not create any), so the per-appointment part of the saving is shown by the statement counts, not by time. The read still takes longer with a bigger roster (47 to 90 ms from 40 to 500 clinicians): the rest is the scheduler's own enumeration in Python, which looks at every clinician. Narrowing the clinicians before enumerating (by region, language and service area) would reduce it further; not done, because it changes what is searched and needs the scheduler's rules checked.
 
 **Limit found and not fixed (open, decision needed)**
 
