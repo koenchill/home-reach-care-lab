@@ -458,6 +458,9 @@ class AccessSubject(Base):
     suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     suspended_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     suspend_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Restoring needs two administrators: one asks, a different one approves (ID-4). Both are empty when nothing is waiting.
+    restore_requested_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    restore_requested_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AccessGrant(Base):
@@ -511,10 +514,38 @@ class RateWindow(Base):
     hits: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class SafetyAlertRow(Base):
+    """A missed-check-out (lone worker) alert that survives restarts (`domain.safety`, `persistence.safety`). One per appointment.
+    Holds only what a responder needs to start the welfare-check procedure: opaque ids, times and the opaque location reference given
+    at check-in. No patient name, address or phone number, and no free text except the outcome note a person writes on closing."""
+
+    __tablename__ = "safety_alert"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    appointment_id: Mapped[str] = mapped_column(String(64))
+    clinician_id: Mapped[str] = mapped_column(String(64))
+    planned_end: Mapped[datetime] = mapped_column(UtcDateTime)
+    last_known_location_ref: Mapped[str] = mapped_column(String(128), default="")
+    raised_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    primary_role: Mapped[str] = mapped_column(String(48))
+    backup_role: Mapped[str] = mapped_column(String(48))
+    welfare_check_route: Mapped[str] = mapped_column(String(64))
+    acknowledged_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    disposition: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    disposition_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    disposition_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    raised_audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (Index("uq_safety_alert_appointment", "tenant_id", "appointment_id", unique=True),)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
     "patient_identity", "inbound_event", "ingest_cursor", "identity_review", "reconciliation_finding",
     "score_instance", "experiment_def", "experiment_assignment", "intervention_log", "legal_hold",
     "access_subject", "access_grant", "access_attestation", "rate_window",
+    "safety_alert",
 )

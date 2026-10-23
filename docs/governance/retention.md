@@ -13,7 +13,7 @@ period and what the code already does; it deliberately invents no durations.
 | Experiment assignments and interventions | database | _to be set; follows ethics decision_ | statistician | Append-only. A referral with any experiment record is never purged by the job (`research_records`) |
 | Downtime export / paper log | paper or file | _to be set (short)_ | operations | Not stored by the app; destroy after back-entry |
 | Browser data | client | none | platform | Token in memory only; `no-store` on every response; storage APIs banned by lint |
-| Offline data | client lease | lease length | clinical lead | Server side: whitelisted fields and expiring lease (`domain.offline`). Client-side purge on expiry/sign-out is not built: the UI keeps nothing offline yet |
+| Offline data | client lease | lease length | clinical lead | Server side: whitelisted fields and expiring lease (`domain.offline`). Client side: the offline queue (`#/visits`) is in memory only and is emptied on sign-out, session expiry or a refused token; cached visits go at lease end, and unsent events are kept until sent. Nothing is written to browser storage. A store that survives a reload is not built and needs this table revisited first |
 | Logs and telemetry | observability | _to be set_ | platform | Redaction tests; no identifiers in logs |
 
 ## Rules
@@ -29,7 +29,8 @@ period and what the code already does; it deliberately invents no durations.
 
 ## Retention job and legal holds
 
-Built and tested; **not scheduled or enabled anywhere, and no period is set** (the periods are the compliance decision).
+Built and tested, with a command line entry (`python -m homereach.retention`; dry run by default, `--execute` needs `--approval-ref`);
+**not scheduled or enabled anywhere, and no period is set** (the periods are the compliance decision).
 
 - **Periods:** `HOMEREACH_RETENTION_DAYS` is a JSON object such as `{"outbox_event": 30}`. There are no defaults. A class that is
   not listed is never purged. The valid classes are `idempotency_receipt`, `outbox_event` (done/dead only) and
@@ -49,6 +50,7 @@ Built and tested; **not scheduled or enabled anywhere, and no period is set** (t
 ## Follow-ups (not done)
 
 - The periods themselves, and who approves them (H0.2, H0.3).
-- Scheduling the job and running a first dry run in a real environment, reviewed by the privacy officer.
+- Scheduling the job and running a first dry run in a real environment, reviewed by the privacy officer. The command exists
+  (`python -m homereach.retention`, see `../runbooks/retention-purge.md`); a scheduler is the hosting platform's (H2.1).
 - Decide whether erasure of the audit chain, the disclosure log and the score display log is ever allowed. The job deliberately never does it.
 - Patient-requested deletion is a separate, human-led process; this job is age-based retention only.

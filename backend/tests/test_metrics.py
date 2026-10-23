@@ -165,10 +165,10 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     assert measured["queue_lag"] == measured["unreconciled_reservations"] == 1
     assert sample(text, "homereach_queue_oldest_age_seconds") == 0 and sample(text, "homereach_unreconciled_reservations") == 0
     assert measured["audit_chain_integrity"] == 1 and sample(text, "homereach_audit_chain_failures") == 0  # an empty chain verifies
-    # no ingest source yet, scoring off, and no durable store for safety alerts: each is a gap, not a pass
+    # no ingest source yet and scoring off: each is a gap, not a pass. Lone-worker alerts are measured, and nothing is overdue.
     assert measured["source_freshness_p95"] == 0 and sample(text, "homereach_source_age_seconds") is None
     assert measured["model_abstention_rate"] == measured["model_input_drift_psi"] == 0 and sample(text, "homereach_model_input_psi_max") is None
-    assert measured["missed_checkout_alerts"] == 0
+    assert measured["missed_checkout_alerts"] == 1 and sample(text, "homereach_safety_alerts_overdue") == 0
 
 
 def test_queue_reconciliation_and_source_gauges_report_real_ages(env):

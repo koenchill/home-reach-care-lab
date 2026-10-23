@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes, newest first. Format after [Keep a Changelog](https://keepachangelog.com/). Nothing has been tagged yet, so
+everything is under **Unreleased**; the first tag is the repository owner's decision (see `docs/governance/releases.md`).
+
+**No version of this system is approved for real patients.** Every entry is software behaviour against synthetic data. What is still
+open, and who has to decide it, is in `docs/roadmap.md` and `docs/human-gates.md`.
+
+Each entry names the roadmap item and the pull request. A change that needs a migration, a configuration change or a rollback
+precaution says so.
+
+## [Unreleased]
+
+### Added
+- Preparation for the first real sign-in (ID-1, H2.1): `scripts/check_oidc_provider.py` reads an identity provider's discovery document (https, no redirects, size and time limits) and reports what the application needs, what it can't use, and what only a real sign-in can show; `docs/runbooks/staging-signin-drill.md` is the step-by-step drill for sign-in, renewal, cap, refusal and sign-out. No application behaviour changes and nothing has been run against a real provider (#76).
+- Quiet session renewal with a refresh token kept in memory only: renews a minute before the access token ends, follows rotation, stops on refusal, retries a lost connection, and is capped by the new build setting `VITE_OIDC_MAX_SESSION_MINUTES` (default 480). Needs the provider to issue refresh tokens (usually scope `offline_access`); otherwise nothing changes and the warning strip below applies (ID-1, #75).
+- Warning strip before the session ends (from five minutes ahead, an alert in the last minute): how many unsent offline events will be lost, and a "Sign in again now" button only when none are waiting. Nothing renews a session (ID-1, INT-7, #74).
+- Backup and restore rehearsal run in CI (`scripts/restore-drill.ps1`): dump, restore into a new PostgreSQL, audit chain, row-level security and recovery-epoch checks. It is not the staging drill and gives no RPO or RTO (OPS-9, #73).
+- Two administrators to restore a suspended person: one asks, a different one approves; requests expire after 7 days (ID-4, #72). **Migration 0010.**
+- Strip on every page for people allowed to read lone-worker alerts, with open and unacknowledged counts and a stale-list warning (OPS-5, #71).
+- Supervisor screen for lone-worker alerts (`#/safety`): acknowledge, record one of three outcomes, stale-list and offline warnings (OPS-5, #69).
+- Durable lone-worker (missed check-out) alerts, acknowledge and close endpoints, `homereach_safety_alerts_overdue` and the `MissedCheckoutUnacknowledged` rule (OPS-5, #68). **Migration 0009.**
+- Session-only offline visit queue (`#/visits`) and `GET /api/v1/offline/schedule`; nothing is stored in the browser (INT-7, #67).
+- Load and soak test harness for the read endpoints (`scripts/load_test.py`); no result yet (OPS-10, #66).
+- `python -m homereach.retention` command for the retention purge: dry run by default (OPS-6, #65).
+- Access review and emergency access screens (ID-4, #63).
+- Detection of a database whose recovery epoch is behind the deployment's (an unfenced restore): `/readyz`, metric, `RecoveryEpochBehind` alert (OPS-9, #57).
+- Rate limits shared across API instances through the database (OPS-4, #55). **Migration 0008.**
+- Browser sign-in with authorization code and PKCE (ID-1, #54).
+- Tenant-admin lifecycle, local suspension, break-glass with audit and review, access review report (ID-4, #52). **Migration 0007.**
+- Metrics endpoint, SLI measurements, JSON logs, alert rules and runbooks (OPS-5, #51).
+- Rotation drill against the built image and PostgreSQL; audit-chain head anchoring; public-key job claims and key rings (ID-2, ID-3, #42, #44, #45, #47, #48). **Migration 0006** (audit key id).
+- OIDC token validation against a mock provider (ID-1, #41); shared feature library for training and serving (INT-4, #43); public-key model signing by the release pipeline (GOV-7 mechanism, #46).
+- API container image with smoke test and vulnerability scan; production configuration refusals; schema-at-head startup check; `/readyz` (OPS-1, OPS-2, OPS-3, OPS-7, #36, #37).
+- Retention purge job and legal holds (#23, **migration 0005**); recovery epoch stored in the database (#20, **migration 0004**).
+
+### Changed
+- **`POST /api/v1/access/subjects/{subject}/restore` no longer restores.** It records a request; `.../restore/approve` by a different administrator restores, and `.../restore/cancel` withdraws it (ID-4, #72). Anything that called `restore` expecting an immediate effect must also call `approve` as a second person.
+- User-visible product name is now **Apt Referral Platform**. Package names, environment variables (`HOMEREACH_*`), image and database names, metric and alert names are unchanged on purpose (#58, #60).
+- Breaking-change check on the OpenAPI contract and a wallet-text guard run on every pull request (#19).
+
+### Security
+- Branch protection on `main` and `dev`, pinned and hash-locked dependencies, SBOMs, Dependabot, `SECURITY.md` (OPS-11 in part, #26, #32, #35).
+
+### Foundation (earlier work, summarised)
+- Domain core, authorization matrix, audit chain and observability (#3); persistence, tenant-scoped API and Alembic with row-level security (#6, **migration 0001**); read-only integration, identity review and reconciliation workers (#7, **migration 0002**); reproducible synthetic experiment and signed model artifact (#8); pilot scoring service with monitoring and randomized holdouts (#11, **migration 0003**); frontend workspace (#13); care-gap rules, degraded modes, rollout gates (#14); runbooks and governance documents (#16).
+
+## Rollback notes
+
+Roll back by redeploying the previous image. Down-migrations are not used (`docs/configuration.md`, "Deploy order"). Rolling back
+**past** these entries has consequences you must handle first; the full table is in `docs/governance/releases.md`:
+
+- Past **#68** (migration 0009): missed check-outs are no longer recorded or counted. Tell the on-call supervisor, who must then watch visits by other means.
+- Past **#52** (migration 0007): local suspensions and break-glass are no longer enforced, so a suspended person can sign in again. Disable them in the identity provider first.
+- Past **#72** (migration 0010): one administrator can restore a suspended person alone again, and a waiting restoration request is ignored. Tell the administrators.
+- Past **#55** (migration 0008): rate limits go back to per instance.

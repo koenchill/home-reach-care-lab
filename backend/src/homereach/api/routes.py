@@ -486,6 +486,25 @@ def issue_lease(body: LeaseIn, ctx: CtxDep) -> dict:
             "denied_actions": sorted(OFF.OFFLINE_DENIED), "cache_policy": "minimum fields for today's visits; encrypted; purge at shift end"}
 
 
+SCHEDULE_FIELDS = ("appointment_id", "referral_id", "start", "end", "state", "assignment_version")
+
+
+@router.get("/offline/schedule")
+def offline_schedule(ctx: CtxDep, hours: int = Query(18, ge=1, le=24)) -> dict:
+    """The caller's own visits for the shift, with the fewest fields the screen needs (`SCHEDULE_FIELDS`: no patient name, address,
+    contact or clinical content). For caching on the device under a lease. Only visits that can still be acted on offline."""
+    ctx.authorize("offline.sync", None, PM.TREATMENT)
+    mine = select(M.Clinician.id).where(M.Clinician.tenant_id == ctx.tenant, M.Clinician.user_subject == ctx.actor)
+    appts = ctx.session.execute(select(M.Appointment).where(
+        M.Appointment.tenant_id == ctx.tenant, M.Appointment.clinician_id.in_(mine),
+        M.Appointment.state.in_(("source_confirmed", "checked_in")),
+        M.Appointment.start >= ctx.now - timedelta(hours=6), M.Appointment.start <= ctx.now + timedelta(hours=hours))
+        .order_by(M.Appointment.start)).scalars().all()
+    return {"generated_at": ctx.now.isoformat(), "fields": list(SCHEDULE_FIELDS),
+            "visits": [{"appointment_id": a.id, "referral_id": a.referral_id, "start": a.start.isoformat(), "end": a.end.isoformat(),
+                        "state": a.state, "assignment_version": 1} for a in appts]}
+
+
 @router.post("/offline-sync")
 def offline_sync(body: SyncIn, ctx: CtxDep) -> dict:
     ctx.authorize("offline.sync", None, PM.TREATMENT)

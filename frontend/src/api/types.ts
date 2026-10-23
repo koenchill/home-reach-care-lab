@@ -4,6 +4,8 @@
 import type { components } from "./schema";
 
 export type BookRequest = components["schemas"]["BookIn"];
+export type BreakGlassRequest = components["schemas"]["BreakGlassIn"];
+export type ReviewRequest = components["schemas"]["ReviewIn"];
 
 export interface QueueItem {
   id: string;
@@ -68,4 +70,181 @@ export interface Downtime {
   generated_at: string;
   printable: string;
   rows: { time_local: string; clinician_id: string; referral_id: string; state: string; appointment_id: string }[];
+}
+
+// Access governance (ID-4). Free text in `reason` and `comment` is shown to reviewers and never enters the audit chain.
+export interface BreakGlassUse {
+  audit_seq: number;
+  at: string;
+  action: string;
+  object: string | null;
+}
+
+export interface BreakGlassGrant {
+  id: string;
+  subject: string;
+  roles: string[];
+  reason: string;
+  state: "active" | "ended" | "expired";
+  granted_at: string;
+  expires_at: string;
+  ended_at: string | null;
+  ended_by: string | null;
+  use_count: number;
+  last_used_at: string | null;
+  review: {
+    status: "open" | "pending" | "overdue" | "reviewed";
+    due_at: string | null;
+    outcome: "appropriate" | "inappropriate" | null;
+    by: string | null;
+    at: string | null;
+    comment: string | null;
+  };
+  uses?: BreakGlassUse[];
+  uses_truncated?: boolean;
+}
+
+export interface AccessPrincipal {
+  subject: string;
+  roles: string[];
+  privileged: boolean;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  dormant: boolean;
+  suspended: boolean;
+  suspended_at: string | null;
+  suspended_by: string | null;
+  /** Set while a restoration waits for a second administrator. */
+  restore_requested_by: string | null;
+  restore_requested_at: string | null;
+}
+
+export interface AccessReport {
+  window_days: number;
+  as_of: string;
+  digest: string;
+  totals: {
+    subjects: number;
+    privileged: number;
+    dormant: number;
+    suspended: number;
+    break_glass_grants: number;
+    break_glass_uses: number;
+    reviews_pending: number;
+    reviews_overdue: number;
+    reviews_inappropriate: number;
+  };
+  principals: AccessPrincipal[];
+  break_glass: BreakGlassGrant[];
+  attestation: {
+    last_attested_at: string | null;
+    last_attested_by: string | null;
+    due_again_at: string | null;
+    overdue: boolean;
+    every_days: number;
+  };
+  limits: string[];
+}
+
+export interface SubjectState {
+  subject: string;
+  suspended: boolean;
+  restore_state?: "pending_approval" | "none";
+  requested_by?: string | null;
+  note?: string;
+}
+
+export interface Attestation {
+  id: string;
+  attested_by: string;
+  attested_at: string;
+  report_digest: string;
+  audit_seq: number | null;
+}
+
+// Offline work (INT-7). The schedule carries the fewest fields the screen needs; the queue keeps no more than these.
+export type OfflineAction = "check_in" | "check_out" | "visit_note";
+
+export interface LeaseGrant {
+  lease_token: string;
+  expires_at: string;
+  allowed_actions: string[];
+  denied_actions: string[];
+}
+
+export interface Visit {
+  appointment_id: string;
+  referral_id: string;
+  start: string;
+  end: string;
+  state: string;
+  assignment_version: number;
+}
+
+export interface Schedule {
+  generated_at: string;
+  fields: string[];
+  visits: Visit[];
+}
+
+export interface QueuedEvent {
+  client_event_id: string;
+  action: OfflineAction;
+  appointment_id: string;
+  occurred_at: string;
+  base_assignment_version: number;
+  payload: { text?: string };
+}
+
+export interface SyncResult {
+  client_event_id: string;
+  status: "accepted" | "accepted_unverified" | "conflict" | "rejected";
+  code: string | null;
+  detail: string;
+  occurred_at: string;
+  requires_reauth: boolean;
+  applied: boolean;
+}
+
+export interface SyncResponse {
+  results: SyncResult[];
+  policy: string;
+}
+
+export type SafetyLevel = "primary" | "backup" | "welfare_check" | "acknowledged" | "closed";
+export type SafetyOutcome = "safe" | "unreachable_escalated" | "emergency_called";
+
+export interface SafetyAlert {
+  id: string;
+  state: "open" | "acknowledged" | "closed";
+  level: SafetyLevel;
+  /** Who should be responding now: a role while the alert is waiting, the welfare-check protocol last. Null once acknowledged or closed. */
+  respond_now: string | null;
+  appointment_id: string;
+  clinician_id: string;
+  last_known_location_ref: string;
+  planned_end: string;
+  raised_at: string;
+  minutes_open: number;
+  primary: string;
+  backup: string;
+  welfare_check_route: string;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  disposition: SafetyOutcome | null;
+  disposition_note: string | null;
+  disposition_by: string | null;
+  closed_at: string | null;
+}
+
+export interface SafetyAlerts {
+  as_of: string;
+  clocks_minutes: { grace: number; primary_ack: number; backup_ack: number };
+  alerts: SafetyAlert[];
+  limits: string[];
+}
+
+export interface SafetyClose {
+  outcome: SafetyOutcome;
+  comment: string;
 }

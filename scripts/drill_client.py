@@ -5,6 +5,12 @@ code) on the drill's Docker network. Synthetic data only. Prints one short line 
     python drill_client.py lease              POST /offline/leases                      -> the lease token
     python drill_client.py sync TOKEN         POST /offline-sync with that lease        -> HTTP status
     python drill_client.py ready              GET  /readyz                              -> "<status> keys=<ok|stale|...>"
+
+Used by scripts/restore-drill.ps1 as well (set DRILL_URL to that drill's API):
+
+    python drill_client.py check NAME         GET  /readyz                              -> "<status> NAME=<value of that readiness check>"
+    python drill_client.py epoch              GET  /system/recovery-epoch               -> "<status> stored=N floor=N behind=<true|false>"
+    python drill_client.py advance EXPECTED   POST /system/recovery-epoch/advance       -> "<status> stored=N behind=<true|false>"
 """
 
 from __future__ import annotations
@@ -51,6 +57,18 @@ def main() -> int:
     elif cmd == "ready":
         status, text = call("GET", "/readyz")
         print(f"{status} keys={json.loads(text).get('checks', {}).get('keys', '?')}")
+    elif cmd == "check":
+        status, text = call("GET", "/readyz")
+        print(f"{status} {sys.argv[2]}={json.loads(text).get('checks', {}).get(sys.argv[2], '?')}")
+    elif cmd == "epoch":
+        status, text = call("GET", "/api/v1/system/recovery-epoch", "ops-1", ["platform_admin"])
+        body = json.loads(text)
+        print(f"{status} stored={body.get('stored')} floor={body.get('configured_floor')} behind={str(body.get('behind')).lower()}")
+    elif cmd == "advance":
+        status, text = call("POST", "/api/v1/system/recovery-epoch/advance", "ops-1", ["platform_admin"],
+                            {"expected_epoch": int(sys.argv[2]), "rationale": "restore drill"})
+        body = json.loads(text)
+        print(f"{status} stored={body.get('stored')} behind={str(body.get('behind')).lower()}")
     else:
         return 2
     return 0

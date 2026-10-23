@@ -16,6 +16,8 @@
 - PR checklist: tests added, no PHI, authorization-matrix entries updated if endpoints changed, OpenAPI
   schema diff reviewed, traceability updated.
 - `dev -> main` happens through a release PR after phase exit evidence is attached.
+- Add a line to `CHANGELOG.md` under **Unreleased** for anything a deployer would notice. A new migration also needs a row in the
+  rollback table in `docs/governance/releases.md` (a test fails without it).
 
 ## Running the PostgreSQL tests locally
 

@@ -192,6 +192,11 @@ class AppMetrics:
                                           "Actions that were allowed only because of a break-glass grant.")
         self.break_glass_overdue = r.gauge("homereach_break_glass_reviews_overdue",
                                            "Break-glass grants not reviewed by their due date (all tenants).")
+        self.safety_overdue = r.gauge("homereach_safety_alerts_overdue",
+                                      "Missed check-out alerts not acknowledged within the primary window, including visits past that "
+                                      "point that nobody has looked at yet (all tenants).")
+        self.safety_alerts_raised = r.counter("homereach_safety_alerts_raised_total",
+                                              "Missed check-out alerts recorded by this process (the list endpoint raises them).")
         self.epoch_behind = r.gauge("homereach_recovery_epoch_behind",
                                     "1 if the database recovery epoch is lower than the deployment has used (a restore not yet fenced), else 0.")
         self.epoch_stored = r.gauge("homereach_recovery_epoch_stored", "The recovery epoch stored in the database.")

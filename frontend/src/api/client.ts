@@ -1,4 +1,25 @@
-import type { BookRequest, BookResult, Downtime, ReferralDetail, Slots, SupportScore, Workspace } from "./types";
+import type {
+  AccessReport,
+  Attestation,
+  BookRequest,
+  BookResult,
+  BreakGlassGrant,
+  BreakGlassRequest,
+  Downtime,
+  LeaseGrant,
+  QueuedEvent,
+  SafetyAlert,
+  SafetyAlerts,
+  SafetyClose,
+  Schedule,
+  SyncResponse,
+  ReferralDetail,
+  ReviewRequest,
+  Slots,
+  SubjectState,
+  SupportScore,
+  Workspace,
+} from "./types";
 
 /** Every API path the UI calls. `client.test.ts` verifies each one exists in docs/openapi.json. */
 export const ENDPOINTS = {
@@ -8,6 +29,21 @@ export const ENDPOINTS = {
   book: { method: "post", path: "/api/v1/appointments" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
+  accessReport: { method: "get", path: "/api/v1/access/review-report" },
+  attest: { method: "post", path: "/api/v1/access/attestations" },
+  suspend: { method: "post", path: "/api/v1/access/subjects/{subject}/suspend" },
+  restore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore" },
+  approveRestore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore/approve" },
+  cancelRestore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore/cancel" },
+  breakGlass: { method: "post", path: "/api/v1/access/break-glass" },
+  endBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/end" },
+  reviewBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/review" },
+  safetyAlerts: { method: "get", path: "/api/v1/safety/alerts" },
+  safetyAcknowledge: { method: "post", path: "/api/v1/safety/alerts/{alert_id}/acknowledge" },
+  safetyClose: { method: "post", path: "/api/v1/safety/alerts/{alert_id}/close" },
+  offlineLease: { method: "post", path: "/api/v1/offline/leases" },
+  offlineSchedule: { method: "get", path: "/api/v1/offline/schedule" },
+  offlineSync: { method: "post", path: "/api/v1/offline-sync" },
 } as const;
 
 export class ApiError extends Error {
@@ -40,6 +76,7 @@ function randomHex(bytes: number): string {
 export const newIdempotencyKey = (): string => `ui-${randomHex(16)}`;
 
 const fill = (path: string, id: string): string => path.replace("{referral_id}", encodeURIComponent(id));
+const fillWith = (path: string, name: string, value: string): string => path.replace(`{${name}}`, encodeURIComponent(value));
 
 export function createClient(opts: ClientOptions) {
   const doFetch = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -91,6 +128,27 @@ export function createClient(opts: ClientOptions) {
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
+    accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),
+    attest: (reportDigest: string, comment: string) =>
+      request<Attestation>("post", ENDPOINTS.attest.path, { report_digest: reportDigest, comment }),
+    suspend: (subject: string, reason: string) =>
+      request<SubjectState>("post", fillWith(ENDPOINTS.suspend.path, "subject", subject), { reason }),
+    /** First of two steps: asks to let a suspended person back in. A different administrator must approve. */
+    restore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.restore.path, "subject", subject)),
+    approveRestore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.approveRestore.path, "subject", subject)),
+    cancelRestore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.cancelRestore.path, "subject", subject)),
+    takeBreakGlass: (body: BreakGlassRequest) => request<BreakGlassGrant>("post", ENDPOINTS.breakGlass.path, body),
+    endBreakGlass: (grantId: string) => request<BreakGlassGrant>("post", fillWith(ENDPOINTS.endBreakGlass.path, "grant_id", grantId)),
+    reviewBreakGlass: (grantId: string, body: ReviewRequest) =>
+      request<BreakGlassGrant>("post", fillWith(ENDPOINTS.reviewBreakGlass.path, "grant_id", grantId), body),
+    safetyAlerts: () => request<SafetyAlerts>("get", ENDPOINTS.safetyAlerts.path),
+    acknowledgeAlert: (id: string) => request<SafetyAlert>("post", fillWith(ENDPOINTS.safetyAcknowledge.path, "alert_id", id)),
+    closeAlert: (id: string, body: SafetyClose) => request<SafetyAlert>("post", fillWith(ENDPOINTS.safetyClose.path, "alert_id", id), body),
+    offlineLease: (deviceId: string, shiftEnd: string) =>
+      request<LeaseGrant>("post", ENDPOINTS.offlineLease.path, { device_id: deviceId, shift_end: shiftEnd }),
+    offlineSchedule: () => request<Schedule>("get", ENDPOINTS.offlineSchedule.path),
+    offlineSync: (leaseToken: string, deviceId: string, events: QueuedEvent[]) =>
+      request<SyncResponse>("post", ENDPOINTS.offlineSync.path, { lease_token: leaseToken, device_id: deviceId, events }),
   };
 }
 

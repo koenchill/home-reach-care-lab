@@ -693,6 +693,32 @@
         "title": "ReviewIn",
         "type": "object"
       },
+      "SafetyCloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "default": "",
+            "description": "What was done and who was reached. No patient identifiers.",
+            "maxLength": 300,
+            "title": "Comment",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "safe",
+              "unreachable_escalated",
+              "emergency_called"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "SafetyCloseIn",
+        "type": "object"
+      },
       "StartIn": {
         "additionalProperties": false,
         "properties": {
@@ -1120,7 +1146,8 @@
     },
     "/api/v1/access/subjects/{subject}/restore": {
       "post": {
-        "operationId": "restore_subject_api_v1_access_subjects__subject__restore_post",
+        "description": "First of two steps to let a suspended subject back in. They stay suspended until a different administrator approves.",
+        "operationId": "request_restore_subject_api_v1_access_subjects__subject__restore_post",
         "parameters": [
           {
             "in": "path",
@@ -1139,7 +1166,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Restore Subject Api V1 Access Subjects  Subject  Restore Post",
+                  "title": "Response Request Restore Subject Api V1 Access Subjects  Subject  Restore Post",
                   "type": "object"
                 }
               }
@@ -1157,7 +1184,99 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Restore Subject",
+        "summary": "Request Restore Subject",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/subjects/{subject}/restore/approve": {
+      "post": {
+        "description": "Second step, by an administrator other than the one who asked. Only this lets the subject back in.",
+        "operationId": "approve_restore_subject_api_v1_access_subjects__subject__restore_approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Approve Restore Subject Api V1 Access Subjects  Subject  Restore Approve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Restore Subject",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
+    "/api/v1/access/subjects/{subject}/restore/cancel": {
+      "post": {
+        "description": "Withdraw or decline a waiting restoration. The subject stays suspended.",
+        "operationId": "cancel_restore_subject_api_v1_access_subjects__subject__restore_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Restore Subject Api V1 Access Subjects  Subject  Restore Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Restore Subject",
         "tags": [
           "access governance"
         ]
@@ -2272,6 +2391,51 @@
         "summary": "Issue Lease"
       }
     },
+    "/api/v1/offline/schedule": {
+      "get": {
+        "description": "The caller's own visits for the shift, with the fewest fields the screen needs (`SCHEDULE_FIELDS`: no patient name, address,\ncontact or clinical content). For caching on the device under a lease. Only visits that can still be acted on offline.",
+        "operationId": "offline_schedule_api_v1_offline_schedule_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 18,
+              "maximum": 24,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Offline Schedule Api V1 Offline Schedule Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offline Schedule"
+      }
+    },
     "/api/v1/patients/{patient_ref}/disclosures": {
       "get": {
         "operationId": "disclosures_api_v1_patients__patient_ref__disclosures_get",
@@ -2740,6 +2904,132 @@
           }
         },
         "summary": "Add Verification"
+      }
+    },
+    "/api/v1/safety/alerts": {
+      "get": {
+        "description": "Open alerts (oldest first) then those closed in the last 7 days. Any checked-in visit that is past its planned end plus grace\nand has no alert yet is recorded as one first, so the list is complete the moment someone looks.",
+        "operationId": "list_alerts_api_v1_safety_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Alerts Api V1 Safety Alerts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Alerts",
+        "tags": [
+          "lone-worker safety"
+        ]
+      }
+    },
+    "/api/v1/safety/alerts/{alert_id}/acknowledge": {
+      "post": {
+        "description": "Say that you have taken this alert and are acting on it. The first acknowledgement stands.",
+        "operationId": "acknowledge_alert_api_v1_safety_alerts__alert_id__acknowledge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "pattern": "^sa-[0-9a-f]{12}$",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Acknowledge Alert Api V1 Safety Alerts  Alert Id  Acknowledge Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge Alert",
+        "tags": [
+          "lone-worker safety"
+        ]
+      }
+    },
+    "/api/v1/safety/alerts/{alert_id}/close": {
+      "post": {
+        "description": "Record the outcome (safe, unreachable and escalated, or emergency services called). It cannot be changed afterwards.",
+        "operationId": "close_alert_api_v1_safety_alerts__alert_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "pattern": "^sa-[0-9a-f]{12}$",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SafetyCloseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Close Alert Api V1 Safety Alerts  Alert Id  Close Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Alert",
+        "tags": [
+          "lone-worker safety"
+        ]
       }
     },
     "/api/v1/schedule-proposals": {

@@ -115,8 +115,51 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restore Subject */
-        post: operations["restore_subject_api_v1_access_subjects__subject__restore_post"];
+        /**
+         * Request Restore Subject
+         * @description First of two steps to let a suspended subject back in. They stay suspended until a different administrator approves.
+         */
+        post: operations["request_restore_subject_api_v1_access_subjects__subject__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/subjects/{subject}/restore/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Restore Subject
+         * @description Second step, by an administrator other than the one who asked. Only this lets the subject back in.
+         */
+        post: operations["approve_restore_subject_api_v1_access_subjects__subject__restore_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/subjects/{subject}/restore/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Restore Subject
+         * @description Withdraw or decline a waiting restoration. The subject stays suspended.
+         */
+        post: operations["cancel_restore_subject_api_v1_access_subjects__subject__restore_cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -541,6 +584,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/offline/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Offline Schedule
+         * @description The caller's own visits for the shift, with the fewest fields the screen needs (`SCHEDULE_FIELDS`: no patient name, address,
+         *     contact or clinical content). For caching on the device under a lease. Only visits that can still be acted on offline.
+         */
+        get: operations["offline_schedule_api_v1_offline_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/patients/{patient_ref}/disclosures": {
         parameters: {
             query?: never;
@@ -708,6 +772,67 @@ export interface paths {
         put?: never;
         /** Add Verification */
         post: operations["add_verification_api_v1_referrals__referral_id__verifications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Alerts
+         * @description Open alerts (oldest first) then those closed in the last 7 days. Any checked-in visit that is past its planned end plus grace
+         *     and has no alert yet is recorded as one first, so the list is complete the moment someone looks.
+         */
+        get: operations["list_alerts_api_v1_safety_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/alerts/{alert_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge Alert
+         * @description Say that you have taken this alert and are acting on it. The first acknowledgement stands.
+         */
+        post: operations["acknowledge_alert_api_v1_safety_alerts__alert_id__acknowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/alerts/{alert_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Alert
+         * @description Record the outcome (safe, unreachable and escalated, or emergency services called). It cannot be changed afterwards.
+         */
+        post: operations["close_alert_api_v1_safety_alerts__alert_id__close_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1181,6 +1306,20 @@ export interface components {
              */
             outcome: "appropriate" | "inappropriate";
         };
+        /** SafetyCloseIn */
+        SafetyCloseIn: {
+            /**
+             * Comment
+             * @description What was done and who was reached. No patient identifiers.
+             * @default
+             */
+            comment: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "safe" | "unreachable_escalated" | "emergency_called";
+        };
         /** StartIn */
         StartIn: {
             /** Approval Ref */
@@ -1421,7 +1560,73 @@ export interface operations {
             };
         };
     };
-    restore_subject_api_v1_access_subjects__subject__restore_post: {
+    request_restore_subject_api_v1_access_subjects__subject__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_restore_subject_api_v1_access_subjects__subject__restore_approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_restore_subject_api_v1_access_subjects__subject__restore_cancel_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2299,6 +2504,39 @@ export interface operations {
             };
         };
     };
+    offline_schedule_api_v1_offline_schedule_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     disclosures_api_v1_patients__patient_ref__disclosures_get: {
         parameters: {
             query?: never;
@@ -2616,6 +2854,98 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_alerts_api_v1_safety_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    acknowledge_alert_api_v1_safety_alerts__alert_id__acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_alert_api_v1_safety_alerts__alert_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SafetyCloseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

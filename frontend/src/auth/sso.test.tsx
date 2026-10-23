@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { SessionProvider } from "../state/session";
+import { OfflineQueue } from "../offline/queue";
+import { SessionProvider, useSession } from "../state/session";
 import { WORKSPACE, expectNoA11yViolations } from "../test/helpers";
 import { PENDING_KEY, type OidcConfig } from "./oidc";
 
@@ -15,6 +16,7 @@ const CFG: OidcConfig = {
   scope: "openid",
   audience: null,
   logoutUrl: "https://idp.example.org/logout",
+  maxSessionMs: 8 * 3600_000,
 };
 const SSO = { config: CFG, problem: null };
 
@@ -168,5 +170,225 @@ describe("builds without single sign-on", () => {
     mount(fakeServer().fetch, { oidc: { config: null, problem: "VITE_OIDC_TOKEN_URL must use https" }, devTokenSignIn: false });
     expect(screen.getByRole("alert")).toHaveTextContent("set up incorrectly");
     expect(document.body.textContent).not.toMatch(/VITE_OIDC/);
+  });
+});
+
+describe("session ending", () => {
+  const tokenFor = (seconds: number) => () => new Response(JSON.stringify({ access_token: "AT-sso", token_type: "Bearer", expires_in: seconds }), { status: 200 });
+  const signedInFor = async (seconds: number, props: Partial<Parameters<typeof SessionProvider>[0]> = {}, extra: React.ReactNode = null) => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const server = fakeServer(tokenFor(seconds));
+    render(
+      <SessionProvider fetchImpl={server.fetch} oidc={SSO} devTokenSignIn={false} {...props}>
+        {extra}
+        <App />
+      </SessionProvider>,
+    );
+    await screen.findByRole("table", { name: "Open referrals" });
+    return server;
+  };
+
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("says nothing while there is plenty of time, then warns a few minutes before the token ends, and offers to sign in again", async () => {
+    const navigate = vi.fn();
+    await signedInFor(600, { navigate });
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+    await advance(400_000); // 200 seconds left
+    expect(await screen.findByText(/Your session ends in about 4 minutes and is not renewed automatically/)).toBeInTheDocument();
+    await expectNoA11yViolations();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in again now" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    expect(new URL(String(navigate.mock.calls[0]?.[0])).origin).toBe("https://idp.example.org");
+  });
+
+  it("becomes an alert in the last minute, and the sign-in page replaces it when the session ends", async () => {
+    await signedInFor(600);
+    await advance(550_000);
+    const strip = await screen.findByText("Your session ends in under a minute.");
+    expect(strip.closest("[role=alert]")).not.toBeNull();
+    await advance(60_000);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+  });
+
+  it("when events are waiting, says they will be lost and does not offer a sign-in that would lose them now", async () => {
+    let offline: OfflineQueue | undefined;
+    const Probe = () => {
+      offline = useSession().offline;
+      return null;
+    };
+    await signedInFor(600, {}, <Probe />);
+    const soon = Date.now() + 8 * 3600_000;
+    offline?.start(
+      { lease_token: "lease-1", expires_at: new Date(soon).toISOString(), allowed_actions: ["check_in", "check_out", "visit_note"], denied_actions: [] },
+      [{ appointment_id: "A-1", referral_id: "R-1", start: new Date(Date.now() + 3600_000).toISOString(), end: new Date(Date.now() + 7200_000).toISOString(), state: "source_confirmed", assignment_version: 1 }],
+    );
+    offline?.record("check_in", "A-1");
+    await advance(400_000);
+    expect(await screen.findByText(/1 events not yet sent will be lost when it ends/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in again now" })).not.toBeInTheDocument();
+  });
+
+  it("shows no warning for a development token, whose end is not known", async () => {
+    const m = { fetch: fakeServer().fetch };
+    render(
+      <SessionProvider fetchImpl={m.fetch} oidc={{ config: null, problem: null }} devTokenSignIn>
+        <App />
+      </SessionProvider>,
+    );
+    await userEvent.type(screen.getByLabelText("Access token"), "test-token");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("table", { name: "Open referrals" });
+    await advance(3_600_000);
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+  });
+});
+
+describe("quiet renewal", () => {
+  type Reply = Response | "network";
+  const issued = (n: number) => new Response(JSON.stringify({ access_token: `AT-${n + 1}`, token_type: "Bearer", expires_in: 600, refresh_token: `RT-${n + 1}` }), { status: 200 });
+
+  function renewalServer(onRefresh: (n: number, refreshToken: string) => Reply = (n) => issued(n)) {
+    const refreshes: string[] = [];
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    const fn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)) });
+      if (url === CFG.tokenUrl) {
+        const body = new URLSearchParams(String(init.body));
+        if (body.get("grant_type") === "refresh_token") {
+          refreshes.push(body.get("refresh_token") ?? "");
+          const r = onRefresh(refreshes.length, body.get("refresh_token") ?? "");
+          if (r === "network") throw new TypeError("offline");
+          return r;
+        }
+        return new Response(JSON.stringify({ access_token: "AT-1", token_type: "Bearer", expires_in: 600, refresh_token: "RT-1" }), { status: 200 });
+      }
+      if (url === "/api/v1/workspace") return new Response(JSON.stringify(WORKSPACE), { status: 200 });
+      throw new Error(`unexpected request: ${url}`);
+    });
+    const lastSafetyAuth = () => calls.filter((c) => c.url.endsWith("/safety/alerts")).at(-1)?.headers.authorization;
+    return { fetch: fn as unknown as typeof fetch, refreshes, calls, lastSafetyAuth };
+  }
+
+  async function signIn(server: ReturnType<typeof renewalServer>, config: OidcConfig = CFG) {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    render(
+      <SessionProvider fetchImpl={server.fetch} oidc={{ config, problem: null }} devTokenSignIn={false}>
+        <App />
+      </SessionProvider>,
+    );
+    await screen.findByRole("table", { name: "Open referrals" });
+  }
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const secondsIn = (s: number, from = 0) => advance((s - from) * 1000);
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("renews a minute before the token ends, with the refresh token and no credentials, and keeps the person signed in past the first token's end", async () => {
+    const server = renewalServer();
+    await signIn(server);
+    await secondsIn(530);
+    expect(server.refreshes).toEqual([]);
+    await secondsIn(545, 530);
+    expect(server.refreshes).toEqual(["RT-1"]);
+    await secondsIn(700, 545); // the first token ended at 600
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+    await secondsIn(735, 700);
+    expect(server.lastSafetyAuth()).toBe("Bearer AT-2"); // requests now carry the renewed token
+  });
+
+  it("uses the replacement refresh token the provider rotates in, each time", async () => {
+    const server = renewalServer();
+    await signIn(server);
+    await secondsIn(1100);
+    expect(server.refreshes).toEqual(["RT-1", "RT-2"]);
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("keeps using the same refresh token when the provider does not rotate", async () => {
+    const server = renewalServer(() => new Response(JSON.stringify({ access_token: "AT-X", token_type: "Bearer", expires_in: 600 }), { status: 200 }));
+    await signIn(server);
+    await secondsIn(1100);
+    expect(server.refreshes).toEqual(["RT-1", "RT-1"]);
+  });
+
+  it("never writes either token to browser storage or the address bar", async () => {
+    const server = renewalServer();
+    await signIn(server);
+    await secondsIn(600);
+    const everything = JSON.stringify(sessionStorage) + JSON.stringify(localStorage) + document.cookie + window.location.href;
+    expect(everything).not.toMatch(/RT-\d|AT-\d/);
+  });
+
+  it("when the provider refuses the refresh token, stops trying, warns, and ends the session when the token ends", async () => {
+    const server = renewalServer(() => new Response("{}", { status: 400 }));
+    await signIn(server);
+    await secondsIn(545);
+    expect(server.refreshes).toEqual(["RT-1"]);
+    expect(screen.getByText("Your session ends in under a minute.")).toBeInTheDocument();
+    await secondsIn(700, 545);
+    expect(server.refreshes).toHaveLength(1); // not asked again
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("retries a failure that may pass (no connection) and stays signed in once it does", async () => {
+    const server = renewalServer((n) => (n === 1 ? "network" : issued(n)));
+    await signIn(server);
+    await secondsIn(545);
+    expect(server.refreshes).toEqual(["RT-1"]);
+    await secondsIn(562, 545); // 15 seconds later
+    expect(server.refreshes).toEqual(["RT-1", "RT-1"]);
+    await secondsIn(700, 562);
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("stops renewing at the cap on a session, then warns and ends with the last token", async () => {
+    const server = renewalServer();
+    await signIn(server, { ...CFG, maxSessionMs: 15 * 60_000 });
+    await secondsIn(545);
+    expect(server.refreshes).toEqual(["RT-1"]); // inside the 15 minutes
+    expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();
+    await secondsIn(1000, 545); // the next renewal would fall past 15 minutes, so it is not planned
+    expect(server.refreshes).toHaveLength(1);
+    expect(screen.getByText(/Your session ends in about \d+ minutes/)).toBeInTheDocument();
+    await secondsIn(1200, 1000);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("stops at sign-out: no renewal happens afterwards", async () => {
+    const server = renewalServer();
+    await signIn(server);
+    await act(async () => { await userEvent.click(screen.getByRole("button", { name: "Sign out" })); });
+    await secondsIn(1500);
+    expect(server.refreshes).toEqual([]);
+  });
+
+  it("ignores a renewal that answers after the person has signed out", async () => {
+    let release: (r: Response) => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => (release = resolve));
+    const server = renewalServer();
+    const inner = server.fetch;
+    const wrapped = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === CFG.tokenUrl && new URLSearchParams(String(init?.body)).get("grant_type") === "refresh_token") return slow;
+      return inner(input, init);
+    }) as unknown as typeof fetch;
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    render(
+      <SessionProvider fetchImpl={wrapped} oidc={SSO} devTokenSignIn={false}>
+        <App />
+      </SessionProvider>,
+    );
+    await screen.findByRole("table", { name: "Open referrals" });
+    await secondsIn(545); // the renewal request is now waiting on the provider
+    await act(async () => { await userEvent.click(screen.getByRole("button", { name: "Sign out" })); });
+    await act(async () => { release(issued(1)); });
+    await secondsIn(560, 545);
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument(); // the late token did not sign anyone back in
   });
 });
