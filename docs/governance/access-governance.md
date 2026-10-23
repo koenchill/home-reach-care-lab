@@ -25,7 +25,8 @@ role.
 **Suspend and restore.** A suspended subject is refused at once on their next request (the same response as a revoked session),
 without waiting for the token to expire. It also ends any break-glass grant they hold. Nobody can suspend themselves. Suspension is a
 **local deny only**: it must also be done in the identity provider, or the person keeps access elsewhere and returns when restored.
-Suspending takes one administrator, because speed protects people. **Restoring takes two:** one access administrator asks
+Suspending takes one administrator and takes effect at once, because speed protects people; **a person in the other access role must
+then confirm it** (see "Dual control" below). **Restoring takes two:** one access administrator asks
 (`POST .../restore`, which changes nothing for the person), and a *different* one approves (`POST .../restore/approve`). Either can
 withdraw or decline a waiting request (`.../restore/cancel`). A request that nobody approves within 7 days lapses and is shown as not
 waiting. Asking, approving and cancelling are each in the audit chain; approval records who asked.
@@ -44,7 +45,27 @@ grants are counted by `homereach_break_glass_reviews_overdue` and alert `BreakGl
 **Periodic review.** `GET /api/v1/access/review-report` lists every subject (roles, first and last seen, flags for dormant over 90
 days, privileged, suspended), every break-glass grant (reason, window, uses with audit sequence numbers, review state) and totals.
 `POST /api/v1/access/attestations` signs off a report **by its digest**; if the report changed since it was read, the sign-off is
-refused, and it is refused while any review is overdue. The attestation is audited. The expected cadence is every 90 days.
+refused, and it is refused while any review or suspension confirmation is overdue. It is the **first of two signatures** (below). The
+attestation is audited. The expected cadence is every 90 days.
+
+**Dual control.** Two actions need a second person, and "second person" means **someone in the other access role**: a tenant
+administrator's action is finished by a privacy officer and the other way round (the proposals below are for the privacy officer and the
+tenant administrators to accept, H0.8; nothing in the code picks them for you except as stated here).
+
+- *Suspension.* It takes effect immediately. Within **72 hours** a person in the other role, who is not the suspender, confirms it
+  (`POST .../subjects/{subject}/suspend/confirm`). An unconfirmed suspension past 72 hours is **overdue**: it is flagged in the report
+  (`suspension_confirmation`, totals), counted by `homereach_suspensions_unconfirmed_overdue` (SLI `suspension_unconfirmed_overdue`,
+  alert `SuspensionUnconfirmed`) and **blocks both signatures of the access review**. A late confirmation is allowed and recorded as
+  late. There is no "reject" step: to disagree, restore the person through the two-person restore, which already exists.
+- *Access review sign-off.* The first signer signs the digest of the report they read. A person in the other role, who is not the first
+  signer, reads the report and **countersigns the digest of the report they read** within **7 days**
+  (`POST .../attestations/{id}/countersign`). Only then does the review count as signed off (`last_attested_at`, `overdue`); a waiting
+  sign-off does not. The two may have read slightly different reports (the register moves); both digests are kept and `same_report`
+  says whether they matched. Either administrator can withdraw a waiting sign-off; one that nobody countersigns lapses after 7 days.
+  Only one sign-off can wait at a time. Sign-offs made before this existed keep counting as they did, with one signature.
+- If the first person holds **both** roles (or the record predates roles being kept), no "other role" exists and any different access
+  administrator qualifies. The person doing the second step must tick a statement that they are a different person from the first (an
+  API field, `confirm_distinct_person`, required to be true), and it is written to the audit chain.
 
 ## Acceptance
 
@@ -63,10 +84,18 @@ Staff must still be told not to put patient details in them; the guard cannot re
 - **Roles live in the identity provider.** The register is what the application saw, not the directory. A subject who never signed in is
   not in it; a person removed from the directory stays listed until the report is read.
 - **Suspension does not reach the identity provider.** Both steps are needed.
-- **Dual control covers restoring only.** One access administrator can still suspend and attest alone. Separation also exists between
-  the person who used a grant and the person who reviews it. **A tenant needs at least two people holding `tenant_admin` or
-  `privacy_officer`**, or nobody can restore a suspended person through the application (the identity provider and the database remain
-  as the way out). Two accounts held by one person defeat the control, and nothing here can tell.
+- **Dual control covers restoring, confirming a suspension and signing off the review.** Suspending is still immediate and by one
+  person, by design; the second person comes after, not before. Restoring takes a different administrator **of either role**, not the
+  other role (only the two newer steps ask for the other role; making restore match is a change to decide, not made here). Separation
+  also exists between the person who used a grant and the person who reviews it. **A tenant needs people in both roles**
+  (`tenant_admin` and `privacy_officer`, and at least two people for restoring), or a suspension made by one role cannot be confirmed,
+  a sign-off cannot be countersigned, and the alert and the blocked sign-off say so (the identity provider and the database remain as the
+  way out). **Two accounts held by one person defeat the control, and nothing here can tell**: the second person states that they are a
+  different one, the statement is in the audit chain, and the periodic review of who holds which role is the other control.
+- **The countersigner signs what they read, not what the first signer read.** The register changes between two reads; both digests are
+  kept, but nobody can reconstruct the first report afterwards from the digest alone (it was not stored before, either).
+- **Rolling back loses part of this.** The previous release never asks for confirmation and counts a waiting sign-off as finished
+  (`releases.md`, migration 0012).
 - **Few actions are reachable by break-glass.** Today only reading a referral or its appointment; acknowledging a safety alert is flagged
   but has no API route. This is deliberate: emergency access to booking or changing records is not offered.
 - **Alerts are the only notification.** Nothing contacts a person in real time until alert routing exists (H2.1, H0.8).

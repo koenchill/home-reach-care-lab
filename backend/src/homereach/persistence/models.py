@@ -9,7 +9,19 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, TypeDecorator
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    TypeDecorator,
+    false,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -464,6 +476,12 @@ class AccessSubject(Base):
     # Restoring needs two administrators: one asks, a different one approves (ID-4). Both are empty when nothing is waiting.
     restore_requested_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     restore_requested_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # A suspension takes effect at once; a person in the other access role must then confirm it (dual control). `suspended_by_roles`
+    # is the suspender's access-administrator roles at that moment, which decides who counts as the other role. All three are empty on
+    # a row suspended before dual control existed, which then reads as unconfirmed.
+    suspended_by_roles: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    suspend_confirmed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    suspend_confirmed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AccessGrant(Base):
@@ -492,7 +510,10 @@ class AccessGrant(Base):
 
 
 class AccessAttestation(Base):
-    """A periodic sign-off that the access review report was read. Records what was reviewed, by whom and a digest of it."""
+    """A periodic sign-off that the access review report was read. Records what was reviewed, by whom and a digest of it.
+
+    Dual control: a row made with `countersign_required` counts only once a person in the other access role has countersigned it
+    (each signs the digest of the report they read). Rows from before dual control have it false and count as they always did."""
 
     __tablename__ = "access_attestation"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -503,6 +524,15 @@ class AccessAttestation(Base):
     counts: Mapped[dict] = mapped_column(JSON, default=dict)
     note: Mapped[str] = mapped_column(String(300), default="")
     audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    countersign_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    attested_by_roles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # the first signer's access roles when signing
+    countersigned_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    countersigned_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    countersigned_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)  # the report the second person read
+    countersign_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    countersign_audit_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    withdrawn_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class RateWindow(Base):

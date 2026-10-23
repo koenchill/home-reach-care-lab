@@ -31,7 +31,10 @@ export const ENDPOINTS = {
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
   attest: { method: "post", path: "/api/v1/access/attestations" },
+  countersign: { method: "post", path: "/api/v1/access/attestations/{attestation_id}/countersign" },
+  withdrawAttestation: { method: "post", path: "/api/v1/access/attestations/{attestation_id}/withdraw" },
   suspend: { method: "post", path: "/api/v1/access/subjects/{subject}/suspend" },
+  confirmSuspension: { method: "post", path: "/api/v1/access/subjects/{subject}/suspend/confirm" },
   restore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore" },
   approveRestore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore/approve" },
   cancelRestore: { method: "post", path: "/api/v1/access/subjects/{subject}/restore/cancel" },
@@ -131,10 +134,23 @@ export function createClient(opts: ClientOptions) {
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
     accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),
+    /** First of two signatures: it counts as a sign-off only once someone in the other access role countersigns. */
     attest: (reportDigest: string, comment: string) =>
       request<Attestation>("post", ENDPOINTS.attest.path, { report_digest: reportDigest, comment }),
+    /** Second signature, of the digest of the report this person read. Sends the statement that they are a different person. */
+    countersign: (attestationId: string, reportDigest: string, comment: string) =>
+      request<Attestation>("post", fillWith(ENDPOINTS.countersign.path, "attestation_id", attestationId), {
+        report_digest: reportDigest,
+        comment,
+        confirm_distinct_person: true,
+      }),
+    withdrawAttestation: (attestationId: string) =>
+      request<Attestation>("post", fillWith(ENDPOINTS.withdrawAttestation.path, "attestation_id", attestationId)),
     suspend: (subject: string, reason: string) =>
       request<SubjectState>("post", fillWith(ENDPOINTS.suspend.path, "subject", subject), { reason }),
+    /** A suspension already holds; someone in the other access role confirms it. Sends the statement that they are a different person. */
+    confirmSuspension: (subject: string) =>
+      request<SubjectState>("post", fillWith(ENDPOINTS.confirmSuspension.path, "subject", subject), { confirm_distinct_person: true }),
     /** First of two steps: asks to let a suspended person back in. A different administrator must approve. */
     restore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.restore.path, "subject", subject)),
     approveRestore: (subject: string) => request<SubjectState>("post", fillWith(ENDPOINTS.approveRestore.path, "subject", subject)),

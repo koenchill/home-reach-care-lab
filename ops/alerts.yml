@@ -86,6 +86,14 @@ groups:
           summary: "An emergency access grant has not been reviewed within 72 hours of ending"
           runbook: docs/runbooks/break-glass.md
 
+      - alert: SuspensionUnconfirmed
+        expr: homereach_suspensions_unconfirmed_overdue > 0
+        for: 1h
+        labels: {severity: ticket, sli: suspension_unconfirmed_overdue}
+        annotations:
+          summary: "A suspension has not been confirmed by a person in the other access role within 72 hours"
+          runbook: docs/runbooks/access-confirmation.md
+
       - alert: BreakGlassUsed
         # The only real-time signal that someone took emergency access. Counters reset on restart; increase() copes with that.
         expr: increase(homereach_break_glass_grants_total[10m]) > 0
