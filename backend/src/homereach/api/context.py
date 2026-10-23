@@ -127,12 +127,11 @@ def open_ctx(request: Request) -> Iterator[Ctx]:
 
 
 def _ended_at_provider(st: Any, principal: Principal, session: Session, now: datetime) -> bool:
-    """Whether the identity provider has ended this session (back-channel logout).
+    """Whether this OIDC session or access token was ended (back-channel logout or staff sign-out).
 
-    Looked up only when that feature is configured, so the development token does not pay for a query nothing can write.
-    The row is deployment-wide: the same session is ended on every instance.
+    Looked up for every human OIDC token, including when back-channel logout is off, because sign-out writes the same
+    table. The development token does not consult it. The row is deployment-wide: the same session is ended on every instance.
     """
-    settings = st.settings
-    if principal.kind != "human" or settings.identity != "oidc" or not settings.oidc_client_id.strip():
+    if principal.kind != "human" or not isinstance(st.identity, OidcIdentity):
         return False
-    return revocation.blocks(session, principal.subject, principal.idp_sid, now)
+    return revocation.blocks(session, principal.subject, principal.idp_sid, now, principal.idp_jti)

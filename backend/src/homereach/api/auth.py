@@ -86,8 +86,10 @@ class HmacIdentity:
                 raise ValueError("expired")
         except (ValueError, KeyError, json.JSONDecodeError):
             raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "invalid or expired credentials") from None
-        revoked = claims["sub"] in self.revoked or claims.get("jti") in self.revoked
+        jti = claims.get("jti")
+        idp_jti = jti if isinstance(jti, str) and jti and len(jti) <= 256 and not any(ord(c) < 32 for c in jti) else None
+        revoked = claims["sub"] in self.revoked or idp_jti in self.revoked
         return Principal(
             subject=claims["sub"], tenant_id=claims["tenant"], roles=frozenset(claims["roles"]),
-            kind="machine" if "system" in claims["roles"] else "human", session_revoked=revoked,
+            kind="machine" if "system" in claims["roles"] else "human", session_revoked=revoked, idp_jti=idp_jti,
         )

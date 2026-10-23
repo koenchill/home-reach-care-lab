@@ -116,10 +116,14 @@ front of it is still hosting (OPS-8). Nothing here points the service at Microso
 
 Each API process counts OIDC tokens it verified (`homereach_identity_authentications_total`: `accepted` or `revoked`) and access
 tokens it refused (`homereach_identity_rejections_total`, by reason code). `revoked` means the token verified and the session was
-then ended (local suspension, back-channel logout, or the in-memory set). A refusal is still the generic 401; the reason is the
+then ended (local suspension, back-channel logout, staff sign-out, or the in-memory set). A refusal is still the generic 401; the reason is the
 metric label and the `oidc rejected` log line, never the response. The development token is not counted. These are not interactive
 sign-ins: the provider owns that count, and a person who stays signed in is counted on every request. The counters reset when the
 process restarts. There is no alert (`observability.md`).
+
+## Staff sign-out (addendum)
+
+Signing out of the browser used to drop the access token only in that tab. A copy of the token kept working until it expired, unless the provider separately called back-channel logout. Sign-out now posts that token to `POST /api/v1/session/end` first (Authorization header, empty body, at most 3 seconds). The API writes the token id, and the provider session id when the token has one, into the same `session_revocation` table. Every instance then refuses it. A different session for the same person keeps working. A token with neither `jti` nor `sid` cannot be named, so only the browser copy is dropped and the token keeps working until it expires. A person with no mapped role can still end the token they hold. A machine token cannot. The development token is ended only in the process that received the call. The token, its id and the session id are not logged or returned. No new setting and no migration. No live provider is connected.
 
 ## Consequences
 

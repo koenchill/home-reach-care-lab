@@ -72,11 +72,19 @@ class LogoutNotice:
     expires_at: float
 
 
+def _optional_opaque(value: Any) -> str | None:
+    """A session or token id worth storing. Anything else is ignored, not a reason to refuse the access token."""
+    if not isinstance(value, str) or not value or len(value) > MAX_LOGOUT_ID or any(ord(c) < 32 for c in value):
+        return None
+    return value
+
+
 def _opaque_id(value: Any, reason: str) -> str:
     """A session id, subject or token id we are willing to store: bounded text, no control characters."""
-    if not isinstance(value, str) or not value or len(value) > MAX_LOGOUT_ID or any(ord(c) < 32 for c in value):
+    got = _optional_opaque(value)
+    if got is None:
         raise Reject(reason)
-    return value
+    return got
 
 
 @dataclass(frozen=True)
@@ -321,11 +329,12 @@ class OidcIdentity:
         if not isinstance(raw_roles, list):
             raise Reject("bad_roles")
         roles = frozenset(cfg.role_map[r] for r in raw_roles if isinstance(r, str) and r in cfg.role_map)
-        sid = claims.get("sid")
-        idp_sid = sid if isinstance(sid, str) and sid and len(sid) <= MAX_LOGOUT_ID and not any(ord(c) < 32 for c in sid) else None
+        idp_sid = _optional_opaque(claims.get("sid"))
+        idp_jti = _optional_opaque(claims.get("jti"))
         ids = {sub, *(str(claims[k]) for k in ("jti", "sid") if claims.get(k) is not None)}
         return Principal(
-            subject=sub, tenant_id=tenant, roles=roles, kind="human", session_revoked=bool(ids & self.revoked), idp_sid=idp_sid,
+            subject=sub, tenant_id=tenant, roles=roles, kind="human", session_revoked=bool(ids & self.revoked),
+            idp_sid=idp_sid, idp_jti=idp_jti,
         )
 
 

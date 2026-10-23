@@ -20,10 +20,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from homereach.api.app import create_app
+from homereach.api.auth import mint_token
 from homereach.api.oidc import LOGOUT_EVENT, Reject
 from homereach.api.settings import Settings
 from homereach.persistence.db import create_all, session_factory
-from homereach.persistence.models import SessionRevocation
+from homereach.persistence.models import AuditEventRow, SessionRevocation
 from homereach.persistence.revocation import blocks, record
 
 from .mock_idp import MockIdp, serve
@@ -246,3 +247,110 @@ def test_the_address_does_not_exist_until_a_client_id_is_configured():
     unset = TestClient(create_app(oidc, engine=engine), raise_server_exceptions=False)
     assert post_logout(unset, "anything").status_code == 404
     assert unset.app.state.metrics.backchannel_logouts.value(result="rejected") == 0
+
+
+def _ends(engine) -> list[AuditEventRow]:
+    with Session(engine) as s:
+        return list(s.execute(select(AuditEventRow).where(AuditEventRow.action == "session.end")).scalars())
+
+
+def end(client: TestClient, token: str):
+    return client.post("/api/v1/session/end", headers={"authorization": f"Bearer {token}"})
+
+
+# ---- the person signing out, rather than the provider --------------------------------------------------------------
+def test_sign_out_on_one_instance_ends_that_session_on_every_instance():
+    with running() as (idp, engine, client):
+        idp.now = time.time()
+        here, there = client(), client()
+        access = idp.mint(sid="sess-9", jti="tok-a", roles=["coordinators"])
+        other_session = idp.mint(sid="sess-other", jti="tok-b", roles=["coordinators"])
+        no_sid = idp.mint(jti="tok-c", roles=["coordinators"])
+        someone_else = idp.mint(sub="user-2", sid="sess-2", jti="tok-d", roles=["coordinators"])
+        assert authed(here, "POST", "/workspace/initialize", access, json={}).status_code == 200
+
+        ended = end(there, access)
+        assert ended.status_code == 204 and ended.content == b""
+        assert access not in ended.text and "tok-a" not in ended.text and "sess-9" not in ended.text
+        assert ("tok", "tok-a") in _stored(engine)
+        assert ("sid", "sess-9") in _stored(engine)
+        assert ("sub", "user-1") not in _stored(engine)
+        assert ("jti", "tok-a") not in _stored(engine)  # an access-token id is not a logout-token id
+
+        assert authed(here, "GET", "/referrals", access).status_code == 401
+        assert authed(there, "GET", "/referrals", access).status_code == 401
+        assert authed(here, "GET", "/referrals", other_session).status_code == 200
+        assert authed(here, "GET", "/referrals", no_sid).status_code == 200
+        assert authed(there, "GET", "/referrals", someone_else).status_code == 200
+
+        assert end(here, access).status_code == 204  # already ended: no second audit row
+        rows = _ends(engine)
+        assert len(rows) == 1 and rows[0].result == "session"
+        recorded = json.dumps(rows[0].details)
+        assert "tok-a" not in recorded and "sess-9" not in recorded and access not in recorded
+
+
+def test_sign_out_without_a_session_id_ends_only_that_token():
+    with running() as (idp, engine, client):
+        idp.now = time.time()
+        app = client()
+        this = idp.mint(jti="tok-this", roles=["coordinators"])
+        other = idp.mint(jti="tok-other", roles=["coordinators"])
+        assert authed(app, "POST", "/workspace/initialize", this, json={}).status_code == 200
+        assert end(app, this).status_code == 204
+        assert _stored(engine) == [("tok", "tok-this")]
+        assert authed(app, "GET", "/referrals", this).status_code == 401
+        assert authed(app, "GET", "/referrals", other).status_code == 200
+        assert _ends(engine)[0].result == "token"
+
+
+def test_a_token_with_neither_id_cannot_be_ended_at_the_api():
+    with running() as (idp, engine, client):
+        idp.now = time.time()
+        app = client()
+        bare = idp.mint(drop=("jti",), roles=["coordinators"])
+        assert authed(app, "POST", "/workspace/initialize", bare, json={}).status_code == 200
+        assert end(app, bare).status_code == 204
+        assert _stored(engine) == []
+        assert authed(app, "GET", "/referrals", bare).status_code == 200
+        assert _ends(engine)[0].result == "local_only"
+
+
+def test_sign_out_works_when_back_channel_logout_is_off_and_with_no_mapped_role():
+    with running(client_id="") as (idp, engine, client):
+        idp.now = time.time()
+        app = client()
+        access = idp.mint(sid="sess-9", jti="tok-a", roles=["coordinators"])
+        unmapped = idp.mint(sub="user-9", jti="tok-u", roles=["not-a-role"])
+        assert authed(app, "POST", "/workspace/initialize", access, json={}).status_code == 200
+        assert post_logout(app, mint_logout(idp)).status_code == 404
+        assert end(app, access).status_code == 204
+        assert authed(app, "GET", "/referrals", access).status_code == 401
+        assert end(app, unmapped).status_code == 204
+        assert authed(app, "GET", "/referrals", unmapped).status_code == 401
+        assert ("tok", "tok-u") in _stored(engine)
+
+
+def test_the_development_token_ends_on_this_process_and_a_machine_cannot_end_one():
+    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    app = TestClient(create_app(Settings(env="dev", database_url="sqlite+pysqlite://"), engine=engine),
+                     raise_server_exceptions=False)
+    key = app.app.state.settings.auth_key
+    this = mint_token(key, "coord-1", "t1", ["coordinator"], jti="jti-1")
+    other = mint_token(key, "coord-1", "t1", ["coordinator"], jti="jti-2")
+    machine = mint_token(key, "job-1", "t1", ["system"], jti="jti-m")
+
+    def get(token: str):
+        return app.get("/api/v1/referrals", headers={"authorization": f"Bearer {token}"})
+
+    assert get(this).status_code != 401
+    assert end(app, this).status_code == 204
+    assert get(this).status_code == 401
+    assert get(other).status_code != 401
+    assert "jti-1" in app.app.state.identity.revoked and "jti-2" not in app.app.state.identity.revoked
+    assert _stored(engine) == []  # the development token does not use the shared table
+
+    refused = end(app, machine)
+    assert refused.status_code == 403 and "jti-m" not in refused.text
+    assert "jti-m" not in app.app.state.identity.revoked
+    assert get(machine).status_code != 401

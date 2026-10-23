@@ -35,7 +35,7 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 
 `homereach_identity_authentications_total{result}` and `homereach_identity_rejections_total{reason}` count OIDC tokens on this
 process. `accepted` means the token verified and the session was usable. `revoked` means it verified and the session was then ended
-(local suspension, back-channel logout, or the in-memory set). A refusal stays a generic 401; the reason code is the label and the
+(local suspension, back-channel logout, staff sign-out, or the in-memory set). A refusal stays a generic 401; the reason code is the label and the
 log line `oidc rejected`. Reasons are a fixed set (`audience`, `expired`, `mfa_required`, and the others in `api/oidc.py`); anything
 else is `other`. The development token is not counted. This is not the provider's interactive sign-in count: a person who stays
 signed in is counted on every request. The counters reset when the process restarts. There is no alert.

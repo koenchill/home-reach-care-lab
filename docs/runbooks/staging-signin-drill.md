@@ -65,6 +65,7 @@ Sign in as the mapped-group account and leave the page open **without touching i
 | 3.2 | Press "back" or open the application again | Provider may sign you in without a prompt unless `VITE_OIDC_LOGOUT_URL` is set and honoured; **record which happens** | |
 | 3.3 | At the provider, check whether the refresh token from the signed-out session is still valid | With `VITE_OIDC_REVOCATION_URL` set (Entra publishes this; the provider check names it), the token is no longer usable. With it unset, record whether it still works and for how long | |
 | 3.4 | Register `POST /api/v1/oidc/backchannel-logout` at the provider, set `HOMEREACH_OIDC_CLIENT_ID` to the same client id, end the session at the provider, then call the API with the access token that was still in memory | The API refuses it. Confirm the access token contains `sid` (a logout that names a session does not reach a token without one; a logout with no `sid` ends every session for that person). With the client id unset, record that the token keeps working until it expires. The provider check says whether back-channel logout is advertised | |
+| 3.5 | Sign in, copy the access token, sign out, and call the API with that copy without waiting for the provider | The API refuses it, on every instance. This does not need `HOMEREACH_OIDC_CLIENT_ID`. If the token had neither `jti` nor `sid`, record that it kept working until it expired | |
 
 ## Record the result
 
@@ -79,7 +80,7 @@ configuration, not the checks).
 ## What this drill does not show
 
 - Behaviour under real users, real devices or a real provider outage beyond the 30-second block in 2.6.
-- Back-channel logout, which is not built.
+- A live provider calling back-channel logout, until row 3.4 is run against that provider. The route itself is built.
 - A strict Content-Security-Policy at the edge, which limits how a script could read the in-memory refresh token. Check it separately
   where the edge is configured (`../configuration.md`).
 - Anything about usability with the real reviewers (GOV-*).

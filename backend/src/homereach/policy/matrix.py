@@ -153,6 +153,7 @@ class Principal:
     emergency: EmergencyAccess | None = None
     job_commands: frozenset[str] = frozenset()  # machine identities: commands their job claim allows
     idp_sid: str | None = None  # the provider's session id (sid), when the access token carries one
+    idp_jti: str | None = None  # this access token's id, when it is a short opaque string
 
 
 @dataclass(frozen=True)
