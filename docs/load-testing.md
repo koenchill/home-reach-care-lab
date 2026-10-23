@@ -116,9 +116,9 @@ tokens. **These are not capacity figures** and say nothing about the production 
 
 | Finding | Evidence | Why it is not fixed here |
 | --- | --- | --- |
-| **One global audit chain means one writer at a time.** | Every request holds the chain lock from its first audit record to its commit, so the whole system, across tenants, has a ceiling on requests per second. On this laptop, referral and slot reads passed at 25 and 30 requests per second (p95 about 125 to 140 ms) and were over capacity at 40. | Appending the audit records at the end of the request (to shorten the lock), or one chain per tenant, changes what the chain proves. A decision for the security lead; the numbers will differ on the production database. |
+| **One global audit chain means one writer at a time.** | Every request holds the chain lock from its first audit record to its commit, so the whole system, across tenants, has a ceiling on requests per second. In the first runs on this laptop, referral and slot reads passed at 25 and 30 requests per second (p95 about 125 to 140 ms) and were over capacity at 40. After the fixes above (a request holds the lock for less time) the same reads passed at 70 and failed at 80 with one API process, and **two processes did worse, not better** (fail at 100): the limit is the lock, not CPU. A prototype that appends just before the commit passed at 100 with one process and at 140 with two. See `adr/0008-audit-chain-throughput.md` for all the numbers, the options and what each changes. | Appending the audit records at the end of the request (to shorten the lock), or one chain per tenant, changes what the chain proves. A decision for the security lead (ADR-0008, proposed: leave as is for now, with a trigger for revisiting); the numbers will differ on the production database. |
 
-Exploratory runs (referral and slot reads, 5:3, 20 s measured after a 5 s warm-up):
+First exploratory runs (referral and slot reads, 5:3, 20 s measured after a 5 s warm-up; **superseded** by the table in ADR-0008, taken after the scheduler fix, where the ceiling is about 70 per second):
 
 | Offered load | p50 | p95 | Errors | Notes |
 | --- | --- | --- | --- | --- |
