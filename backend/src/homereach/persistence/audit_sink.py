@@ -62,6 +62,18 @@ class SqlAuditSink:
     def verify(self, session: Session) -> int | None:
         return self.verify_since(session, Checkpoint())[0]
 
+    def checkpoint_at(self, session: Session, seq: int) -> Checkpoint | None:
+        """The checkpoint a verification that reached `seq` would hold, rebuilt from the record itself (its hash, and its key's rank:
+        a chain only moves forward through the ring, so the newest rank seen is the last record's). None when there is no such record
+        or its key is not in the ring. `seq` 0 is the start of the chain."""
+        if seq <= 0:
+            return Checkpoint()
+        row = session.execute(select(AuditEventRow.hash, AuditEventRow.key_id).where(AuditEventRow.seq == seq)).first()
+        if row is None:
+            return None
+        rank = self._key.rank(row[1] or "")
+        return None if rank < 0 else Checkpoint(seq, row[0], rank)
+
     def verify_since(self, session: Session, after: Checkpoint) -> tuple[int | None, Checkpoint]:
         """Verify only the records written after `after` (a full pass when it is the default). Returns the new checkpoint.
 

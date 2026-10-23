@@ -211,5 +211,7 @@ class AppMetrics:
         self.psi_max = r.gauge("homereach_model_input_psi_max", "Largest PSI over the model's input features and score, recent vs baseline.")
         self.audit_failures = r.gauge("homereach_audit_chain_failures", "1 once a verification found a broken audit chain, else 0.")
         self.audit_verified = r.gauge("homereach_audit_chain_verified_seq", "Highest audit sequence number verified as intact.")
+        self.audit_full_pass_age = r.gauge("homereach_audit_full_pass_age_seconds",
+                                           "Seconds since the scheduled full audit-chain pass last finished (absent unless it is a scheduled job).")
         self.last_collect = r.gauge("homereach_measurements_collected_timestamp_seconds",
                                     "When the database-derived gauges were last refreshed (unix time).")

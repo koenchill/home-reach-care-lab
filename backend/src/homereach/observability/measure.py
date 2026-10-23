@@ -19,6 +19,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from homereach.audit import fullpass
 from homereach.audit.chain import Checkpoint
 from homereach.persistence import epoch
 from homereach.persistence import models as M
@@ -73,7 +74,7 @@ class Measurements:
             measured["api_availability"] = measured["api_latency_p95"] = True  # this process is serving the scrape
             measured.update(self._operations(now))
             measured.update(self._epoch())
-            measured.update(self._audit(t))
+            measured.update(self._audit(t, now))
             measured.update(self._model(now, t))
             for name, ok in measured.items():
                 self.m.sli_measured.set(1.0 if ok and name not in GAPS else 0.0, sli=name)
@@ -147,11 +148,61 @@ class Measurements:
         return {"recovery_epoch_behind": True}
 
     # ---- audit chain -----------------------------------------------------------------------------------------------
-    def _audit(self, t: float) -> dict[str, bool]:
+    def _audit_job(self, sink: Any, now: datetime) -> dict[str, bool]:
+        """`HOMEREACH_AUDIT_FULL_PASS=job`: the scrape never reads the chain from its start. It adopts the position the scheduled job last
+        verified (rebuilt from the record at that position, so a record that has since gone missing is a failure) and checks only what
+        follows. With no job result, or one older than the maximum age, it verifies nothing and the SLI reads as unmeasured."""
+        m = self.m
+        m.audit_failures.clear()
+        m.audit_verified.clear()
+        m.audit_full_pass_age.clear()
+        res = None
+        try:
+            with self._st.session_factory() as s:
+                res = fullpass.latest(s)
+                if res is None:
+                    return {"audit_chain_integrity": self._audit_bad is not None and self._report_failure()}
+                m.audit_full_pass_age.set(max(0.0, (now - res.finished_at).total_seconds()))
+                if res.bad:
+                    if self._audit_bad is None:
+                        log.error("audit chain: the scheduled full pass failed at seq %s", res.bad)
+                    self._audit_bad = res.bad  # latched, like a failure found here
+                elif res.seq > self._checkpoint.seq:
+                    cp = sink.checkpoint_at(s, res.seq)
+                    if cp is None:  # the record the job verified is gone, or its key is no longer in the ring
+                        self._audit_bad = res.seq
+                        log.error("audit chain: record %s, verified by the scheduled full pass, is missing or unreadable", res.seq)
+                    else:
+                        self._checkpoint = cp
+                if self._audit_bad is None:
+                    bad, cp = sink.verify_since(s, self._checkpoint)
+                    if bad is None:
+                        self._checkpoint = cp
+                    else:
+                        self._audit_bad = bad
+                        log.error("audit chain verification failed at seq %s", bad)
+        except Exception as exc:
+            log.error("sli collection: audit verification could not run (%s)", type(exc).__name__)
+            if self._audit_bad is None:  # nothing verified this time: say so rather than repeat an old "fine"
+                return {"audit_chain_integrity": False}
+        max_age = self._st.settings.audit_full_pass_max_age_hours * 3600.0
+        if self._audit_bad is None and (res is None or (now - res.finished_at).total_seconds() > max_age):
+            return {"audit_chain_integrity": False}  # the job has stopped running: say "not measured", not "fine"
+        return {"audit_chain_integrity": self._report_failure()}
+
+    def _report_failure(self) -> bool:
+        """Set the integrity gauges from what is latched and verified so far; the SLI is measured."""
+        self.m.audit_failures.set(0.0 if self._audit_bad is None else 1.0)
+        self.m.audit_verified.set(self._checkpoint.seq)
+        return True
+
+    def _audit(self, t: float, now: datetime) -> dict[str, bool]:
         m = self.m
         sink = getattr(self._st, "audit_sink", None)
         if sink is None:
             return {"audit_chain_integrity": False}
+        if self._st.settings.audit_full_pass == "job":
+            return self._audit_job(sink, now)
         try:
             full = t >= self._next_full_audit
             start = Checkpoint() if full else self._checkpoint

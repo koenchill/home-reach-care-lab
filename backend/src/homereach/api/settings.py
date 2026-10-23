@@ -21,6 +21,7 @@ ENVIRONMENTS = ("dev", "test", "production")
 IDENTITY_MODES = ("dev-token", "oidc")
 KEY_SOURCES = ("env", "files")
 RATE_LIMIT_STORES = ("memory", "database")
+AUDIT_FULL_PASS_MODES = ("scrape", "job")
 # Variables that would put key material in the process environment. Production refuses them (ID-2): keys come from mounted files.
 KEY_ENV_VARS = ("HOMEREACH_AUTH_KEY", "HOMEREACH_AUDIT_HMAC_KEY", "HOMEREACH_LEASE_KEY", "HOMEREACH_JOB_KEY", "HOMEREACH_REGISTRY_SIGNING_KEY")
 MIN_PRODUCTION_KEY_BYTES = 32
@@ -95,6 +96,11 @@ class Settings:
     # Where rate-limit counts live (OPS-4): "database" is shared by every instance and survives restarts; "memory" is per process.
     # Empty means database on PostgreSQL and memory on SQLite (local development). Production requires database.
     rate_limit_store: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RATE_LIMIT_STORE", ""))
+    # Where the periodic full pass over the audit chain runs (OPS-5): "scrape" (inside the metrics scrape that is due, the default) or
+    # "job" (python -m homereach.audit.fullpass run, on a schedule; the scrape then only checks the records after the job's result,
+    # and the integrity SLI reads as unmeasured when the job's last result is older than the maximum age).
+    audit_full_pass: str = field(default_factory=lambda: os.environ.get("HOMEREACH_AUDIT_FULL_PASS", "scrape"))
+    audit_full_pass_max_age_hours: int = field(default_factory=lambda: _env_int("HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS", 12))
     evaluation_report: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EVALUATION_REPORT", "docs/evaluation/report.json"))
     registry_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_REGISTRY_DIR", "science/artifacts/registry"))
     enable_pilot_prediction: bool = field(default_factory=lambda: os.environ.get("HOMEREACH_ENABLE_PILOT_PREDICTION", "0") == "1")
@@ -227,6 +233,10 @@ class Settings:
                                "requests that are waiting for a worker would otherwise hold the connections the running ones need")
         if self.rate_limit_store not in ("", *RATE_LIMIT_STORES):
             raise RuntimeError(f"HOMEREACH_RATE_LIMIT_STORE must be one of {', '.join(RATE_LIMIT_STORES)} (or empty)")
+        if self.audit_full_pass not in AUDIT_FULL_PASS_MODES:
+            raise RuntimeError(f"HOMEREACH_AUDIT_FULL_PASS must be one of {', '.join(AUDIT_FULL_PASS_MODES)}")
+        if self.audit_full_pass_max_age_hours < 1:
+            raise RuntimeError("HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS must be at least 1")
         if self.log_format not in ("", *LOG_FORMATS):
             raise RuntimeError(f"HOMEREACH_LOG_FORMAT must be one of {', '.join(LOG_FORMATS)} (or empty)")
         if self.metrics_token and self.env == "production" and (len(self.metrics_token) < MIN_PRODUCTION_KEY_BYTES
