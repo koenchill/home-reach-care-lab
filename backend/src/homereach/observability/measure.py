@@ -92,7 +92,7 @@ class Measurements:
         m.break_glass_overdue.clear()
         m.safety_overdue.clear()
         m.suspension_unconfirmed.clear()
-        out = {"queue_lag": False, "unreconciled_reservations": False, "source_freshness_p95": False,
+        out = {"queue_lag": False, "outbox_dead": False, "unreconciled_reservations": False, "source_freshness_p95": False,
                "break_glass_review_overdue": False, "missed_checkout_alerts": False, "suspension_unconfirmed_overdue": False}
         try:
             with self._st.session_factory() as s:
@@ -131,7 +131,7 @@ class Measurements:
         m.break_glass_overdue.set(reviews_overdue)
         m.suspension_unconfirmed.set(unconfirmed)
         m.safety_overdue.set(safety_overdue)
-        out["queue_lag"] = out["unreconciled_reservations"] = out["break_glass_review_overdue"] = out["missed_checkout_alerts"] = True
+        out["queue_lag"] = out["outbox_dead"] = out["unreconciled_reservations"] = out["break_glass_review_overdue"] = out["missed_checkout_alerts"] = True
         out["suspension_unconfirmed_overdue"] = True
         if stalest is not None:  # with no ingest source configured there is nothing to be fresh or stale
             m.source_age.set(max(0.0, (now - _aware(stalest)).total_seconds()))

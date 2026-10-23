@@ -28,6 +28,7 @@ SLIS: tuple[Sli, ...] = (
     Sli("api_latency_p95", "p95 latency of metadata endpoints", "5m", "< 500 ms", "> 500 ms for 10m", "platform_oncall", "platform_lead", 15, 30, "docs/runbooks/api-latency.md", "homereach_http_request_duration_seconds"),
     Sli("source_freshness_p95", "p95 age of newest ingested source event", "15m", "< 15 min", "> 15 min for 15m", "integration_oncall", "platform_lead", 15, 30, "docs/runbooks/source-freshness.md", "homereach_source_age_seconds"),
     Sli("queue_lag", "Oldest outbox/job age", "5m", "< 5 min", "> 5 min", "integration_oncall", "platform_lead", 10, 20, "docs/runbooks/queue-lag.md", "homereach_queue_oldest_age_seconds"),
+    Sli("outbox_dead", "Outbox events that exhausted retries and will not be sent again", "5m", "0", "> 0", "integration_oncall", "platform_lead", 60, 240, "docs/runbooks/queue-lag.md", "homereach_outbox_events"),
     Sli("unreconciled_reservations", "Reservations in reconciling > 1h", "1h", "0", "> 0", "scheduling_oncall", "operations_lead", 15, 30, "docs/runbooks/reconciliation.md", "homereach_unreconciled_reservations"),
     Sli("missed_checkout_alerts", "Safety alerts unacknowledged beyond primary window", "5m", "0", "> 0", "on_call_supervisor", "operations_leader", 5, 10, "docs/runbooks/lone-worker.md", "homereach_safety_alerts_overdue"),
     Sli("model_abstention_rate", "Abstentions / scoring requests", "1d", "< 10%", "> 15% for 1d", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md", "homereach_score_requests_total"),

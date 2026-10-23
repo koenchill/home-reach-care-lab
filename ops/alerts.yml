@@ -45,6 +45,15 @@ groups:
           summary: "The oldest due outbox event has been waiting more than 5 minutes"
           runbook: docs/runbooks/queue-lag.md
 
+      - alert: OutboxDead
+        # A dead event is no longer waiting, so QueueLagHigh goes quiet when retries are exhausted.
+        expr: homereach_outbox_events{status="dead"} > 0
+        for: 5m
+        labels: {severity: ticket, sli: outbox_dead}
+        annotations:
+          summary: "An outbox event exhausted retries and will not be sent again"
+          runbook: docs/runbooks/queue-lag.md
+
       - alert: UnreconciledReservations
         expr: homereach_unreconciled_reservations > 0
         for: 5m
@@ -146,7 +155,7 @@ groups:
       # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source
       # freshness because a deployment may have no ingest source yet.
       - alert: SliUnmeasured
-        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|unreconciled_reservations|audit_chain_integrity|missed_checkout_alerts|retention_run_failed"} == 0
+        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|outbox_dead|unreconciled_reservations|audit_chain_integrity|missed_checkout_alerts|retention_run_failed"} == 0
         for: 1h
         labels: {severity: ticket, sli: all}
         annotations:

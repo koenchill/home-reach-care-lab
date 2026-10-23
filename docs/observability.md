@@ -20,6 +20,7 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `api_latency_p95` | `homereach_http_request_duration_seconds` (histogram, 0.5 s bucket edge) | Measured inside the application; excludes load balancer and network |
 | `source_freshness_p95` | `homereach_source_age_seconds` | Age of the least recently advanced ingest cursor: the **worst case**, stricter than p95. Absent until some source has been ingested |
 | `queue_lag` | `homereach_queue_oldest_age_seconds`, `homereach_outbox_events{status}` | Age past `available_at` of the oldest pending or processing event, so retry back-off is not lag |
+| `outbox_dead` | `homereach_outbox_events{status="dead"}` | Events that exhausted retries. They are not lag, so `QueueLagHigh` goes quiet when one gives up; `OutboxDead` is the ticket that stays. Zero when none are dead. Unreadable is unmeasured, not zero |
 | `unreconciled_reservations` | `homereach_unreconciled_reservations` | Appointments in `unresolved` for more than 1 hour. The SLI text says "reconciling"; `unresolved` is the state that means reconciliation could not close it |
 | `model_abstention_rate` | `homereach_score_requests_total{outcome}` | `abstained` = model unavailable or expired, or inputs outside the model's contract. Per process; use `increase()` |
 | `model_input_drift_psi` | `homereach_model_input_psi_max` | Largest PSI, last 7 days against the 30 before, per tenant, recomputed hourly. Needs 200 scores per window; below that it is **absent** |
