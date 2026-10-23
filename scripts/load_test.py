@@ -113,18 +113,32 @@ def make_sender(base_url: str, token: str | None, timeout: float) -> Callable[[s
         cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
         return cls(parts.hostname or "localhost", parts.port, timeout=timeout)
 
-    def send(path: str) -> int:
-        conn = getattr(local, "conn", None) or connect()
+    def attempt(path: str) -> tuple[int, bool]:
+        """(status, stale): `stale` is True when a connection we had used before was found closed before any answer came."""
+        conn = getattr(local, "conn", None)
+        reused = conn is not None
+        conn = conn or connect()
         local.conn = conn
         try:
             conn.request("GET", parts.path.rstrip("/") + path, headers=headers)
             resp = conn.getresponse()
             resp.read()
-            return resp.status
-        except (OSError, http.client.HTTPException):
+            return resp.status, False
+        except (OSError, http.client.HTTPException) as exc:
             conn.close()
             local.conn = None
-            return 0
+            # A server closes an idle keep-alive connection without telling the client (uvicorn: after 5 seconds), so the first request
+            # on it fails at once. Browsers retry that one time on a new connection; counting it as a service error would
+            # make the run measure the load generator's connection reuse, not the service. A timeout is NOT retried.
+            stale = reused and isinstance(exc, (http.client.RemoteDisconnected, ConnectionResetError, ConnectionAbortedError, BrokenPipeError))
+            return 0, stale
+
+    def send(path: str) -> int:
+        """GET only: a retry after a closed connection is safe because a GET has no effect. A write mix must not reuse this."""
+        status, stale = attempt(path)
+        if stale:
+            status, _ = attempt(path)
+        return status
 
     return send
 

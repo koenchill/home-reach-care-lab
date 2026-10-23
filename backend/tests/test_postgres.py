@@ -354,3 +354,77 @@ def test_sli_measurements_read_through_row_level_security(pg):
     assert re.search(r'^homereach_outbox_events\{status="pending"\} [1-9]', body, re.M)
     assert re.search(r'^homereach_sli_measured\{sli="queue_lag"\} 1$', body, re.M)
     assert re.search(r"^homereach_audit_chain_failures 0$", body, re.M)
+
+
+# ---- audit appends under concurrency (found by the load harness at volume, OPS-10) --------------------------------------
+def test_concurrent_audit_appends_do_not_collide_and_leave_a_gapless_verifying_chain(pg):
+    """The head used to be read with SELECT ... FOR UPDATE on the head row. In READ COMMITTED a waiter wakes on the same, unchanged
+    row, takes the same next sequence number and fails on the primary key, which surfaced as a 409 to a person who only read."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from homereach.persistence.audit_sink import SqlAuditSink
+    from homereach.persistence.db import session_factory
+
+    sink = SqlAuditSink(b"test-audit-key")
+    factory = session_factory(pg)
+
+    def worker(n: int) -> int:
+        done = 0
+        for i in range(5):
+            with factory() as s:
+                sink.append(s, kind="read", actor=f"u{n}", tenant="t1", action="referral.read", purpose="treatment", result="allow",
+                            correlation_id=f"c{n}-{i}")
+                s.commit()
+                done += 1
+        return done
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        assert sum(pool.map(worker, range(12))) == 60  # an exception from any worker would surface here
+    with factory() as s:
+        seqs = [r[0] for r in s.execute(text("SELECT seq FROM audit_event ORDER BY seq")).all()]
+        assert seqs == list(range(1, 61))
+        assert sink.verify(s) is None
+
+
+def test_concurrent_reads_over_http_are_not_refused_as_conflicts(pg):
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+
+    e = Env(url=PG_URL)
+    e.init()
+
+    def read(i: int) -> int:
+        return e.call("GET", f"/referrals/S-10{i % 3 + 1}").status_code
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        codes = Counter(pool.map(read, range(48)))
+    assert codes == {200: 48}, codes
+    with e.session() as s:
+        assert e.app.state.audit_sink.verify(s) is None
+
+
+def test_a_writer_that_cannot_get_the_chain_lock_gives_up_quickly_and_the_bound_does_not_linger(pg):
+    """Waiting forever holds a pooled connection and a thread; the bound turns a stall into a refusal (503) the system recovers from."""
+    import time
+
+    from sqlalchemy.exc import OperationalError
+
+    from homereach.persistence.audit_sink import CHAIN_LOCK_KEY, SqlAuditSink
+    from homereach.persistence.db import session_factory
+
+    factory = session_factory(pg)
+    sink = SqlAuditSink(b"test-audit-key", lock_wait_ms=300)
+    with factory() as holder:
+        holder.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CHAIN_LOCK_KEY})  # another writer is mid-request
+        began = time.monotonic()
+        with factory() as waiter, pytest.raises(OperationalError):
+            sink.append(waiter, kind="read", actor="u", tenant="t1", action="referral.read", purpose="treatment", result="allow",
+                        correlation_id="c1")
+        assert time.monotonic() - began < 3.0
+        holder.rollback()
+    with factory() as s:
+        assert s.execute(text("SELECT count(*) FROM audit_event")).scalar() == 0  # the refused writer left nothing behind
+        sink.append(s, kind="read", actor="u", tenant="t1", action="referral.read", purpose="treatment", result="allow", correlation_id="c2")
+        assert s.execute(text("SHOW lock_timeout")).scalar() == "0"  # reset after the wait: later statements in the request are unbounded as before
+        s.commit()
+        assert sink.verify(s) is None
