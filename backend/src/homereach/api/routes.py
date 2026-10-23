@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, func, or_, select
 
 from homereach.domain import offline as OFF
 from homereach.domain import readiness as RD
@@ -161,20 +161,53 @@ def _blocked(ctx: Ctx, ref: M.Referral) -> dict | None:
 
 
 # ---- workspace -----------------------------------------------------------------------------------
+CLOSED_STATES = ("completed", "closed")
+
+
+def _keyset_page(ctx: Ctx, query: Any, cursor: str | None, limit: int) -> tuple[list[M.Referral], str | None]:
+    """One page of referrals in queue order: assigned service priority, then waiting age, then id (so the order is total and a page
+    boundary is never ambiguous). The cursor is the id of the last referral on the previous page. Costs one indexed query for the page
+    however long the queue is; the earlier code read every referral to hand back a few. A cursor naming a referral that has since
+    left the queue still works (its position is read from the row); one that never existed is a 422."""
+    query = query.order_by(M.Referral.service_priority, M.Referral.received_at, M.Referral.id)
+    if cursor:
+        at = ctx.session.execute(select(M.Referral.service_priority, M.Referral.received_at).where(
+            M.Referral.tenant_id == ctx.tenant, M.Referral.id == cursor)).first()
+        if at is None:
+            raise DomainError(ProblemCode.VALIDATION_ERROR, "unknown cursor")
+        prio, received = at
+        query = query.where(or_(
+            M.Referral.service_priority > prio,
+            and_(M.Referral.service_priority == prio, M.Referral.received_at > received),
+            and_(M.Referral.service_priority == prio, M.Referral.received_at == received, M.Referral.id > cursor)))
+    rows = list(ctx.session.execute(query.limit(limit + 1)).scalars())
+    page = rows[:limit]
+    return page, (page[-1].id if len(rows) > limit else None)
+
+
 @router.get("/workspace")
-def get_workspace(ctx: CtxDep) -> dict:
+def get_workspace(ctx: CtxDep, cursor: str | None = None, limit: int | None = Query(None, ge=1)) -> dict:
+    """The worklist, one page at a time. The summary always describes the WHOLE open queue (counts, denominator, stale holds), so a short
+    page never reads as a short queue; `page` says how many are shown, how many are open and where the next page starts. The page size
+    defaults to `HOMEREACH_WORKSPACE_PAGE_SIZE` and cannot exceed `HOMEREACH_WORKSPACE_PAGE_MAX`."""
     ctx.authorize("workspace.read", None, PM.OPERATIONS)
-    refs = list(ctx.session.execute(select(M.Referral).where(M.Referral.tenant_id == ctx.tenant)).scalars())
-    open_refs = [r for r in refs if r.state not in ("completed", "closed")]
-    counts: dict[str, int] = {}
-    for r in refs:
-        counts[r.state] = counts.get(r.state, 0) + 1
-    ordered = RD.queue_order([{"service_priority": r.service_priority, "received_at": r.received_at, "ref": r} for r in open_refs])
-    stale = RD.stale_queue([(r.id, r.state, r.state_entered_at) for r in open_refs], ctx.now)
+    settings = ctx.app_state.settings
+    size = min(limit or settings.workspace_page_size, settings.workspace_page_max)
+    mine = M.Referral.tenant_id == ctx.tenant
+    counts = {state: n for state, n in ctx.session.execute(
+        select(M.Referral.state, func.count()).where(mine).group_by(M.Referral.state)).all()}
+    open_total = sum(n for state, n in counts.items() if state not in CLOSED_STATES)
+    breached = or_(*[and_(M.Referral.state == state, M.Referral.state_entered_at <= ctx.now - limit_)
+                     for state, limit_ in RD.STATE_SLA.items() if state not in CLOSED_STATES])
+    stale = RD.stale_queue(
+        [(i, s, at) for i, s, at in ctx.session.execute(
+            select(M.Referral.id, M.Referral.state, M.Referral.state_entered_at).where(mine, breached)).all()], ctx.now)
+    page, next_cursor = _keyset_page(ctx, select(M.Referral).where(mine, M.Referral.state.notin_(CLOSED_STATES)), cursor, size)
     return {
-        "summary": {"counts_by_state": counts, "denominator": len(open_refs), "window": "all open referrals as of request time",
+        "summary": {"counts_by_state": counts, "denominator": open_total, "window": "all open referrals as of request time",
                     "stale_holds": [s.referral_id for s in stale]},
-        "queue": [referral_view(row["ref"], ctx.now, blocked=_blocked(ctx, row["ref"])) for row in ordered],
+        "queue": [referral_view(r, ctx.now, blocked=_blocked(ctx, r)) for r in page],
+        "page": {"limit": size, "returned": len(page), "total_open": open_total, "next_cursor": next_cursor},
         "queue_order": "assigned service priority, then waiting age",
         "as_of": ctx.now.isoformat(),
     }
@@ -301,16 +334,7 @@ def list_referrals(ctx: CtxDep, cursor: str | None = None, limit: int = Query(25
     q = select(M.Referral).where(M.Referral.tenant_id == ctx.tenant)
     if state:
         q = q.where(M.Referral.state == state)
-    q = q.order_by(M.Referral.service_priority, M.Referral.received_at, M.Referral.id)
-    rows = list(ctx.session.execute(q).scalars())
-    start = 0
-    if cursor:
-        ids = [r.id for r in rows]
-        if cursor not in ids:
-            raise DomainError(ProblemCode.VALIDATION_ERROR, "unknown cursor")
-        start = ids.index(cursor) + 1
-    page = rows[start:start + limit]
-    nxt = page[-1].id if start + limit < len(rows) and page else None
+    page, nxt = _keyset_page(ctx, q, cursor, limit)
     return {"items": [referral_view(r, ctx.now) for r in page], "next_cursor": nxt}  # list view: never scores
 
 

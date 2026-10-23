@@ -56,6 +56,9 @@ export const en = {
   "workspace.col.waiting": "Waiting (days)",
   "workspace.col.next": "Next action",
   "workspace.col.blocked": "Why it is blocked",
+  "workspace.showing": "Showing the first {shown} of {total} open referrals, in the same order.",
+  "workspace.more": "Show more referrals",
+  "workspace.moreFailed": "More referrals could not be loaded. The ones above are still correct. Try again.",
   "workspace.empty": "There are no open referrals.",
   "workspace.stale": "Referrals on hold too long: {ids}",
 

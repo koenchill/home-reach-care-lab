@@ -91,11 +91,12 @@ tokens. **These are not capacity figures** and say nothing about the production 
    (uvicorn does so after five seconds) and recorded the failure as a service error, which made a healthy server look 0.7% unavailable.
    It now reopens once, as a browser does; a timeout or a server that is down is still an error.
 
-**Limits found and not fixed (open, decisions needed)**
+4. **`GET /workspace` returned every open referral** (fixed in code, re-measured on PostgreSQL, see the table below). With 2,000 open referrals it took about 1.0 to 1.6 s and 668 KB per request, and one process served about one per second; at two per second it shed 47% of requests as `server_busy`. It is now paged: a keyset cursor over the same order (priority, waiting age, id), a default of 50 rows and a ceiling of 200 (`HOMEREACH_WORKSPACE_PAGE_SIZE`, `HOMEREACH_WORKSPACE_PAGE_MAX`), and the whole-queue counts, denominator and stale holds computed in SQL rather than by loading every referral. `tests/test_workspace_paging.py` bounds the database statements per page and checks the pages join without gaps or repeats. The page size is a product decision: a human administrator should confirm it against real queue sizes. `GET /referrals` uses the same cursor.
+
+**Limit found and not fixed (open, decision needed)**
 
 | Finding | Evidence | Why it is not fixed here |
 | --- | --- | --- |
-| **`GET /workspace` returns every open referral.** | With 2,000 open referrals: about 1.0 to 1.6 s and 668 KB per request, and one process serves about one per second; at two per second it shed 47% of requests as `server_busy`. A single referral takes 15 to 40 ms and its slots 60 to 95 ms. | Paging or limiting the queue changes the API contract and the screen (and what "the queue" means to a coordinator). Needs the product owner and the frontend. |
 | **One global audit chain means one writer at a time.** | Every request holds the chain lock from its first audit record to its commit, so the whole system, across tenants, has a ceiling on requests per second. On this laptop, referral and slot reads passed at 25 and 30 requests per second (p95 about 125 to 140 ms) and were over capacity at 40. | Appending the audit records at the end of the request (to shorten the lock), or one chain per tenant, changes what the chain proves. A decision for the security lead; the numbers will differ on the production database. |
 
 Exploratory runs (referral and slot reads, 5:3, 20 s measured after a 5 s warm-up):
@@ -107,9 +108,28 @@ Exploratory runs (referral and slot reads, 5:3, 20 s measured after a 5 s warm-u
 | 30 per second | 79 ms | 138 ms | 0 | |
 | 40 per second | seconds | seconds | 0 | over capacity: queueing, no collapse; recovered at the next run |
 
-The workspace read alone failed the p95 budget at one request per second (p50 1.0 s, p95 1.2 s), so the default mix, in which a fifth of the
-requests are workspace reads, cannot pass much above five requests per second in total with a queue this size (not run end to end after
-the fixes). Read the by-endpoint table in the report, not only the overall line.
+Before paging, the workspace read alone failed the p95 budget at one request per second (p50 1.0 s, p95 1.2 s) with 2,000 open referrals.
+
+**The same exploratory setup after paging** (commit `9fb7e1f`; PostgreSQL 16 in a container, one API process, 2,000 open synthetic referrals
+and 40 clinicians from `loadseed`, load generator on the same laptop, 20 s measured after a 5 s warm-up, first page only):
+
+| Load | Mix | Workspace p50 / p95 | Overall p95 | Errors | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 2 per second | workspace only | 63 / 78 ms | 78 ms | 0 | pass |
+| 5 per second | workspace only | 59 / 72 ms | 72 ms | 0 | pass |
+| 10 per second | workspace only | 59 / 71 ms | 71 ms | 0 | pass |
+| 10 per second | workspace 2, referral 5, slots 3 | 56 / 72 ms | 84 ms | 0 | pass |
+| 20 per second | workspace 2, referral 5, slots 3 | 110 / 185 ms | 125 ms | 0 | pass |
+
+A single first-page response is about 32 KB (was 668 KB); a page of 200 is about 81 KB. Timed one request at a time from PowerShell (which
+adds its own overhead), a default page took about 140 to 190 ms and a page of 200 about 320 to 330 ms, so the per-row cost is roughly a
+millisecond (each row still checks what blocks it). Before paging, one process served about one workspace read per second and shed 47% of
+requests at two per second; it now carried ten per second with no refusals.
+
+What this does not show: **it is not a capacity figure.** One laptop, generator on the same machine, 20-second windows, one tenant, one
+user, no write traffic, and the harness reads only the first page (a coordinator who clicks "Show more" costs more). The workspace p95 rose
+from 72 ms to 185 ms between 10 and 20 requests per second, which is the audit-chain ceiling (open limit above) starting to show, so a
+production-shaped run may differ either way. Read the by-endpoint table in the report, not only the overall line.
 
 ## Before the first real run
 

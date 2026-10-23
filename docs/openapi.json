@@ -3208,7 +3208,43 @@
     },
     "/api/v1/workspace": {
       "get": {
+        "description": "The worklist, one page at a time. The summary always describes the WHOLE open queue (counts, denominator, stale holds), so a short\npage never reads as a short queue; `page` says how many are shown, how many are open and where the next page starts. The page size\ndefaults to `HOMEREACH_WORKSPACE_PAGE_SIZE` and cannot exceed `HOMEREACH_WORKSPACE_PAGE_MAX`.",
         "operationId": "get_workspace_api_v1_workspace_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3221,6 +3257,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Get Workspace"
