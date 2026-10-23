@@ -103,6 +103,15 @@ tokens. **These are not capacity figures** and say nothing about the production 
 
    **What this does not show:** it is not a capacity figure and it has no appointments in it (`loadseed` does not create any), so the per-appointment part of the saving is shown by the statement counts, not by time. The read still takes longer with a bigger roster (47 to 90 ms from 40 to 500 clinicians): the rest is the scheduler's own enumeration in Python, which looks at every clinician. Narrowing the clinicians before enumerating (by region, language and service area) would reduce it further; not done, because it changes what is searched and needs the scheduler's rules checked.
 
+6. **Reading a grant's uses back from the audit chain had no index** (found by reviewing the queries, not by a load run; fixed by migration 0011). The access review report reads every `emergency_access` record of the tenant's grant holders. Only `tenant` was indexed, which does not narrow anything for a single-tenant deployment, so the database scanned the whole chain. Every audited request adds a record, so that grows without bound. Measured on PostgreSQL 16 with 1,000,000 generated `audit_event` rows (one tenant, 300 actors, 0.1% emergency access; the hashes are placeholders, which does not matter for the plan):
+
+   | | Plan | Pages read | Execution |
+   | --- | --- | --- | --- |
+   | Before | parallel sequential scan of all 1,000,000 rows | about 35,700 | 79 ms |
+   | After (`ix_audit_event_tenant_kind_actor` on `tenant, kind, actor`) | index scan | about 1,000 | 4 ms |
+
+   The index took 4 seconds to build and is 7 MB. It is built with `CREATE INDEX CONCURRENTLY`; a separate connection inserting a row every 20 ms during the build was never blocked (slowest insert 52 ms, 149 inserts). Downgrade and upgrade again both work. **What this does not show:** one query shape on generated data on one laptop; a real chain will have a different mix of kinds and actors, and the build time on a real chain will be longer (it is not blocking, but it competes for I/O, so run it off-peak). The index slows every audit append slightly (one more index to maintain); that cost was not measured separately.
+
 **Limit found and not fixed (open, decision needed)**
 
 | Finding | Evidence | Why it is not fixed here |

@@ -225,6 +225,7 @@ class IdempotencyReceipt(Base):
 
 class AuditEventRow(Base):
     __tablename__ = "audit_event"
+    __table_args__ = (Index("ix_audit_event_tenant_kind_actor", "tenant", "kind", "actor"),)
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ts: Mapped[str] = mapped_column(String(40))
     kind: Mapped[str] = mapped_column(String(32))

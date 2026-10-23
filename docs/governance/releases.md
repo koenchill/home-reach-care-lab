@@ -44,6 +44,7 @@ column first.
 | 0008 | `rate_window` | Rate limits are per instance and reset on restart | Accept weaker limits, or add a limit at the edge |
 | 0009 | `safety_alert` | **Missed check-outs are no longer recorded, shown or counted** | Tell the on-call supervisor and operations leader; they must watch visits another way until the newer release returns. Open alerts stay in the table and are not lost |
 | 0010 | `access_subject.restore_requested_by` and `restore_requested_at` | One administrator restores a suspended person alone, in one step; a waiting request is ignored (the person stays suspended) | Tell the administrators that two-person restoring is off; decline or approve waiting requests first so none is left hanging |
+| 0011 | Index `ix_audit_event_tenant_kind_actor` on `audit_event (tenant, kind, actor)` | Nothing is lost; the access review report reads grant uses more slowly (a scan of the whole chain) | None. The migration builds the index without blocking writes; if it was cancelled, check `pg_index.indisvalid` and run `alembic upgrade head` again (it drops an invalid leftover first) |
 
 Data that must not be lost on rollback is anything in the tables above; they are never dropped by a rollback.
 
