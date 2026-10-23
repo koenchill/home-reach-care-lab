@@ -78,6 +78,15 @@ groups:
           summary: "The audit hash chain failed verification. Treat as a suspected security incident"
           runbook: docs/runbooks/audit-integrity.md
 
+      - alert: AuditChainLockBusy
+        # Capacity, not tampering: the chain is intact and the request was refused. This is the trigger in adr/0008.
+        expr: increase(homereach_audit_chain_lock_timeouts_total[10m]) > 0
+        for: 0m
+        labels: {severity: ticket, sli: audit_chain_lock_timeout}
+        annotations:
+          summary: "Requests were refused because the audit-chain lock was not free within 3 seconds"
+          runbook: docs/runbooks/audit-integrity.md
+
       - alert: BreakGlassReviewOverdue
         expr: homereach_break_glass_reviews_overdue > 0
         for: 1h

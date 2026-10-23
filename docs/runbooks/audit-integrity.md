@@ -2,6 +2,8 @@
 
 Status: **draft, unapproved.** Owner: security on-call (backup: privacy officer). SLI `audit_chain_integrity`: verification failures
 of the audit hash chain, target 0. Alert: `AuditChainBroken` (any failure). Treat as a suspected security incident until shown otherwise.
+A different alert, `AuditChainLockBusy`, means requests were refused because the chain was busy. That is capacity, not a broken chain,
+and it is the section further down.
 
 `homereach_audit_chain_failures` is 1 once a verification has found a broken chain, and stays 1 until the process restarts, so a
 failure cannot clear itself. `homereach_audit_chain_verified_seq` is the highest sequence number verified.
@@ -27,6 +29,20 @@ scheduled by whatever the platform provides (not set up: H2.1); a 6-hour interva
   depend on it.
 - The job needs the audit ring (the same key settings as the API, or `--audit-keys <folder>`) and a database role that can write
   `system_state`. It never writes `audit_event`.
+
+## When requests are refused because the chain lock is busy (alert `AuditChainLockBusy`)
+
+This is **not** a broken chain and not a security incident. One request at a time can extend the chain, and a request that waits more
+than 3 seconds is refused with `503 storage temporarily unavailable`, the same answer as a database that is down. The counter
+`homereach_audit_chain_lock_timeouts_total` (and `homereach_audit_chain_lock_wait_seconds`, which includes those waits) is what
+tells the two apart. It counts this API process only; a job waiting on the lock is not in it. A restart resets it.
+
+1. Read the wait histogram. Waits gathering at 3 seconds, with timeouts, means the arrival rate is at the chain's ceiling
+   (`adr/0008-audit-chain-throughput.md`). That paper's trigger is exactly this alert, or an agreed load above half the measured ceiling.
+2. It is a ticket: the service is shedding load and recovering, which is what the bound is for. It becomes a decision for the security
+   lead (the ADR), not a page.
+3. A timeout with the histogram near zero and the database otherwise failing is a connection error misread; the counter only moves for
+   PostgreSQL's lock-timeout error (`55P03`), so a down database does not raise this alert.
 
 ## Steps
 

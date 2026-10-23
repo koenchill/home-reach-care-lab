@@ -165,10 +165,31 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     assert measured["queue_lag"] == measured["unreconciled_reservations"] == 1
     assert sample(text, "homereach_queue_oldest_age_seconds") == 0 and sample(text, "homereach_unreconciled_reservations") == 0
     assert measured["audit_chain_integrity"] == 1 and sample(text, "homereach_audit_chain_failures") == 0  # an empty chain verifies
+    assert measured["audit_chain_lock_timeout"] == 1 and sample(text, "homereach_audit_chain_lock_timeouts_total") == 0
     # no ingest source yet and scoring off: each is a gap, not a pass. Lone-worker alerts are measured, and nothing is overdue.
     assert measured["source_freshness_p95"] == 0 and sample(text, "homereach_source_age_seconds") is None
     assert measured["model_abstention_rate"] == measured["model_input_drift_psi"] == 0 and sample(text, "homereach_model_input_psi_max") is None
     assert measured["missed_checkout_alerts"] == 1 and sample(text, "homereach_safety_alerts_overdue") == 0
+
+
+def test_a_chain_lock_wait_is_exported_and_a_timeout_is_counted_apart_from_the_wait(env):
+    sink = env.app.state.audit_sink
+    sink._report_lock_wait(0.2, timed_out=False)
+    sink._report_lock_wait(3.0, timed_out=True)
+    text = scrape(env)
+    assert sample(text, "homereach_audit_chain_lock_timeouts_total") == 1
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_count") == 2
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_sum") == pytest.approx(3.2)
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_bucket", le="0.25") == 1  # the short wait, not the timeout
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_bucket", le="3.0") == 2
+    assert sample(text, "homereach_sli_measured", sli="audit_chain_lock_timeout") == 1
+
+
+def test_a_lock_wait_observer_that_fails_does_not_fail_the_append_path(env):
+    from homereach.persistence.audit_sink import SqlAuditSink
+
+    sink = SqlAuditSink(b"k", on_lock_wait=lambda *_: (_ for _ in ()).throw(RuntimeError("metrics down")))
+    sink._report_lock_wait(0.1, timed_out=True)  # counted nowhere, and not raised
 
 
 def test_queue_reconciliation_and_source_gauges_report_real_ages(env):
