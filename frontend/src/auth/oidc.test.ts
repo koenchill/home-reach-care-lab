@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { beginSignIn, completeSignIn, logoutLocation, PENDING_KEY, PENDING_TTL_MS, readCallback, readConfig, RenewError, renewSession, SignInError, type OidcConfig } from "./oidc";
+import { beginSignIn, completeSignIn, logoutLocation, PENDING_KEY, PENDING_TTL_MS, readCallback, readConfig, RenewError, renewSession, REVOKE_TIMEOUT_MS, revokeRefreshToken, SignInError, type OidcConfig } from "./oidc";
 import { challengeFor, randomToken } from "./pkce";
 
 const CFG: OidcConfig = {
@@ -10,6 +10,7 @@ const CFG: OidcConfig = {
   scope: "openid",
   audience: null,
   logoutUrl: null,
+  revocationUrl: null,
   maxSessionMs: 8 * 3600_000,
 };
 
@@ -68,7 +69,7 @@ describe("settings", () => {
   it("builds a config with defaults for the redirect and scope", () => {
     const r = readConfig({ VITE_OIDC_AUTHORIZE_URL: CFG.authorizeUrl, VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c" }, origin);
     expect(r.problem).toBeNull();
-    expect(r.config).toMatchObject({ redirectUri: "https://app.example.org/", scope: "openid", audience: null, logoutUrl: null, maxSessionMs: 8 * 3600_000 });
+    expect(r.config).toMatchObject({ redirectUri: "https://app.example.org/", scope: "openid", audience: null, logoutUrl: null, revocationUrl: null, maxSessionMs: 8 * 3600_000 });
   });
 
   it("takes the longest quiet-renewal session from a setting in minutes, and refuses nonsense", () => {
@@ -87,6 +88,7 @@ describe("settings", () => {
     ["plain http to a real host", { VITE_OIDC_AUTHORIZE_URL: "http://idp.example.org/a", VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c" }, /AUTHORIZE_URL must use https/],
     ["credentials in a url", { VITE_OIDC_AUTHORIZE_URL: "https://u:p@idp.example.org/a", VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c" }, /must not contain credentials/],
     ["a scope without openid", { VITE_OIDC_AUTHORIZE_URL: CFG.authorizeUrl, VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c", VITE_OIDC_SCOPE: "profile" }, /openid/],
+    ["plain http revocation", { VITE_OIDC_AUTHORIZE_URL: CFG.authorizeUrl, VITE_OIDC_TOKEN_URL: CFG.tokenUrl, VITE_OIDC_CLIENT_ID: "c", VITE_OIDC_REVOCATION_URL: "http://idp.example.org/revoke" }, /REVOCATION_URL must use https/],
   ])("refuses %s, naming the setting and never echoing a value", (_n, env, pattern) => {
     const r = readConfig(env, origin);
     expect(r.config).toBeNull();
@@ -234,6 +236,33 @@ describe("finishing sign-in", () => {
 });
 
 describe("signing out", () => {
+  it("posts the refresh token to the revocation endpoint and never puts it in the address", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      calls.push({ url: String(input), body: String(init.body ?? "") });
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    const cfg = { ...CFG, revocationUrl: "https://idp.example.org/revoke" };
+    expect(await revokeRefreshToken(cfg, "RT-SECRET", fetchImpl)).toBe(true);
+    expect(calls[0]?.url).toBe("https://idp.example.org/revoke");
+    expect(calls[0]?.url).not.toContain("RT-SECRET");
+    expect(Object.fromEntries(new URLSearchParams(calls[0]?.body))).toEqual({ token: "RT-SECRET", token_type_hint: "refresh_token", client_id: "homereach-web" });
+  });
+
+  it("does nothing when no endpoint is configured, and a refusal or a hang does not throw or repeat the token", async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    expect(await revokeRefreshToken(CFG, "RT-SECRET", fetchImpl)).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const refused = vi.fn(async () => new Response("RT-SECRET", { status: 400 })) as unknown as typeof fetch;
+    expect(await revokeRefreshToken({ ...CFG, revocationUrl: "https://idp.example.org/revoke" }, "RT-SECRET", refused)).toBe(false);
+    vi.useFakeTimers();
+    const hung = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const pending = revokeRefreshToken({ ...CFG, revocationUrl: "https://idp.example.org/revoke" }, "RT-SECRET", hung);
+    await vi.advanceTimersByTimeAsync(REVOKE_TIMEOUT_MS);
+    await expect(pending).resolves.toBe(false);
+    vi.useRealTimers();
+  });
+
   it("has no provider logout unless one is configured, and then names the client and the way back", () => {
     expect(logoutLocation(CFG)).toBeNull();
     const url = new URL(logoutLocation({ ...CFG, logoutUrl: "https://idp.example.org/logout" }) ?? "");

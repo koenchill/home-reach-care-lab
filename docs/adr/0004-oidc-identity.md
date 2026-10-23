@@ -79,8 +79,10 @@ so quiet renewal has a refresh token. **No tenant id exists, and this paper does
   request, because the API checks it on every request whatever the token. What this costs: while the page is open, a script running
   in it (cross-site scripting) could read the refresh token and use it elsewhere until it is rotated or revoked, which a lone access
   token would not allow. Mitigations are rotation at the provider, the cap, the lint rule against browser storage, and a strict
-  Content-Security-Policy at the edge (`configuration.md`), none of which this code can enforce. We do not revoke the refresh token at the
-  provider on sign-out (needs a revocation endpoint, not configured); the provider's logout address ends its session where it supports that.
+  Content-Security-Policy at the edge (`configuration.md`), none of which this code can enforce. **Sign-out revokes the refresh token when
+  `VITE_OIDC_REVOCATION_URL` is set** (RFC 7009, public client, 3 second limit; a failure still signs the person out). With it unset, the
+  token is only dropped locally. The provider's logout address ends its session where it supports that. Entra ID publishes the revocation
+  address in its discovery document (`scripts/check_oidc_provider.py` copies it into the candidate settings).
 - **Limits.** The provider's own session on a shared device outlives ours unless `VITE_OIDC_LOGOUT_URL` is set and the provider
   supports it. When renewal is not happening (no refresh token issued, refused, or the cap reached), a strip on every page warns from
   five minutes before the token ends (and in the last minute as an alert), says how many unsent offline events will be lost, and offers

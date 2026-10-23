@@ -73,11 +73,12 @@ and show "set up incorrectly" on the sign-in page; the cause is named in the bui
 | `VITE_OIDC_AUDIENCE` | none | Sent as `audience` if the provider needs it to issue a token for the API (must equal `HOMEREACH_OIDC_AUDIENCE`) |
 | `VITE_OIDC_MAX_SESSION_MINUTES` | `480` | Whole number, 5 to 1440. The longest a person stays signed in by quiet renewal, counted from the interactive sign-in. Only matters when the provider issues a refresh token (usually: add `offline_access` to `VITE_OIDC_SCOPE`, and enable refresh token rotation at the provider). With no refresh token nothing is renewed and the session ends with the access token (`adr/0004-oidc-identity.md`) |
 | `VITE_OIDC_LOGOUT_URL` | none | If set, sign-out also goes here (with `client_id` and `post_logout_redirect_uri`) to end the provider's session |
+| `VITE_OIDC_REVOCATION_URL` | none | If set, sign-out first posts the refresh token here (RFC 7009: `token`, `token_type_hint=refresh_token`, `client_id`; no secret). The token is not put in the URL. A refusal or a wait past 3 seconds does not stop sign-out. With no refresh token, or with this unset, sign-out only drops the token locally. The provider must allow this origin by CORS, the same as the token URL |
 
 The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
 nonce, return path) across the redirect to the provider: no token, no clinical or personal data. It is removed when the provider
 sends the user back and expires after ten minutes. If a deployment adds a Content-Security-Policy, `connect-src` must include the
-token URL's origin.
+token URL's origin and, when set, the revocation URL's origin.
 
 ## Request limits and browser access
 

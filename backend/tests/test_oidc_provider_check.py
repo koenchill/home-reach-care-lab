@@ -102,6 +102,10 @@ def test_suggested_settings_name_only_what_the_document_publishes():
     assert s["HOMEREACH_OIDC_ISSUER"] == ISSUER
     assert s["VITE_OIDC_TOKEN_URL"].endswith("/token")
     assert "VITE_OIDC_LOGOUT_URL" not in s
+    assert "VITE_OIDC_REVOCATION_URL" not in s
+    published = cp.suggested_settings(good(revocation_endpoint="https://login.example.org/t1/revoke"))
+    assert published["VITE_OIDC_REVOCATION_URL"].endswith("/revoke")
+    assert levels(cp.evaluate(good(revocation_endpoint="https://login.example.org/t1/revoke"), ISSUER))["revocation"] == "ok"
 
 
 def test_the_report_always_lists_what_it_cannot_check():
