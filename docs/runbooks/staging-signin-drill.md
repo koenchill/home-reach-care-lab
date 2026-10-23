@@ -34,11 +34,11 @@ configuration and review each one; do not paste them unread.
 | --- | --- | --- | --- |
 | 1.1 | Open the staging address signed out | "Sign in" is offered; there is no token box | |
 | 1.2 | Sign in with the mapped-group account (with MFA) | Redirect to the provider, back to the application, signed in, address bar free of `code` and `state` | |
-| 1.3 | Open the workspace and the audit view as that role | Works; the API log shows no `oidc rejected` line | |
+| 1.3 | Open the workspace and the audit view as that role | Works; `homereach_identity_rejections_total` does not move, and the API log shows no `oidc rejected` line | |
 | 1.4 | Sign in with the account in **no** mapped group | Signed in but cannot do anything role-gated (a group that is not mapped grants nothing; this is not a rejection) | |
 | 1.5 | Sign in with the other tenant's account | Sees only its own tenant's data; never the first tenant's | |
-| 1.6 | Sign in with the no-MFA account, if one exists | Every call answers `401 invalid or expired credentials`; the log says `mfa_required` | |
-| 1.7 | If any call returns 401 for a good account | Read the log reason: `audience` (set `HOMEREACH_OIDC_AUDIENCE` and `VITE_OIDC_AUDIENCE`), `issuer` (use the issuer the token carries), `bad_tenant` (`HOMEREACH_OIDC_TENANT_CLAIM`), `lifetime_too_long` (token lifetime above `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS`), `unknown_kid` or `jwks_unavailable` (JWKS address) | |
+| 1.6 | Sign in with the no-MFA account, if one exists | Every call answers `401 invalid or expired credentials`; `homereach_identity_rejections_total{reason="mfa_required"}` increases, and the log says `mfa_required` | |
+| 1.7 | If any call returns 401 for a good account | Read `homereach_identity_rejections_total` (the same reason is in the log): `audience` (set `HOMEREACH_OIDC_AUDIENCE` and `VITE_OIDC_AUDIENCE`), `issuer` (use the issuer the token carries), `bad_tenant` (`HOMEREACH_OIDC_TENANT_CLAIM`), `lifetime_too_long` (token lifetime above `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS`), `unknown_kid` or `jwks_unavailable` (JWKS address) | |
 
 If the browser console shows a blocked request to the token endpoint, the provider is missing a CORS allowance for the staging
 origin. That is a provider setting, not a code defect.

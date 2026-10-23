@@ -187,6 +187,8 @@ def test_a_logout_on_one_instance_ends_that_session_on_every_instance(caplog):
         assert all(logout not in value for _, value in _stored(engine))
 
         assert authed(here, "GET", "/referrals", access).status_code == 401
+        assert here.app.state.metrics.identity_authentications.value(result="revoked") >= 1
+        assert here.app.state.metrics.identity_rejections.value(reason="signature_or_format") == 0
         assert authed(there, "GET", "/referrals", access).status_code == 401
         # A different session for the same person, and a token that carries no session id, keep working.
         assert authed(here, "GET", "/referrals", other_session).status_code == 200

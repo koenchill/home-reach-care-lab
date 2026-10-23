@@ -47,7 +47,6 @@ so quiet renewal has a refresh token. **No tenant id exists, and this paper does
   set stays in memory on one instance.
 - **Token type.** We accept the provider's JWT access or ID token as configured by audience. Whether to require a specific `typ`
   or `azp` depends on how the provider is set up.
-- **Operator-facing identity events.** Sign-in and rejection counters for monitoring (OPS-5).
 
 ## Browser sign-in (addendum)
 
@@ -112,6 +111,15 @@ audit chain. The logout itself has no tenant (the token does not carry one), so 
 
 The route is unauthenticated: the signature is the credential. The body is size-limited like any other request. An edge limit in
 front of it is still hosting (OPS-8). Nothing here points the service at Microsoft, and no tenant is connected.
+
+## Identity counters (addendum)
+
+Each API process counts OIDC tokens it verified (`homereach_identity_authentications_total`: `accepted` or `revoked`) and access
+tokens it refused (`homereach_identity_rejections_total`, by reason code). `revoked` means the token verified and the session was
+then ended (local suspension, back-channel logout, or the in-memory set). A refusal is still the generic 401; the reason is the
+metric label and the `oidc rejected` log line, never the response. The development token is not counted. These are not interactive
+sign-ins: the provider owns that count, and a person who stays signed in is counted on every request. The counters reset when the
+process restarts. There is no alert (`observability.md`).
 
 ## Consequences
 

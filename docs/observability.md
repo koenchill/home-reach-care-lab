@@ -31,6 +31,15 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `missed_checkout_alerts` | `homereach_safety_alerts_overdue` (also `homereach_safety_alerts_raised_total`) | Alerts not acknowledged within the primary window (10 minutes after planned end plus grace), **plus** visits still checked in past that point that have no alert row yet, so it does not depend on anyone having looked. Counts only; nobody is paged until the alert manager is wired (H2.1) |
 | `retention_run_failed` | `homereach_retention_runs_failed` | Tenants whose latest retention purge was refused or failed. A tenant that has never run is not counted (nothing is scheduled until hosting). Unreadable is unmeasured, not zero. See `runbooks/retention-purge.md` |
 
+## Identity counters (not an SLI)
+
+`homereach_identity_authentications_total{result}` and `homereach_identity_rejections_total{reason}` count OIDC tokens on this
+process. `accepted` means the token verified and the session was usable. `revoked` means it verified and the session was then ended
+(local suspension, back-channel logout, or the in-memory set). A refusal stays a generic 401; the reason code is the label and the
+log line `oidc rejected`. Reasons are a fixed set (`audience`, `expired`, `mfa_required`, and the others in `api/oidc.py`); anything
+else is `other`. The development token is not counted. This is not the provider's interactive sign-in count: a person who stays
+signed in is counted on every request. The counters reset when the process restarts. There is no alert.
+
 `homereach_sli_measured{sli="..."}` is 1 or 0 for every SLI. **A 0 means "not measured", never "healthy".** The model SLIs read 0
 while scoring is off and `source_freshness_p95` reads 0 until an ingest source exists. The `SliUnmeasured` alert covers only the SLIs
 that should always be measured, which now includes `missed_checkout_alerts` and `retention_run_failed`.

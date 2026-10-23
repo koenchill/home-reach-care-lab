@@ -20,6 +20,8 @@ from homereach.persistence.db import tenant_session
 from homereach.persistence.models import IdempotencyReceipt
 from homereach.policy import Decision, Principal, Resource, authorize
 
+from .oidc import OidcIdentity
+
 KEY_RE = re.compile(r"^[A-Za-z0-9-]{12,80}$")
 READ_ACTIONS_AUDITED_AS_EXPORT = {"export.downtime_schedule"}
 
@@ -118,6 +120,9 @@ def open_ctx(request: Request) -> Iterator[Ctx]:
         principal = access.enrich(s, st.audit_sink, principal, now, corr)
         if _ended_at_provider(st, principal, s, now):
             principal = replace(principal, session_revoked=True)
+        if isinstance(st.identity, OidcIdentity):
+            # One outcome per verified token: a session that was ended is not counted as accepted.
+            st.metrics.identity_authentications.inc(result="revoked" if principal.session_revoked else "accepted")
         yield Ctx(request, s, principal, now, corr)
 
 
