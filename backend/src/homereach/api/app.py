@@ -35,6 +35,7 @@ from .admission import AdmissionMiddleware
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
 from .oidc import identity_from_settings
+from .oidc_routes import router as oidc_router
 from .routes import router
 from .safety_routes import router as safety_router
 from .scoring_routes import internal_router
@@ -117,6 +118,7 @@ def create_app(
     app.add_middleware(GuardMiddleware, settings=settings)
     app.add_middleware(TelemetryMiddleware, metrics=st.metrics)  # added last, so outermost: it sees what the guards reject
     app.include_router(router)
+    app.include_router(oidc_router)
     app.include_router(access_router)
     app.include_router(safety_router)
     app.include_router(scoring_router)

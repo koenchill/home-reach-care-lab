@@ -2709,6 +2709,45 @@
         "summary": "Offline Schedule"
       }
     },
+    "/api/v1/oidc/backchannel-logout": {
+      "post": {
+        "operationId": "backchannel_logout_api_v1_oidc_backchannel_logout_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "logout_token": {
+                    "maxLength": 8192,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "logout_token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The session is ended. Empty body."
+          },
+          "400": {
+            "description": "The logout token was rejected. The body does not say why."
+          },
+          "404": {
+            "description": "Back-channel logout is off (no client id, or identity is not oidc)."
+          }
+        },
+        "summary": "Backchannel Logout",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/patients/{patient_ref}/disclosures": {
       "get": {
         "description": "Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is.",

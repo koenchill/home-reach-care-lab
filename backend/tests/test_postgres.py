@@ -298,6 +298,16 @@ def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
         assert c.exec_driver_sql("SELECT value FROM system_state WHERE key='recovery_epoch'").scalar() == 1
 
 
+def test_session_revocation_is_deployment_wide_and_not_row_level_secured(pg):
+    with pg.connect() as c:
+        row = c.exec_driver_sql(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname='session_revocation'").one()
+        cols = {name for (name,) in c.exec_driver_sql(
+            "SELECT column_name FROM information_schema.columns WHERE table_name='session_revocation'")}
+    assert row == (False, False)
+    assert "tenant_id" not in cols and {"kind", "value", "expires_at"} <= cols
+
+
 def test_scheduled_full_audit_pass_stores_its_result_and_the_scrape_starts_from_it_on_postgres(pg):
     from homereach.audit import fullpass
 

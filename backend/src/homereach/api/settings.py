@@ -139,6 +139,8 @@ class Settings:
     oidc_mfa_amr: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_MFA_AMR", "mfa"))
     oidc_leeway_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_LEEWAY_SECONDS", 60))
     oidc_max_token_lifetime_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS", 3600))
+    # Empty means back-channel logout is off. When set, it is the audience of the provider's logout token (the browser client id).
+    oidc_client_id: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_CLIENT_ID", ""))
 
     @property
     def effective_max_inflight(self) -> int:
@@ -258,6 +260,9 @@ class Settings:
             raise RuntimeError("recovery_epoch must not be negative")
         if self.identity not in IDENTITY_MODES:
             raise RuntimeError(f"HOMEREACH_IDENTITY must be one of {', '.join(IDENTITY_MODES)}")
+        raw_client = self.oidc_client_id
+        if raw_client != "" and (len(raw_client) > 200 or any(ord(c) < 33 or ord(c) > 126 for c in raw_client)):
+            raise RuntimeError("HOMEREACH_OIDC_CLIENT_ID must be empty or one visible token of at most 200 characters")
         if self.identity == "oidc":
             try:
                 self.oidc_config()

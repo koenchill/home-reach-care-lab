@@ -194,6 +194,10 @@ class AppMetrics:
                                           "Actions that were allowed only because of a break-glass grant.")
         self.break_glass_overdue = r.gauge("homereach_break_glass_reviews_overdue",
                                            "Break-glass grants not reviewed by their due date (all tenants).")
+        self.backchannel_logouts = r.counter(
+            "homereach_backchannel_logouts_total",
+            "Back-channel logout tokens this process accepted or rejected. The token itself is never a label.",
+            ("result",))
         self.chain_lock_timeouts = r.counter(
             "homereach_audit_chain_lock_timeouts_total",
             "Requests this process refused because the audit-chain lock was still held when the wait ran out. "

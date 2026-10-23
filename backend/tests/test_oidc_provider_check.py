@@ -108,6 +108,17 @@ def test_suggested_settings_name_only_what_the_document_publishes():
     assert levels(cp.evaluate(good(revocation_endpoint="https://login.example.org/t1/revoke"), ISSUER))["revocation"] == "ok"
 
 
+def test_backchannel_support_is_reported_and_not_treated_as_a_url_to_copy():
+    assert levels(cp.evaluate(good(), ISSUER))["backchannel"] == "info"
+    warned = cp.evaluate(good(backchannel_logout_supported=False), ISSUER)
+    assert levels(warned)["backchannel"] == "warn"
+    ok = cp.evaluate(good(backchannel_logout_supported=True, backchannel_logout_session_supported=True), ISSUER)
+    assert levels(ok)["backchannel"] == "ok"
+    text = next(f.text for f in ok if f.key == "backchannel")
+    assert "sid" in text and "HOMEREACH_OIDC_CLIENT_ID" in text
+    assert "HOMEREACH_OIDC_CLIENT_ID" not in cp.suggested_settings(good(backchannel_logout_supported=True))
+
+
 def test_the_report_always_lists_what_it_cannot_check():
     text = cp.render(cp.evaluate(good(), ISSUER), cp.suggested_settings(good()))
     assert "Not checkable" in text

@@ -152,6 +152,7 @@ class Principal:
     delegated_from: str | None = None
     emergency: EmergencyAccess | None = None
     job_commands: frozenset[str] = frozenset()  # machine identities: commands their job claim allows
+    idp_sid: str | None = None  # the provider's session id (sid), when the access token carries one
 
 
 @dataclass(frozen=True)

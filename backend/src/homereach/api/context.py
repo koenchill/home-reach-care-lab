@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,7 +14,7 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.persistence import access
+from homereach.persistence import access, revocation
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
 from homereach.persistence.models import IdempotencyReceipt
@@ -116,4 +116,18 @@ def open_ctx(request: Request) -> Iterator[Ctx]:
     with tenant_session(st.session_factory, principal.tenant_id) as s:
         # Register the subject, apply a local suspension and attach any break-glass grant in force (ID-4).
         principal = access.enrich(s, st.audit_sink, principal, now, corr)
+        if _ended_at_provider(st, principal, s, now):
+            principal = replace(principal, session_revoked=True)
         yield Ctx(request, s, principal, now, corr)
+
+
+def _ended_at_provider(st: Any, principal: Principal, session: Session, now: datetime) -> bool:
+    """Whether the identity provider has ended this session (back-channel logout).
+
+    Looked up only when that feature is configured, so the development token does not pay for a query nothing can write.
+    The row is deployment-wide: the same session is ended on every instance.
+    """
+    settings = st.settings
+    if principal.kind != "human" or settings.identity != "oidc" or not settings.oidc_client_id.strip():
+        return False
+    return revocation.blocks(session, principal.subject, principal.idp_sid, now)
