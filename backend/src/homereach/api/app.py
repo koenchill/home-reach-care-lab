@@ -34,7 +34,7 @@ from .access_routes import router as access_router
 from .admission import AdmissionMiddleware
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
-from .oidc import identity_from_settings
+from .oidc import OidcIdentity, identity_from_settings
 from .oidc_routes import router as oidc_router
 from .routes import router
 from .safety_routes import router as safety_router
@@ -104,6 +104,8 @@ def create_app(
         st.model = load_model(settings.registry_dir, st.clock(), settings.env, st.keys["artifact"])
 
     st.metrics = AppMetrics()
+    if isinstance(st.identity, OidcIdentity):
+        st.identity.on_rejection = lambda reason: st.metrics.identity_rejections.inc(reason=reason)
 
     def _chain_lock_wait(seconds: float, timed_out: bool) -> None:
         st.metrics.chain_lock_wait.observe(seconds)

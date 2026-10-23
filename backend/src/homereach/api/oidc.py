@@ -9,7 +9,8 @@ authentication, MFA and conditional access; this module only decides whether a p
 - tenant and roles come from claims; roles go through an explicit map to internal roles, so an unknown group grants nothing and
   the IdP can never mint the machine-only `system` role
 
-Every rejection reaches the client as the same generic 401; the reason code goes to the server log, never the token or claims.
+Every rejection reaches the client as the same generic 401. The reason code goes to the server log and to
+`homereach_identity_rejections_total`, never into the response, and never the token or the claims.
 """
 
 from __future__ import annotations
@@ -41,6 +42,12 @@ MAX_TOKEN_CHARS = 8192
 MAX_LOGOUT_ID = 256
 TENANT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 REQUIRED_CLAIMS = ("exp", "iat", "sub", "iss", "aud")
+# Reason codes an access-token refusal may carry. Anything else is reported as "other", so a label cannot grow without a code change.
+AUTH_REJECTION_REASONS = frozenset({
+    "algorithm_not_allowed", "audience", "bad_roles", "bad_subject", "bad_tenant", "bad_time_claim", "bad_token_size",
+    "expired", "issued_in_future", "issuer", "jwks_unavailable", "lifetime_too_long", "malformed", "mfa_required",
+    "missing_claim", "no_kid", "not_yet_valid", "signature_or_format", "unknown_kid",
+})
 LOGOUT_CLAIMS = ("exp", "iat", "iss", "aud", "jti", "events")
 # OpenID Connect Back-Channel Logout 1.0. The member's value must be an empty object.
 LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
@@ -190,6 +197,11 @@ class JwksCache:
 
 
 # ---- identity -----------------------------------------------------------------------------------------------------
+def rejection_reason(reason: str) -> str:
+    """The label for a refused access token. Unknown codes collapse to one value so the metric stays a fixed set."""
+    return reason if reason in AUTH_REJECTION_REASONS else "other"
+
+
 def _bearer(authorization: str | None) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, "authentication required")
@@ -208,6 +220,7 @@ class OidcIdentity:
     jwks: JwksCache
     revoked: set[str] = field(default_factory=set)  # revoked subjects, token ids (jti) or session ids (sid)
     clock: Callable[[], float] = time.time
+    on_rejection: Callable[[str], None] | None = None  # reason code only; wired to the process counter when the app builds this
 
     def authenticate(self, authorization: str | None) -> Principal:
         token = _bearer(authorization)
@@ -216,6 +229,8 @@ class OidcIdentity:
             return self._principal(claims)
         except Reject as r:
             log.info("oidc rejected: %s", r.reason)
+            if self.on_rejection is not None:
+                self.on_rejection(rejection_reason(r.reason))
             raise DomainError(ProblemCode.AUTHENTICATION_REQUIRED, GENERIC_FAILURE) from None
 
     # -- verification

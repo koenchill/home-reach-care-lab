@@ -194,6 +194,15 @@ class AppMetrics:
                                           "Actions that were allowed only because of a break-glass grant.")
         self.break_glass_overdue = r.gauge("homereach_break_glass_reviews_overdue",
                                            "Break-glass grants not reviewed by their due date (all tenants).")
+        self.identity_authentications = r.counter(
+            "homereach_identity_authentications_total",
+            "OIDC tokens this process verified. accepted: the session was usable. revoked: the token verified but the session was ended. "
+            "Not an interactive sign-in at the provider, and not the development token.",
+            ("result",))
+        self.identity_rejections = r.counter(
+            "homereach_identity_rejections_total",
+            "OIDC access tokens this process refused, by reason code. The token and the claims are never labels. Not the development token.",
+            ("reason",))
         self.backchannel_logouts = r.counter(
             "homereach_backchannel_logouts_total",
             "Back-channel logout tokens this process accepted or rejected. The token itself is never a label.",
