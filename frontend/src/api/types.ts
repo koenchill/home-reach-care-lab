@@ -21,6 +21,8 @@ export interface QueueItem {
 export interface Workspace {
   summary: { counts_by_state: Record<string, number>; denominator: number; window: string; stale_holds: string[] };
   queue: QueueItem[];
+  /** The queue is one page of the open referrals; `next_cursor` is null on the last page. */
+  page: { limit: number; returned: number; total_open: number; next_cursor: string | null };
   queue_order: string;
   as_of: string;
 }

@@ -27,6 +27,12 @@ function client(res: () => Response | Promise<Response>, token: string | null = 
 }
 
 describe("client", () => {
+  it("asks for a later workspace page with an encoded cursor", async () => {
+    const { c, fetchImpl } = client(() => new Response(JSON.stringify({ queue: [] }), { status: 200 }));
+    await c.workspace("S 1&x");
+    expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe("/api/v1/workspace?cursor=S%201%26x");
+  });
+
   it("sends bearer auth, no cookies, no caching and a correlation id", async () => {
     const { c, fetchImpl } = client(() => new Response(JSON.stringify({ queue: [] }), { status: 200 }));
     await c.workspace();

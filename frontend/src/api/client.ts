@@ -121,7 +121,9 @@ export function createClient(opts: ClientOptions) {
   }
 
   return {
-    workspace: () => request<Workspace>("get", ENDPOINTS.workspace.path),
+    /** One page of the queue. Pass the previous page's `next_cursor` to get the next one. */
+    workspace: (cursor?: string) =>
+      request<Workspace>("get", cursor ? `${ENDPOINTS.workspace.path}?cursor=${encodeURIComponent(cursor)}` : ENDPOINTS.workspace.path),
     referral: (id: string) => request<ReferralDetail>("get", fill(ENDPOINTS.referral.path, id)),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     book: (body: BookRequest, idempotencyKey: string) =>

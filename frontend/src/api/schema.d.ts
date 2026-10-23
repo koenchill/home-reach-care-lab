@@ -942,7 +942,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Workspace */
+        /**
+         * Get Workspace
+         * @description The worklist, one page at a time. The summary always describes the WHOLE open queue (counts, denominator, stale holds), so a short
+         *     page never reads as a short queue; `page` says how many are shown, how many are open and where the next page starts. The page size
+         *     defaults to `HOMEREACH_WORKSPACE_PAGE_SIZE` and cannot exceed `HOMEREACH_WORKSPACE_PAGE_MAX`.
+         */
         get: operations["get_workspace_api_v1_workspace_get"];
         put?: never;
         post?: never;
@@ -3119,7 +3124,10 @@ export interface operations {
     };
     get_workspace_api_v1_workspace_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3135,6 +3143,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
