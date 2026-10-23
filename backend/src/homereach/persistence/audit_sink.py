@@ -19,13 +19,17 @@ from .models import AuditEventRow
 # The advisory-lock key for extending the audit chain (any fixed 64-bit number; nothing else in this application takes advisory locks).
 CHAIN_LOCK_KEY = 0x4850_4155_4449_5401  # "HPAUDIT" and a version byte
 CHAIN_LOCK_WAIT_MS = 3000  # the longest one request waits to extend the chain before it is refused with a 503
+VERIFY_BATCH = 5000  # records read per query when the chain is verified; bounds memory, not the work
 _FIELDS = ("kind", "actor", "tenant", "action", "object", "purpose", "result", "correlation_id", "causation_id", "details")
+_COLUMN_NAMES = ("seq", "ts", *_FIELDS, "prev_hash", "hash")
+_COLUMNS = (*(getattr(AuditEventRow, n) for n in _COLUMN_NAMES), AuditEventRow.key_id)  # plain columns, not entities: nothing for the session to keep
 
 
 class SqlAuditSink:
-    def __init__(self, key: bytes | KeyRing, lock_wait_ms: int = CHAIN_LOCK_WAIT_MS) -> None:
+    def __init__(self, key: bytes | KeyRing, lock_wait_ms: int = CHAIN_LOCK_WAIT_MS, verify_batch: int = VERIFY_BATCH) -> None:
         self._key = as_ring(key, "audit")
         self._lock_wait_ms = max(1, int(lock_wait_ms))
+        self._verify_batch = max(1, int(verify_batch))
 
     def append(self, session: Session, *, kind: str, actor: str, tenant: str, action: str, purpose: str, result: str,
                correlation_id: str, object: str | None = None, causation_id: str | None = None,  # noqa: A002
@@ -59,7 +63,22 @@ class SqlAuditSink:
         return self.verify_since(session, Checkpoint())[0]
 
     def verify_since(self, session: Session, after: Checkpoint) -> tuple[int | None, Checkpoint]:
-        """Verify only the records written after `after` (a full pass when it is the default). Returns the new checkpoint."""
-        rows = session.execute(select(AuditEventRow).where(AuditEventRow.seq > after.seq).order_by(AuditEventRow.seq)).scalars().all()
-        recs = [AuditRecord(**{f: getattr(r, f) for f in ("seq", "ts", *_FIELDS, "prev_hash", "hash")}, key_id=r.key_id or "") for r in rows]
-        return verify_extend(recs, self._key, after)
+        """Verify only the records written after `after` (a full pass when it is the default). Returns the new checkpoint.
+
+        The chain is read in batches of `verify_batch` records, each continuing from the checkpoint the one before reached, so the
+        memory needed does not grow with the length of the chain (a full pass used to hold every record twice). The answer is the same as
+        for one pass: the first bad record, and, when there is one, the checkpoint the check started from. A record deleted at the edge of
+        a batch is still seen, because the next batch must begin at the next sequence number."""
+        cp = after
+        while True:
+            rows = session.execute(
+                select(*_COLUMNS).where(AuditEventRow.seq > cp.seq).order_by(AuditEventRow.seq).limit(self._verify_batch)
+            ).all()
+            if not rows:
+                return None, cp
+            recs = [AuditRecord(**dict(zip(_COLUMN_NAMES, r[:-1], strict=True)), key_id=r[-1] or "") for r in rows]
+            bad, cp = verify_extend(recs, self._key, cp)
+            if bad is not None:
+                return bad, after
+            if len(rows) < self._verify_batch:
+                return None, cp

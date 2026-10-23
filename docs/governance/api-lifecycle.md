@@ -21,6 +21,18 @@ Removing or renaming a path, field, enum value or error code; making an optional
 changing the meaning of a field; tightening authorization in a way existing clients cannot satisfy. Adding optional fields,
 paths, enum values that clients must already tolerate, or new error codes is **not** breaking.
 
+## Lists and paging
+
+A list that can grow with the data is paged with a keyset cursor: `?cursor=<next_cursor>&limit=<n>`, a stable order ending in a
+unique id, and `next_cursor: null` on the last page. The workspace defaults to 50 (ceiling 200) and the referral list to 25 (ceiling 100); legal holds, identity
+reviews and a patient's disclosures default to 100 (ceiling 500). An unknown or out-of-scope cursor is `422`. A client that needs
+the whole list must follow `next_cursor` until it is null; a list that was once complete in one reply and is now paged is announced
+in the changelog.
+
+Two reads are complete on purpose and are not paged: the downtime schedule export (a printout is only safe if it is whole) and a
+clinician's own offline schedule (a bounded window for one person). If either grows enough to matter, that is a product decision,
+not a quiet cap.
+
 ## Process
 
 1. Additive change: update code, regenerate both artifacts in the same PR.

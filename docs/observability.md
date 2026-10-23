@@ -37,8 +37,14 @@ that should always be measured, which now includes `missed_checkout_alerts`.
 Computed when `/metrics` is scraped, at most every 30 seconds, one tenant at a time inside a tenant transaction (so row-level security
 stays on). Tenants are listed from the `tenant` table, which is deployment-wide. If the database cannot be read, the gauges are absent
 and the SLIs read as unmeasured, rather than serving old values. The metrics endpoint costs one small aggregate query set per tenant per
-30 seconds, plus hourly drift and the 6-hourly full audit pass, which reads the whole `audit_event` table. If that table grows large,
-move the full pass to a scheduled job.
+30 seconds, plus hourly drift and the 6-hourly full audit pass, which reads the whole `audit_event` table.
+
+The audit chain is read in batches of 5,000 records, so the memory the pass needs no longer grows with the chain (measured on a chain of
+100,000 records: peak 138 MB read in one piece, 13 MB in batches of 5,000, same result and about the same time). **The time still grows
+with the chain, and the pass still runs inside the scrape that is due, holding the metrics lock**: that scrape (and any other that
+arrives meanwhile) takes as long as the pass. Once the chain is large enough that this nears the scrape timeout, move the full pass to a
+scheduled job (`python -m homereach.audit.anchor publish` already verifies the whole chain, in batches, before anchoring). Not yet
+measured on PostgreSQL or at production volumes.
 
 ## Logs
 
