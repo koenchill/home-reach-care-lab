@@ -2,8 +2,10 @@
 
 Status: **accepted for the synthetic prototype (option A), 2026-10-23.** The owner recorded the decision in
 `../governance/owner-decisions.md`. There is no separate security lead, and this does not close H0.8 or H7.1. The code on `dev` is
-unchanged. The measurements are exploratory (one laptop, synthetic data, load generator on the same machine) and are not capacity
-figures. The agreed load that would say whether this matters has not been set (H0.8).
+unchanged by that acceptance. The measurements are exploratory (one laptop, synthetic data, load generator on the same machine) and
+are not capacity figures. The pilot cap is now 10 requests per second (`../governance/owner-decisions.md`), which is half of the
+only mixed pass on this laptop and does not by itself reopen this paper. The ceiling on the target database is still unmeasured
+(H0.8).
 
 ## Problem
 
@@ -107,7 +109,8 @@ reason A and B cannot meet.
 
 ## Recommendation (accepted: see the status above and `../governance/owner-decisions.md`)
 
-1. **Choose A for now**, because the need depends on a load nobody has set and the measured ceiling is well above a small pilot.
+1. **Choose A for now.** The pilot cap is 10 requests per second, half of the only mixed pass on this laptop, and the measured
+   reads-only ceiling is well above that.
    Record that **adding API instances does not add capacity for audited requests** wherever capacity is planned (OPS-10, OPS-8).
 2. **Set the trigger now**, so it is not argued later: revisit this paper if the agreed load (H0.8) is more than half of the ceiling
    measured on the target infrastructure, or if `503 storage temporarily unavailable` from the chain lock appears in production.

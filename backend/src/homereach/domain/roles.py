@@ -36,6 +36,19 @@ HUMAN_ROLES = frozenset(
 )
 ALL_ROLES = HUMAN_ROLES | {SYSTEM}
 
+# Synthetic office holders (docs/governance/owner-decisions.md). Subject ids, not real people.
+# The privacy official is 45 CFR 164.530(a)(1). The security official is 45 CFR 164.308(a)(2).
+# Each person holds one access role. The backup is a different subject, so one absence does not stall dual control.
+PRIVACY_OFFICIAL = "priv-1"
+PRIVACY_OFFICIAL_BACKUP = "priv-2"
+SECURITY_OFFICIAL = "tadm-1"
+SECURITY_OFFICIAL_BACKUP = "tadm-2"
+
+
+def standard_oidc_role_map() -> dict[str, str]:
+    """Entra app-role value -> internal role. The value is the role's own name. `system` is absent on purpose."""
+    return {role: role for role in sorted(HUMAN_ROLES)}
+
 # Roles that may invoke break-glass (ID-4). Deliberately not the people who review it (privacy officer, tenant admin, auditor),
 # not platform admins, and not roles with no clinical or operational need to reach a referral.
 BREAK_GLASS_ROLES = frozenset({COORDINATOR, SCHEDULER, CLINICAL_REVIEWER, FIELD_CLINICIAN, ON_CALL_SUPERVISOR, OPERATIONS_LEADER})

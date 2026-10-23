@@ -47,7 +47,7 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_OIDC_ISSUER` | empty | Required. Must equal the token's `iss`. Production: https |
 | `HOMEREACH_OIDC_AUDIENCE` | empty | Required. The token's `aud` must contain it |
 | `HOMEREACH_OIDC_JWKS_URL` | empty | Required. Where the provider publishes signing keys. Production: https; never redirected |
-| `HOMEREACH_OIDC_ROLE_MAP` | empty | Required JSON object `{"<provider group>": "<internal role>"}`. Unmapped groups grant nothing. Targets must be human roles (`system` is refused) |
+| `HOMEREACH_OIDC_ROLE_MAP` | empty | Required once `oidc` is selected. JSON object `{"<provider app role>": "<internal role>"}`. Unmapped values grant nothing. Targets must be human roles (`system` is refused). The production map gives each internal role its own name (`domain/roles.py`, `standard_oidc_role_map`); the default stays empty so a forgotten map fails at startup |
 | `HOMEREACH_OIDC_ALGORITHMS` | `RS256,ES256` | Comma-separated; only asymmetric algorithms (RS*, PS*, ES*) are accepted |
 | `HOMEREACH_OIDC_TENANT_CLAIM` | `tenant` | Claim holding the tenant id (letters, digits, `.`, `_`, `-`; at most 63 characters) |
 | `HOMEREACH_OIDC_ROLES_CLAIM` | `roles` | Claim holding the provider's groups or roles (a list, or a space-separated string) |
@@ -104,7 +104,7 @@ token URL's origin.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `HOMEREACH_RETENTION_DAYS` | empty | JSON object of days per record class. No defaults: an unlisted class is never purged. Set only after compliance approves periods |
+| `HOMEREACH_RETENTION_DAYS` | `{"closed_referral":2192,"idempotency_receipt":30,"outbox_event":90}` | JSON object of days per record class. Unset uses this working rule (`governance/owner-decisions.md`). An empty value configures nothing, and the purge then refuses to execute. An unlisted class is never purged |
 | `HOMEREACH_RECOVERY_EPOCH` | `0` | A floor, never the source of truth (that is in the database). Raise it after restoring a backup; see `runbooks/backup-restore.md`. A database whose stored epoch is below it is reported as `behind` (readiness, metric, alert, startup log) until the epoch is advanced |
 
 ## Scoring

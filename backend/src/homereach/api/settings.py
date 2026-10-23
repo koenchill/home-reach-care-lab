@@ -15,8 +15,19 @@ from homereach.security.keyring import (
     load_rings_dir,
 )
 
+
 # "production" is the only hardened value. A staging environment should also run with env=production so that it is tested
 # with the same refusals. Any other spelling (for example "prod") is rejected rather than silently running unhardened.
+def _retention_days() -> str:
+    """Unset means the working periods. A set-but-empty value stays empty, so a deployment can still refuse to purge."""
+    raw = os.environ.get("HOMEREACH_RETENTION_DAYS")
+    if raw is not None:
+        return raw
+    from homereach.retention.purge import standard_env_value
+
+    return standard_env_value()
+
+
 ENVIRONMENTS = ("dev", "test", "production")
 IDENTITY_MODES = ("dev-token", "oidc")
 KEY_SOURCES = ("env", "files")
@@ -108,8 +119,9 @@ class Settings:
     score_display_mode: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCORE_DISPLAY_MODE", "shadow"))
     job_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_JOB_KEY", "dev-only-job-key").encode())
     score_ttl_hours: int = 24
-    # JSON object of retention days per record class, e.g. '{"outbox_event": 30}'. No defaults: unlisted classes are never purged.
-    retention_days: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RETENTION_DAYS", ""))
+    # JSON object of retention days per record class. Unset means the working periods in retention/purge.py
+    # (docs/governance/owner-decisions.md). An empty string configures nothing, and the purge then refuses to execute.
+    retention_days: str = field(default_factory=lambda: _retention_days())
     # Optional FLOOR for the recovery epoch. The authoritative value lives in the database (see persistence/epoch.py);
     # this can only raise the bar, never lower it (docs/runbooks/backup-restore.md).
     recovery_epoch: int = field(default_factory=lambda: _env_int("HOMEREACH_RECOVERY_EPOCH", 0))

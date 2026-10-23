@@ -1,8 +1,7 @@
 # Runbook: scheduled retention purge
 
-Status: **draft, unapproved. Never run in a real environment.** Owner: privacy officer, with platform operations. No retention
-period is set (H0.2, H0.3), so today the job counts nothing and can delete nothing. This runbook describes how to run it once
-the periods are decided; it does not choose them.
+Status: **draft, unapproved. Never run in a real environment.** Owner: privacy officer (`priv-1`), with platform operations.
+The working periods apply when `HOMEREACH_RETENTION_DAYS` is unset (`../governance/owner-decisions.md`). H0.2 and H0.3 stay open.
 
 ## What runs
 
@@ -23,7 +22,7 @@ has no row. The row is as trustworthy as the database.
 ## Safety rules the command enforces
 
 - Executing needs `--approval-ref`, the reference of the written approval of the periods. A dry run does not.
-- Executing with `HOMEREACH_RETENTION_DAYS` empty is refused as a probable mistake. A dry run then reports each class as `no_period_configured`.
+- Executing with `HOMEREACH_RETENTION_DAYS` set to empty is refused as a probable mistake. A dry run then reports each class as `no_period_configured`. Unset uses the working periods.
 - The claim must be for command `job.purge`, name the same tenant as `--tenant`, be unexpired (at most one hour) and not predate the
   current recovery epoch. Anything else is refused, and the refusal is audited, before any data is read.
 - A legal hold always wins: a tenant hold skips every class, patient and referral holds keep those records and are counted as blocked.
@@ -57,8 +56,8 @@ fresh claim will do (a container platform's scheduled job, or a cron entry on th
 
 ## First real execution
 
-1. Compliance sets the periods and signs the approval (H0.2, H0.3, GOV-3). Record its reference.
-2. Set `HOMEREACH_RETENTION_DAYS` in the environment of the job (the API also reads it, but only to check it parses at startup).
+1. The working approval reference is `owner-decisions-2026-10-23`. A state that requires longer than 2192 days, or a compliance signature, still has to raise the periods first (H0.2, H0.3, GOV-3).
+2. Leave `HOMEREACH_RETENTION_DAYS` unset to use the working periods, or set it to the JSON object. The API also reads it, and only to check that it parses at startup.
 3. Run a dry run in staging; the privacy officer reads the counts and the `blocked` reasons and confirms holds are respected.
 4. Take a verified backup first (`backup-restore.md`). A restore must not bring purged data back without purging again.
 5. Execute with `--approval-ref`. Check the audit entry and run the audit chain verification (`audit-integrity.md`).

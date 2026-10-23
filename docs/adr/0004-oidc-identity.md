@@ -1,8 +1,8 @@
 # ADR-0004: OIDC identity
 
-Status: accepted for the synthetic prototype. Built and tested against a **mock** identity provider only. The owner recorded on
-2026-10-23 that no live provider is selected (`../governance/owner-decisions.md`). Real identity provider, tenant claim contract,
-group names and MFA policy are human gate **H2.1**, so nothing here is approved for real users.
+Status: accepted for the synthetic prototype. Built and tested against a **mock** identity provider only. The production provider
+is Microsoft Entra ID (`../governance/owner-decisions.md`). No tenant is connected, so local sign-in stays the mock and the
+development token. Connecting it is human gate **H2.1**. Nothing here is approved for real users.
 
 ## Decision
 
@@ -28,10 +28,18 @@ group names and MFA policy are human gate **H2.1**, so nothing here is approved 
 8. **Fail at startup, not at first login.** Settings validation builds the OIDC configuration and reports problems by name,
    never echoing values. Production also requires https issuer and JWKS URL.
 
+## Production provider (decided 2026-10-23)
+
+Microsoft Entra ID. Issuer `https://login.microsoftonline.com/{tenant-id}/v2.0`. Signing keys
+`https://login.microsoftonline.com/{tenant-id}/discovery/v2.0/keys`. App role values are the internal role names
+(`domain/roles.py`, `standard_oidc_role_map`), set in `HOMEREACH_OIDC_ROLE_MAP`; the default stays empty so a forgotten map fails
+at startup. The access token must carry `amr` containing `mfa` (already required) and the deployment must request `offline_access`
+so quiet renewal has a refresh token. **No tenant id exists, and this paper does not point the running service at Microsoft.**
+
 ## Not done (tracked in `roadmap.md`)
 
-- **Real provider.** The browser sign-in flow is built (below) and tested against a fake token endpoint, not a real provider.
-  Provider, groups, MFA policy and one real sign-in in staging need H2.1.
+- **A connected provider.** The browser sign-in flow is built (below) and tested against a fake token endpoint. Creating the Entra
+  tenant, the app roles, and one real sign-in in staging need H2.1. The agreement is not signed (`../governance/subprocessors.md`).
 - **Discovery.** We take an explicit JWKS URL instead of reading `/.well-known/openid-configuration`. Simple and auditable; discovery
   can come later.
 - **Revocation.** Revocation is a set held in memory per instance (as for the dev port), bounded by the token lifetime cap. Real

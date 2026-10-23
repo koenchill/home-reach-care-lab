@@ -1,14 +1,13 @@
 # Runbook: backup, restore and recovery fencing
 
-Status: **draft, unapproved. No restore has ever been performed in a real environment (H2.2 Open);** a rehearsal on throwaway containers runs in CI (below). RPO/RTO are **not decided** (H0.8); the values
-below are blanks for the platform owner, not targets engineering has chosen.
+Status: **targets set; drill not done. No restore has ever been performed in a real environment (H2.2 Open);** a rehearsal on throwaway containers runs in CI (below). The hours are the owner's working targets (`../governance/owner-decisions.md`). 45 CFR 164.308(a)(7) requires the plans and a periodic test. It does not set the hours, and H0.8 stays open until a drill on the target environment meets them.
 
 | Item | Value |
 | --- | --- |
-| RPO (maximum acceptable data loss) | _to be set by platform operations_ |
-| RTO (maximum acceptable downtime) | _to be set by platform operations_ |
-| Backup frequency and retention | _to be set; must agree with `../governance/retention.md`_ |
-| Restore drill cadence | _to be set_ |
+| RPO (maximum acceptable data loss) | 1 hour |
+| RTO (maximum acceptable downtime) | 4 hours |
+| Backup frequency and retention | at least hourly; kept at least as long as the records inside (`../governance/retention.md`). A restore re-applies purges |
+| Restore drill cadence | at least annually, and after a material change |
 
 ## How fencing works
 

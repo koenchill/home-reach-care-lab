@@ -9,13 +9,14 @@ only when the accountable role named there signs it.
 
 ### The audit chain stays one chain, locked for the whole request (ADR-0008, option A)
 
-Accepted. The measured ceiling on one laptop is above a small pilot, and no production load has been agreed, so changing what the
-chain proves is not justified. **Adding API instances does not add capacity for audited requests**; capacity planning has to say so
-(OPS-8, OPS-10).
+Accepted. The measured ceiling on one laptop is above the pilot cap recorded below, so changing what the chain proves is not
+justified. **Adding API instances does not add capacity for audited requests**; capacity planning has to say so (OPS-8, OPS-10).
 
-Reopen the paper if either of these happens: the agreed load (H0.8, still unset) is more than half of the ceiling measured on the
-target database, or the `AuditChainLockBusy` alert fires (`homereach_audit_chain_lock_timeouts_total`, a `503` because the chain lock
-waited past 3 seconds). If it is reopened, the next design to measure is appending the record just before the commit (option B). One
+Reopen the paper if either of these happens: the agreed load is more than half of the ceiling measured on the target database, or
+the `AuditChainLockBusy` alert fires (`homereach_audit_chain_lock_timeouts_total`, a `503` because the chain lock waited past 3
+seconds). The pilot cap below is 10 requests per second, which is half of the only mixed pass on one laptop (20), not more than
+half, and the target database has not been measured. If the paper is reopened, the next design to measure is appending the record
+just before the commit (option B). One
 chain per tenant (C) and batch sealing (D) wait until B has been measured and is not enough.
 
 Two questions the paper left to this decision:
@@ -44,17 +45,68 @@ until that review changes them; the code constants are what the service enforces
 Kept. Nobody has a real queue size to check them against, so changing them would be a guess. Revisit when a real queue and the way
 coordinators work are known (H0.8). `HOMEREACH_WORKSPACE_PAGE_SIZE` and `HOMEREACH_WORKSPACE_PAGE_MAX` are unchanged.
 
-## Not decided, and not invented
+## Working rules adopted the same day, from the federal healthcare floors
 
-These were waiting on a person too. Making up an answer would be worse than leaving them open.
+These are the owner's working rules for the synthetic prototype. They cite the regulation that sets a floor. They do not close
+H0.2, H0.3, H0.8, H2.1 or H2.2. No business associate agreement is signed, no cloud account exists, no live directory is connected,
+and no version of this system is approved for real patients.
 
-- **Retention periods.** No duration is adopted. Setting one is a compliance decision (H0.2, H0.3). The retention job still refuses to
-  execute when `HOMEREACH_RETENTION_DAYS` is empty.
-- **Hosting.** No provider, region or account is chosen (H2.1). Nothing here is a reason to write infrastructure.
-- **Identity provider.** No live provider is chosen (H2.1). Sign-in stays the mock provider and the development token. ADR-0004 is
-  unchanged.
-- **Agreed load, RPO and RTO.** No number is adopted (H0.8). The laptop measurements are not a capacity acceptance and are not a basis
-  for sizing a deployment.
-- **Who holds the two access roles.** No person is named. The software needs both `tenant_admin` and `privacy_officer`, and two
-  different people for a restore. Appointing them is staffing.
-- **A release.** No tag is cut, and `main` is not moved by this record.
+### Retention periods
+
+`HOMEREACH_RETENTION_DAYS` unset means these periods. Setting the variable to empty still configures nothing, and the job then
+refuses to execute.
+
+| Class | Days | Why |
+| --- | --- | --- |
+| `closed_referral` | 2192 | Six years, plus two days so a span with two 29 Februaries is not purged early. This meets 42 CFR 484.110(c)(1) (home-health clinical records kept five years after discharge, unless state law is longer) and 45 CFR 164.530(j)(2) (privacy documentation kept six years). The clock in the job is days after the referral closes. |
+| `idempotency_receipt` | 30 | Days after the receipt's own expiry. The receipt is a copy of an API response. The referral is the record that stays six years. Disposal of the copy follows 45 CFR 164.530(c). |
+| `outbox_event` | 90 | Done or dead events only. The payload is ids and versions, not the clinical record. |
+
+The audit chain, the access/disclosure log and the score display log stay at least 2192 days, and the job still never deletes them.
+The disclosure log has to cover the six years in 45 CFR 164.528. Keeping the rows is how that is met. Experiment records stay
+until the ethics decision (H6.1). A paper downtime log is destroyed 30 days after it has been entered back. Redacted logs and
+telemetry are kept 366 days; a log that is found to contain an identifier follows the 2192-day floor.
+
+A state that requires longer than six years after close is still H0.2. Raise `closed_referral` before any real data in that state.
+An execution uses `--approval-ref owner-decisions-2026-10-23`. Nothing here has been executed against a database.
+
+### Hosting
+
+Microsoft Azure. The primary region is East US (Virginia, `eastus`). The recovery copy is West US (California, `westus`), which is
+East US's paired region. The database is Azure Database for PostgreSQL. The API and workers are containers in the same
+subscription. Logs and metrics are Azure Monitor in East US, because they have to stay with the subscription. No separate evidence
+store: the API still rejects file uploads. No messaging provider and no model or OCR provider.
+
+Microsoft offers a HIPAA business associate agreement for in-scope Azure services. **This project has not signed one, and no Azure
+subscription exists.** Protected data must not be sent there. H0.3 and H2.1 stay open. The register is `subprocessors.md`.
+
+### Identity provider
+
+Microsoft Entra ID, under that same unsigned Microsoft agreement. Production tokens are OpenID Connect from
+`https://login.microsoftonline.com/{tenant-id}/v2.0`, with signing keys at
+`https://login.microsoftonline.com/{tenant-id}/discovery/v2.0/keys`. App role values are the internal role names
+(`domain/roles.py`, `standard_oidc_role_map`); `system` is not one of them. The token has to carry `amr` containing `mfa`, a
+refresh token (`offline_access`), and the tenant claim. **No tenant id exists.** Local sign-in stays the mock provider and the
+development token. H2.1 stays open.
+
+### Agreed load, RPO and RTO
+
+The pilot cap is **10 requests per second**, with bookings at most a fifth of that, **25 concurrent staff**, and a soak of **60
+minutes**. Ten per second is half of the only mixed pass on one laptop (20). It does not reopen the audit-chain paper, and it is
+not a capacity acceptance of those laptop numbers. A run on the target database is still H0.8.
+
+**RPO is 1 hour. RTO is 4 hours.** 45 CFR 164.308(a)(7) requires a data backup plan, a disaster recovery plan, an emergency mode
+operation plan, and periodic testing. It does not set the hours. These hours are for a scheduling aid that is not the record of
+clinical care and not the authoritative scheduler. Backups run at least hourly, are kept at least as long as the records they
+contain, and a restore re-applies purges. A restore drill is at least annual. No drill has met these numbers. H2.2 stays open.
+
+### Who holds the two access roles
+
+Two different subjects, one role each. Subject ids, not real people. The privacy official (45 CFR 164.530(a)(1)) is `priv-1`,
+role `privacy_officer`, backup `priv-2`. The security official (45 CFR 164.308(a)(2)) is `tadm-1`, role `tenant_admin`, backup
+`tadm-2`. A person who holds both roles, or two accounts held by one person, still defeats the control. A live directory that
+actually contains these subjects is H2.1.
+
+### A release
+
+No tag is cut, and `main` is not moved by this record.
