@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- Preparation for the first real sign-in (ID-1, H2.1): `scripts/check_oidc_provider.py` reads an identity provider's discovery document (https, no redirects, size and time limits) and reports what the application needs, what it can't use, and what only a real sign-in can show; `docs/runbooks/staging-signin-drill.md` is the step-by-step drill for sign-in, renewal, cap, refusal and sign-out. No application behaviour changes and nothing has been run against a real provider (#76).
 - Quiet session renewal with a refresh token kept in memory only: renews a minute before the access token ends, follows rotation, stops on refusal, retries a lost connection, and is capped by the new build setting `VITE_OIDC_MAX_SESSION_MINUTES` (default 480). Needs the provider to issue refresh tokens (usually scope `offline_access`); otherwise nothing changes and the warning strip below applies (ID-1, #75).
 - Warning strip before the session ends (from five minutes ahead, an alert in the last minute): how many unsent offline events will be lost, and a "Sign in again now" button only when none are waiting. Nothing renews a session (ID-1, INT-7, #74).
 - Backup and restore rehearsal run in CI (`scripts/restore-drill.ps1`): dump, restore into a new PostgreSQL, audit chain, row-level security and recovery-epoch checks. It is not the staging drill and gives no RPO or RTO (OPS-9, #73).

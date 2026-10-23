@@ -22,6 +22,7 @@ exercised against a real environment.
 | [break-glass.md](break-glass.md) | Emergency access taken, and its mandatory review | ID-4 (no Appendix A gap) |
 | [retention-purge.md](retention-purge.md) | Scheduled retention purge: dry run, approved execution, legal holds | OPS-6, #24 |
 | [audit-integrity.md](audit-integrity.md) | Alert `AuditChainBroken`: the audit chain fails verification | OPS-5 (no Appendix A gap) |
+| [staging-signin-drill.md](staging-signin-drill.md) | First real sign-in and renewal against the chosen identity provider | ID-1, H2.1 (no Appendix A gap) |
 
 The machine-readable version of the degraded-mode table is served at `GET /api/v1/system/degraded-modes` and generated from
 `backend/src/homereach/domain/degraded.py`; a test fails if any dependency lacks a complete entry.
