@@ -36,6 +36,7 @@ SLIS: tuple[Sli, ...] = (
     Sli("audit_chain_lock_timeout", "Requests refused because the audit-chain lock was not free within 3 seconds", "10m", "0", "> 0", "platform_oncall", "security_oncall", 60, 480, "docs/runbooks/audit-integrity.md", "homereach_audit_chain_lock_timeouts_total"),
     Sli("break_glass_review_overdue", "Emergency-access grants not reviewed by their due date (72 h after they end)", "1h", "0", "> 0", "privacy_officer", "tenant_admin", 60, 480, "docs/runbooks/break-glass.md", "homereach_break_glass_reviews_overdue"),
     Sli("suspension_unconfirmed_overdue", "Suspensions not confirmed by a person in the other access role within 72 hours", "1h", "0", "> 0", "privacy_officer", "tenant_admin", 60, 480, "docs/runbooks/access-confirmation.md", "homereach_suspensions_unconfirmed_overdue"),
+    Sli("retention_run_failed", "Tenants whose latest retention purge was refused or failed", "1h", "0", "> 0", "privacy_officer", "platform_oncall", 60, 480, "docs/runbooks/retention-purge.md", "homereach_retention_runs_failed"),
     Sli("recovery_epoch_behind", "Database recovery epoch lower than the deployment has used (a restore not yet fenced)", "5m", "0", "> 0", "platform_admin", "operations_leader", 15, 60, "docs/runbooks/backup-restore.md", "homereach_recovery_epoch_behind"),
 )
 

@@ -122,6 +122,15 @@ groups:
           summary: "A missed check-out has not been acknowledged within the primary response window (lone-worker safety)"
           runbook: docs/runbooks/lone-worker.md
 
+      - alert: RetentionRunFailed
+        # Stays until a later run for that tenant finishes. A tenant that has never run is not counted.
+        expr: homereach_retention_runs_failed > 0
+        for: 0m
+        labels: {severity: ticket, sli: retention_run_failed}
+        annotations:
+          summary: "A tenant's latest retention purge was refused or failed"
+          runbook: docs/runbooks/retention-purge.md
+
       - alert: RecoveryEpochBehind
         # The database holds a lower epoch than the deployment has used, which is what a restore from an older backup looks like.
         # Job claims issued in the lost period are not fenced until someone advances the epoch.
@@ -137,7 +146,7 @@ groups:
       # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source
       # freshness because a deployment may have no ingest source yet.
       - alert: SliUnmeasured
-        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|unreconciled_reservations|audit_chain_integrity|missed_checkout_alerts"} == 0
+        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|unreconciled_reservations|audit_chain_integrity|missed_checkout_alerts|retention_run_failed"} == 0
         for: 1h
         labels: {severity: ticket, sli: all}
         annotations:

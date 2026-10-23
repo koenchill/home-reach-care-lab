@@ -199,6 +199,9 @@ class AppMetrics:
             "Requests this process refused because the audit-chain lock was still held when the wait ran out. "
             "The response is the same 503 as any other storage failure; this counter is what tells them apart.")
         self.chain_lock_timeouts.inc(0)  # the series exists at zero, so "none yet" is a measurement and not a missing metric
+        self.retention_failed = r.gauge(
+            "homereach_retention_runs_failed",
+            "Tenants whose latest retention run was refused or failed. A tenant that has never run is not counted.")
         self.chain_lock_wait = r.histogram(
             "homereach_audit_chain_lock_wait_seconds",
             "Seconds this process spent waiting for the audit-chain lock, including waits that gave up.",
