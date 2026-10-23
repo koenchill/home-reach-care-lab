@@ -45,6 +45,7 @@ class ProblemCode(StrEnum):
     CLINICAL_HOLD_ACTIVE = "clinical_hold_active"
     SOURCE_UNAVAILABLE = "source_unavailable"
     ENDPOINT_RETIRED = "endpoint_retired"
+    SERVER_BUSY = "server_busy"
 
 
 HTTP_STATUS: dict[ProblemCode, int] = {
@@ -73,6 +74,7 @@ HTTP_STATUS: dict[ProblemCode, int] = {
     ProblemCode.AUTHENTICATION_REQUIRED: 401,
     ProblemCode.ORIGIN_REJECTED: 403,
     ProblemCode.STORAGE_UNAVAILABLE: 503,
+    ProblemCode.SERVER_BUSY: 503,
     ProblemCode.OFFLINE_ACTION_NOT_ALLOWED: 403,
     ProblemCode.LEASE_EXPIRED: 401,
     ProblemCode.SCORE_EXPIRED: 409,

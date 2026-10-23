@@ -1,7 +1,9 @@
 # Load and soak testing (OPS-10)
 
 Status: **harness built and tested; no capacity result exists.** The agreed load is a decision nobody has made (H0.8), and
-nothing has been measured against realistic infrastructure (H2.1). The results table at the end is empty on purpose.
+nothing has been measured against realistic infrastructure (H2.1). The results table at the end is empty on purpose. A first set of
+**exploratory runs on one laptop** found two defects (fixed) and two limits (open); they are in "What the first measurements found" and
+are not capacity figures.
 
 `scripts/load_test.py` is a standard-library Python script. It sends **read requests only** at a fixed arrival rate and reports
 latency, errors and drift against the service objectives in `observability.md`.
@@ -22,6 +24,20 @@ access to the workspace (for example a coordinator). The referral ids are read f
 `--workers` (most requests in flight), `--slo-p95-ms` (default 500) and `--slo-error-rate` (default 0.001).
 
 Exit status: `0` pass, `1` fail, `2` invalid run or misuse. The JSON report goes to standard output and a short summary to standard error.
+
+## Data of a realistic size
+
+A freshly initialised workspace has ten referrals, so a run against it measures an almost empty system. `homereach.loadseed` adds
+fictional referrals and clinicians (ids `L-000001…` and `lc-0001…`, `source_system = "synthetic"`, opaque hashed patient references):
+
+```
+python -m homereach.loadseed --tenant t1 --referrals 2000 --clinicians 40          # same --seed, same rows
+python -m homereach.loadseed --tenant t1 --referrals 2000 --staging                # staging runs with HOMEREACH_ENV=production
+```
+
+It refuses a tenant that holds any referral from a real source system, refuses to run twice (the workspace reset, which is not available
+in production, clears it), refuses production settings without `--staging`, and does not call `workspace/initialize`. Size it to the
+open queue you expect, not the biggest number you can type: every open referral is part of the workspace response (see below).
 
 ## How to read the result
 
@@ -45,7 +61,55 @@ Exit status: `0` pass, `1` fail, `2` invalid run or misuse. The JSON report goes
 - **Scoring**, the downtime export and offline sync.
 - **A realistic user population.** One token sends all the traffic. Per-user effects (the rate limit, caches) are not modelled.
 - **Network and edge.** The edge (WAF, TLS termination, load balancer) is not built yet (OPS-8), so its limits are not part of any result.
-- **Data volume.** Results are only meaningful at the data size you expect. A fresh workspace has a handful of referrals.
+- **Data volume.** Results are only meaningful at the data size you expect. Use `loadseed` (above) and record how many referrals the run had.
+- **A write mix.** Still open. Booking changes a referral's state and uses up a slot, so a write run needs data it can consume and a
+  reset between runs (`loadseed` plus the workspace reset in a non-production environment gives that); the sender also retries a
+  connection the server closed while idle, which is safe for a GET and must not be reused for a POST.
+
+## What the first measurements found
+
+Exploratory, on one Windows laptop: one API process (`uvicorn`, one worker) against PostgreSQL 16 in Docker on the same machine, the load
+generator on the same machine too (so it competed for the same CPU), 2,000 referrals and 40 clinicians from `loadseed`, development
+tokens. **These are not capacity figures** and say nothing about the production shape; they show where the design bends.
+
+**Defects found and fixed**
+
+1. **Concurrent reads answered `409 version_conflict`.** Every request writes its authorisation decision to the audit chain, and the
+   chain head was read with `SELECT … FOR UPDATE` on the head row. In PostgreSQL's default isolation a waiter wakes on the same unchanged
+   row, takes the same next sequence number and fails on the primary key; the global error handler turned that into a 409 for a person who
+   only read. Twelve simultaneous reads: nine refused. Fixed with a transaction-level advisory lock taken before the head is read
+   (`persistence/audit_sink.py`); regression tests run 12 threads on PostgreSQL and check the chain is gapless and verifies. The
+   existing PostgreSQL tests were all sequential, which is why this was not seen before.
+2. **A server that could not recover from overload.** Past a certain arrival rate every request timed out, the health probe too, and the
+   process stayed that way while load continued: requests that had opened a transaction held connections while they waited for a worker
+   thread, and the ones holding the threads were waiting for a connection. Fixed by admission control (`api/admission.py`, settings
+   `HOMEREACH_MAX_INFLIGHT` and `HOMEREACH_ADMISSION_WAIT_SECONDS`): at most half the pool's connections are worked on at once, the
+   rest wait in the event loop holding nothing and are refused with `503 server_busy` after two seconds. A bounded wait on the audit lock
+   (three seconds, then 503) is a second guard. After the change, 40 requests per second (above capacity) was answered, slowly, and the next run
+   at 10 per second was normal again.
+3. **The harness counted its own mistake as the server's.** The sender reused a connection that the server had closed while idle
+   (uvicorn does so after five seconds) and recorded the failure as a service error, which made a healthy server look 0.7% unavailable.
+   It now reopens once, as a browser does; a timeout or a server that is down is still an error.
+
+**Limits found and not fixed (open, decisions needed)**
+
+| Finding | Evidence | Why it is not fixed here |
+| --- | --- | --- |
+| **`GET /workspace` returns every open referral.** | With 2,000 open referrals: about 1.0 to 1.6 s and 668 KB per request, and one process serves about one per second; at two per second it shed 47% of requests as `server_busy`. A single referral takes 15 to 40 ms and its slots 60 to 95 ms. | Paging or limiting the queue changes the API contract and the screen (and what "the queue" means to a coordinator). Needs the product owner and the frontend. |
+| **One global audit chain means one writer at a time.** | Every request holds the chain lock from its first audit record to its commit, so the whole system, across tenants, has a ceiling on requests per second. On this laptop, referral and slot reads passed at 25 and 30 requests per second (p95 about 125 to 140 ms) and were over capacity at 40. | Appending the audit records at the end of the request (to shorten the lock), or one chain per tenant, changes what the chain proves. A decision for the security lead; the numbers will differ on the production database. |
+
+Exploratory runs (referral and slot reads, 5:3, 20 s measured after a 5 s warm-up):
+
+| Offered load | p50 | p95 | Errors | Notes |
+| --- | --- | --- | --- | --- |
+| 10 per second | 22 ms | 72 ms | 0 | |
+| 25 per second | 65 ms | 124 ms | 0 | |
+| 30 per second | 79 ms | 138 ms | 0 | |
+| 40 per second | seconds | seconds | 0 | over capacity: queueing, no collapse; recovered at the next run |
+
+The workspace read alone failed the p95 budget at one request per second (p50 1.0 s, p95 1.2 s), so the default mix, in which a fifth of the
+requests are workspace reads, cannot pass much above five requests per second in total with a queue this size (not run end to end after
+the fixes). Read the by-endpoint table in the report, not only the overall line.
 
 ## Before the first real run
 

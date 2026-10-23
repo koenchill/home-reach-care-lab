@@ -79,6 +79,15 @@ class Settings:
     max_string_chars: int = field(default_factory=lambda: _env_int("HOMEREACH_MAX_STRING_CHARS", 600))
     command_rate_per_minute: int = field(default_factory=lambda: _env_int("HOMEREACH_COMMAND_RATE_PER_MINUTE", 30))
     prediction_rate_per_minute: int = field(default_factory=lambda: _env_int("HOMEREACH_PREDICTION_RATE_PER_MINUTE", 20))
+    # Capacity (OPS-10). The connection pool is sized in the settings below. `max_inflight` is how many requests are worked on at
+    # once; the rest wait up to `admission_wait_seconds` and are then refused with 503 `server_busy`. 0 means "half the pool", because a
+    # denied request needs a second connection while it holds the first. Why this exists: docs/load-testing.md ("What the first
+    # measurements found"); without it a burst past capacity stalls the whole process instead of being shed.
+    db_pool_size: int = field(default_factory=lambda: _env_int("HOMEREACH_DB_POOL_SIZE", 10))
+    db_max_overflow: int = field(default_factory=lambda: _env_int("HOMEREACH_DB_MAX_OVERFLOW", 20))
+    db_pool_timeout_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_DB_POOL_TIMEOUT_SECONDS", 10))
+    max_inflight: int = field(default_factory=lambda: _env_int("HOMEREACH_MAX_INFLIGHT", 0))
+    admission_wait_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_ADMISSION_WAIT_SECONDS", 2))
     # Where rate-limit counts live (OPS-4): "database" is shared by every instance and survives restarts; "memory" is per process.
     # Empty means database on PostgreSQL and memory on SQLite (local development). Production requires database.
     rate_limit_store: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RATE_LIMIT_STORE", ""))
@@ -108,6 +117,10 @@ class Settings:
     oidc_mfa_amr: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_MFA_AMR", "mfa"))
     oidc_leeway_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_LEEWAY_SECONDS", 60))
     oidc_max_token_lifetime_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS", 3600))
+
+    @property
+    def effective_max_inflight(self) -> int:
+        return self.max_inflight or max(1, (self.db_pool_size + self.db_max_overflow) // 2)
 
     @property
     def effective_rate_limit_store(self) -> str:
@@ -199,6 +212,13 @@ class Settings:
                 raise RuntimeError(f"{name} must be at least 1")
         if self.key_reload_seconds < 0:
             raise RuntimeError("key_reload_seconds must not be negative")
+        if self.db_pool_size < 1 or self.db_max_overflow < 0 or self.db_pool_timeout_seconds < 1:
+            raise RuntimeError("HOMEREACH_DB_POOL_SIZE and HOMEREACH_DB_POOL_TIMEOUT_SECONDS must be at least 1 and HOMEREACH_DB_MAX_OVERFLOW not negative")
+        if self.max_inflight < 0 or self.admission_wait_seconds < 0:
+            raise RuntimeError("HOMEREACH_MAX_INFLIGHT and HOMEREACH_ADMISSION_WAIT_SECONDS must not be negative")
+        if self.max_inflight * 2 > self.db_pool_size + self.db_max_overflow:
+            raise RuntimeError("HOMEREACH_MAX_INFLIGHT must be at most half of HOMEREACH_DB_POOL_SIZE plus HOMEREACH_DB_MAX_OVERFLOW: "
+                               "requests that are waiting for a worker would otherwise hold the connections the running ones need")
         if self.rate_limit_store not in ("", *RATE_LIMIT_STORES):
             raise RuntimeError(f"HOMEREACH_RATE_LIMIT_STORE must be one of {', '.join(RATE_LIMIT_STORES)} (or empty)")
         if self.log_format not in ("", *LOG_FORMATS):

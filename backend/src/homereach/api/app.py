@@ -31,6 +31,7 @@ from homereach.scoring.artifact import load_model
 
 from . import readiness
 from .access_routes import router as access_router
+from .admission import AdmissionMiddleware
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
 from .oidc import identity_from_settings
@@ -69,7 +70,8 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/openapi.json" if settings.env != "production" else None,
     )
-    engine = engine or make_engine(settings.database_url)
+    engine = engine or make_engine(settings.database_url, pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow,
+                                   pool_timeout=settings.db_pool_timeout_seconds)
     if init_schema and engine.dialect.name == "sqlite":
         create_all(engine)
     if check_schema is None:
@@ -103,6 +105,8 @@ def create_app(
     st.metrics = AppMetrics()
     st.measurements = Measurements(st)
     configure_logging(settings.effective_log_format)
+    # Innermost, so a refusal still gets the guards' headers and request id. Waiting requests hold nothing: no connection, no thread.
+    app.add_middleware(AdmissionMiddleware, limit=settings.effective_max_inflight, wait_seconds=float(settings.admission_wait_seconds))
     app.add_middleware(GuardMiddleware, settings=settings)
     app.add_middleware(TelemetryMiddleware, metrics=st.metrics)  # added last, so outermost: it sees what the guards reject
     app.include_router(router)
