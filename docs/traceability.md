@@ -88,9 +88,13 @@ audit chain; job claims carry a signed recovery epoch that the API and workers e
 Still open:
 
 1. No CDC pipeline, no HL7 v2/X12 parser.
-2. The retention purge job and legal holds exist, but no retention period is set and nothing schedules the job.
-3. A restored backup can carry an older epoch than claims issued after it; the runbook handles this with the configured floor,
-   which is an operator step, not automatic.
+2. The retention purge job and legal holds exist. When `HOMEREACH_RETENTION_DAYS` is unset, the working periods in
+   `governance/owner-decisions.md` apply (closed referrals 2192 days). Nothing schedules the job. A state that requires longer is
+   still H0.2. No purge has been executed against a database.
+3. An older epoch after a restore is detected automatically: the database epoch is compared with the configured floor and with the
+   highest epoch this process has seen, and that shows in `/readyz`, a metric and alert `RecoveryEpochBehind`. Still open: a durable
+   record of that highest epoch (it is memory on one process), scheduled backups, and a restore drill in the target environment
+   (H2.2).
 
 The remaining work toward production is organised in [roadmap.md](roadmap.md).
 
