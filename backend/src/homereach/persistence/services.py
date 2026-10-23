@@ -10,10 +10,10 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -192,20 +192,52 @@ def build_request(ref: Referral) -> S.VisitRequest:
     )
 
 
-def build_clinicians(session: Session, tenant_id: str, exclude_appointment: str | None = None) -> list[S.Clinician]:
+class ActiveAppointment(NamedTuple):
+    """What the scheduler needs to know about one appointment that still holds a clinician and maybe a resource."""
+
+    id: str
+    clinician_id: str
+    start: datetime
+    end: datetime
+    interpreter_pool: str | None
+    location: str | None  # the patient's place for that visit; None when its referral is not found (shown to the scheduler as "unknown")
+    equipment: list | None
+
+
+def load_active_appointments(session: Session, tenant_id: str) -> list[ActiveAppointment]:
+    """Every in-flight appointment of the tenant with its referral's place and equipment, in ONE query. The builders below used to ask
+    the database once per clinician, once per pool and once per appointment, so a read of slots took a number of queries that grew
+    with the roster (and with the appointments). A referral of another tenant counts as not found (row-level security already made it so
+    on PostgreSQL), so its place is never used."""
+    rows = session.execute(
+        select(Appointment.id, Appointment.clinician_id, Appointment.start, Appointment.end, Appointment.interpreter_pool,
+               Referral.patient_location, Referral.equipment)
+        .select_from(Appointment)
+        .outerjoin(Referral, and_(Referral.id == Appointment.referral_id, Referral.tenant_id == Appointment.tenant_id))
+        .where(Appointment.tenant_id == tenant_id, Appointment.state.in_(ACTIVE_APPT_STATES))
+        .order_by(Appointment.start, Appointment.id)
+    ).all()
+    return [ActiveAppointment(*r) for r in rows]
+
+
+def build_clinicians(session: Session, tenant_id: str, exclude_appointment: str | None = None, *, only: str | None = None,
+                     active: list[ActiveAppointment] | None = None) -> list[S.Clinician]:
+    """The tenant's clinicians with their busy times. `only` limits it to one clinician (booking needs just the one it is booking);
+    `active` is the result of `load_active_appointments`, so one request can share it with `build_pools`."""
+    query = select(Clinician).where(Clinician.tenant_id == tenant_id)
+    if only is not None:
+        query = query.where(Clinician.id == only)
+    clinicians = list(session.execute(query).scalars())
+    if not clinicians:
+        return []
+    busy_by: dict[str, list[S.Busy]] = {}
+    for a in load_active_appointments(session, tenant_id) if active is None else active:
+        if a.id != exclude_appointment:
+            busy_by.setdefault(a.clinician_id, []).append(
+                S.Busy(S.Interval(a.start, a.end), a.location if a.location is not None else "unknown"))
     out = []
-    for c in session.execute(select(Clinician).where(Clinician.tenant_id == tenant_id)).scalars():
-        busy_rows = session.execute(
-            select(Appointment).where(
-                Appointment.tenant_id == tenant_id, Appointment.clinician_id == c.id, Appointment.state.in_(ACTIVE_APPT_STATES)
-            )
-        ).scalars().all()
-        busy = []
-        for a in busy_rows:
-            if a.id == exclude_appointment:
-                continue
-            ref = session.get(Referral, a.referral_id)
-            busy.append(S.Busy(S.Interval(a.start, a.end), ref.patient_location if ref else "unknown"))
+    for c in clinicians:
+        busy = busy_by.get(c.id, [])
         out.append(S.Clinician(
             id=c.id,
             credential=S.Credential(c.license_state, c.license_ref, c.license_expires, c.license_verified, frozenset(c.scope)),
@@ -215,19 +247,16 @@ def build_clinicians(session: Session, tenant_id: str, exclude_appointment: str 
     return out
 
 
-def build_pools(session: Session, tenant_id: str) -> tuple[S.ResourcePool | None, dict[str, S.ResourcePool]]:
+def build_pools(session: Session, tenant_id: str, *, active: list[ActiveAppointment] | None = None
+                ) -> tuple[S.ResourcePool | None, dict[str, S.ResourcePool]]:
     interp: S.ResourcePool | None = None
     equip: dict[str, S.ResourcePool] = {}
-    for p in session.execute(select(ResourcePool).where(ResourcePool.tenant_id == tenant_id)).scalars():
+    pools = list(session.execute(select(ResourcePool).where(ResourcePool.tenant_id == tenant_id)).scalars())
+    rows = (load_active_appointments(session, tenant_id) if active is None else active) if pools else []
+    for p in pools:
         pool = S.ResourcePool(p.id, p.capacity)
-        active = session.execute(
-            select(Appointment).where(Appointment.tenant_id == tenant_id, Appointment.state.in_(ACTIVE_APPT_STATES))
-        ).scalars().all()
-        for a in active:
-            uses = a.interpreter_pool == p.id
-            if not uses and p.kind == "equipment":
-                ref = session.get(Referral, a.referral_id)
-                uses = bool(ref and p.id in (ref.equipment or []))
+        for a in rows:
+            uses = a.interpreter_pool == p.id or (p.kind == "equipment" and p.id in (a.equipment or []))
             if uses:
                 pool.bookings.append(S.Interval(a.start, a.end))
         if p.kind == "interpreter":
@@ -238,8 +267,9 @@ def build_pools(session: Session, tenant_id: str) -> tuple[S.ResourcePool | None
 
 
 def feasible_slots(session: Session, ref: Referral, travel: S.TravelTimes | None = None) -> S.SlotResult:
-    interp, equip = build_pools(session, ref.tenant_id)
-    return S.enumerate_slots(build_request(ref), build_clinicians(session, ref.tenant_id), travel or S.FixedBufferTravel(20),
+    active = load_active_appointments(session, ref.tenant_id)
+    interp, equip = build_pools(session, ref.tenant_id, active=active)
+    return S.enumerate_slots(build_request(ref), build_clinicians(session, ref.tenant_id, active=active), travel or S.FixedBufferTravel(20),
                              interpreters=interp, equipment=equip)
 
 
@@ -291,11 +321,11 @@ def book_appointment(session: Session, *, tenant_id: str, referral_id: str, clin
     local_day = start.astimezone(ZoneInfo(NY)).date()
     seen = _lock_capacity_day(session, tenant_id, clinician_id, local_day)
 
-    clinicians = {c.id: c for c in build_clinicians(session, tenant_id)}
-    clin = clinicians.get(clinician_id)
+    active = load_active_appointments(session, tenant_id)  # after the capacity-day lock, as the clinicians were before
+    clin = next(iter(build_clinicians(session, tenant_id, only=clinician_id, active=active)), None)  # just the one being booked
     if clin is None:
         raise DomainError(ProblemCode.NOT_FOUND, "clinician not found")
-    interp, equip = build_pools(session, tenant_id)
+    interp, equip = build_pools(session, tenant_id, active=active)
     slot = S.Slot(clinician_id, S.Interval(start, end), None, (travel or S.FixedBufferTravel()).version, True)
     if not any(i.start <= start and end <= i.end for i in clin.shifts):
         raise DomainError(ProblemCode.SLOT_INFEASIBLE, "slot is outside the clinician shift", {"reason": S.SHIFT})
