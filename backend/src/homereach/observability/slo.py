@@ -30,6 +30,7 @@ SLIS: tuple[Sli, ...] = (
     Sli("queue_lag", "Oldest outbox/job age", "5m", "< 5 min", "> 5 min", "integration_oncall", "platform_lead", 10, 20, "docs/runbooks/queue-lag.md", "homereach_queue_oldest_age_seconds"),
     Sli("outbox_dead", "Outbox events that exhausted retries and will not be sent again", "5m", "0", "> 0", "integration_oncall", "platform_lead", 60, 240, "docs/runbooks/queue-lag.md", "homereach_outbox_events"),
     Sli("unreconciled_reservations", "Reservations in reconciling > 1h", "1h", "0", "> 0", "scheduling_oncall", "operations_lead", 15, 30, "docs/runbooks/reconciliation.md", "homereach_unreconciled_reservations"),
+    Sli("identity_review_overdue", "Identity reviews still pending more than 24 hours after they opened", "1h", "0", "> 0", "reconciliation_owner", "operations_leader", 60, 240, "docs/runbooks/reconciliation.md", "homereach_identity_reviews_overdue"),
     Sli("missed_checkout_alerts", "Safety alerts unacknowledged beyond primary window", "5m", "0", "> 0", "on_call_supervisor", "operations_leader", 5, 10, "docs/runbooks/lone-worker.md", "homereach_safety_alerts_overdue"),
     Sli("model_abstention_rate", "Abstentions / scoring requests", "1d", "< 10%", "> 15% for 1d", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md", "homereach_score_requests_total"),
     Sli("model_input_drift_psi", "Max feature PSI vs training", "1d", "< 0.2", ">= 0.2", "applied_scientist", "ml_engineer", 60, 240, "docs/runbooks/model-monitoring.md", "homereach_model_input_psi_max"),

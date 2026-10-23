@@ -235,6 +235,9 @@ class AppMetrics:
         self.outbox = r.gauge("homereach_outbox_events", "Outbox events by status (all tenants).", ("status",))
         self.unreconciled = r.gauge("homereach_unreconciled_reservations",
                                     "Appointments left unresolved for more than an hour (all tenants).")
+        self.identity_reviews_overdue = r.gauge(
+            "homereach_identity_reviews_overdue",
+            "Identity reviews still pending more than 24 hours after they opened (all tenants). A working reading of the daily step, not a legal deadline.")
         self.source_age = r.gauge("homereach_source_age_seconds",
                                   "Age of the least recently updated ingest cursor (all tenants and sources); the worst case, stricter than p95.")
         self.psi_max = r.gauge("homereach_model_input_psi_max", "Largest PSI over the model's input features and score, recent vs baseline.")
