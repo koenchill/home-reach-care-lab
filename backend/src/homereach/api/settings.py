@@ -88,6 +88,10 @@ class Settings:
     db_pool_timeout_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_DB_POOL_TIMEOUT_SECONDS", 10))
     max_inflight: int = field(default_factory=lambda: _env_int("HOMEREACH_MAX_INFLIGHT", 0))
     admission_wait_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_ADMISSION_WAIT_SECONDS", 2))
+    # The worklist is returned a page at a time (OPS-10): how many referrals a page holds when the caller does not say, and the most a caller
+    # may ask for. The summary always covers the whole open queue. Product behaviour for the owner to decide (docs/load-testing.md).
+    workspace_page_size: int = field(default_factory=lambda: _env_int("HOMEREACH_WORKSPACE_PAGE_SIZE", 50))
+    workspace_page_max: int = field(default_factory=lambda: _env_int("HOMEREACH_WORKSPACE_PAGE_MAX", 200))
     # Where rate-limit counts live (OPS-4): "database" is shared by every instance and survives restarts; "memory" is per process.
     # Empty means database on PostgreSQL and memory on SQLite (local development). Production requires database.
     rate_limit_store: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RATE_LIMIT_STORE", ""))
@@ -214,6 +218,8 @@ class Settings:
             raise RuntimeError("key_reload_seconds must not be negative")
         if self.db_pool_size < 1 or self.db_max_overflow < 0 or self.db_pool_timeout_seconds < 1:
             raise RuntimeError("HOMEREACH_DB_POOL_SIZE and HOMEREACH_DB_POOL_TIMEOUT_SECONDS must be at least 1 and HOMEREACH_DB_MAX_OVERFLOW not negative")
+        if not 1 <= self.workspace_page_size <= self.workspace_page_max <= 1000:
+            raise RuntimeError("HOMEREACH_WORKSPACE_PAGE_SIZE must be at least 1 and no more than HOMEREACH_WORKSPACE_PAGE_MAX, which is at most 1000")
         if self.max_inflight < 0 or self.admission_wait_seconds < 0:
             raise RuntimeError("HOMEREACH_MAX_INFLIGHT and HOMEREACH_ADMISSION_WAIT_SECONDS must not be negative")
         if self.max_inflight * 2 > self.db_pool_size + self.db_max_overflow:

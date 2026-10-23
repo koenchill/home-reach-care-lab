@@ -65,6 +65,7 @@ export const WORKSPACE = {
     { id: "S-106", service: "skilled_visit", state: "validation_pending", service_priority: 2, waiting_days: 8, next_action: "Complete required verifications", hold_reason: null,
       why_blocked: { missing: ["eligibility", "supporting_data"], expired: [], hold_reason: null } },
   ],
+  page: { limit: 50, returned: 2, total_open: 2, next_cursor: null },
   queue_order: "assigned service priority, then waiting age",
   as_of: "2026-10-19T14:00:00+00:00",
 };

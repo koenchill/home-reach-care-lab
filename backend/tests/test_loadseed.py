@@ -111,7 +111,9 @@ def test_the_api_reads_work_at_this_size_and_the_ids_are_found_the_way_the_harne
     w = env.call("GET", "/workspace")
     assert w.status_code == 200
     ids = [r["id"] for r in w.json()["queue"]]
-    assert len(ids) == 150 and all(i.startswith("L-") for i in ids)
+    page = w.json()["page"]  # the workspace is paged: the first page is capped, the total is still reported
+    assert len(ids) == page["limit"] == 50 and page["total_open"] == 150 and page["next_cursor"] is not None
+    assert all(i.startswith("L-") for i in ids)
     ready = next(r["id"] for r in w.json()["queue"] if r["state"] == "ready")
     assert env.call("GET", f"/referrals/{ready}").status_code == 200
     assert env.call("GET", f"/referrals/{ready}/slots").status_code == 200

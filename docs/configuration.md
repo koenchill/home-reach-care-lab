@@ -89,6 +89,8 @@ token URL's origin.
 | `HOMEREACH_COMMAND_RATE_PER_MINUTE` | `30` | At least 1. Per user and bucket in any rolling minute; shared by every instance when the store is `database` |
 | `HOMEREACH_PREDICTION_RATE_PER_MINUTE` | `20` | At least 1. Same |
 | `HOMEREACH_RATE_LIMIT_STORE` | empty | `database` or `memory`. Empty means `database` on PostgreSQL and `memory` on SQLite. **Production requires `database`** (the counts are then shared across instances and survive restarts). `memory` is per process. `database` on a SQLite file is refused. Needs migration 0008; see `adr/0007-shared-rate-limiting.md` |
+| `HOMEREACH_WORKSPACE_PAGE_SIZE` | `50` | Referrals on one page of the worklist (`GET /api/v1/workspace`) when the caller gives no `limit`. At least 1 and at most the maximum below. The summary and the open count always cover the whole queue, so a short page is never mistaken for a short queue. A product decision (`load-testing.md`) |
+| `HOMEREACH_WORKSPACE_PAGE_MAX` | `200` | The most a caller may ask for with `limit`; larger requests are cut to this. At most 1000 |
 | `HOMEREACH_DB_POOL_SIZE` | `10` | At least 1. Database connections kept open per API process (server databases only) |
 | `HOMEREACH_DB_MAX_OVERFLOW` | `20` | At least 0. Extra connections allowed in a burst, on top of the pool. Remember the database's own limit: instances times (pool plus overflow) must stay under its `max_connections`, with room for the rate limiter's small pool and for workers |
 | `HOMEREACH_DB_POOL_TIMEOUT_SECONDS` | `10` | At least 1. How long a request waits for a free connection before it fails |

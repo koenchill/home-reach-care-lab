@@ -65,6 +65,53 @@ describe("workspace", () => {
     await expectNoA11yViolations();
   });
 
+  const row = (id: string, p: number) => ({ ...WORKSPACE.queue[0]!, id, service_priority: p });
+  const pageOne = {
+    ...WORKSPACE,
+    summary: { ...WORKSPACE.summary, denominator: 3 },
+    queue: [row("S-1", 1), row("S-2", 1)],
+    page: { limit: 2, returned: 2, total_open: 3, next_cursor: "S-2" },
+  };
+  const pageTwo = { ...pageOne, queue: [row("S-3", 2), row("S-2", 1)], page: { limit: 2, returned: 2, total_open: 3, next_cursor: null } };
+  const ids = () => within(screen.getByRole("table")).getAllByRole("rowheader").map((r) => r.textContent);
+
+  it("says when only the first page is shown and appends the next page without repeating a row", async () => {
+    const m = mockFetch({ "GET /api/v1/workspace": { body: pageOne }, "GET /api/v1/workspace?cursor=S-2": { body: pageTwo } });
+    const user = await signedInApp(m.fetch);
+    await screen.findByRole("table");
+    expect(screen.getByText("Showing the first 2 of 3 open referrals, in the same order.")).toBeInTheDocument();
+    expect(ids()).toEqual(["S-1", "S-2"]);
+    await user.click(screen.getByRole("button", { name: "Show more referrals" }));
+    await waitFor(() => expect(ids()).toEqual(["S-1", "S-2", "S-3"]));
+    expect(screen.queryByRole("button", { name: "Show more referrals" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
+    await expectNoA11yViolations();
+  });
+
+  it("keeps the rows already shown when a further page fails, and lets the user try again", async () => {
+    let n = 0;
+    const m = mockFetch({
+      "GET /api/v1/workspace": { body: pageOne },
+      "GET /api/v1/workspace?cursor=S-2": () => (n++ === 0 ? err(503, "storage_unavailable") : { body: pageTwo }),
+    });
+    const user = await signedInApp(m.fetch);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Show more referrals" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("More referrals could not be loaded");
+    expect(ids()).toEqual(["S-1", "S-2"]);
+    await user.click(screen.getByRole("button", { name: "Show more referrals" }));
+    await waitFor(() => expect(ids()).toEqual(["S-1", "S-2", "S-3"]));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows no more-button and no first-page notice when everything fits on one page", async () => {
+    const m = mockFetch({ "GET /api/v1/workspace": { body: WORKSPACE } });
+    await signedInApp(m.fetch);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: "Show more referrals" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
+  });
+
   it("shows an actionable error with a retry and the request reference", async () => {
     let n = 0;
     const m = mockFetch({
