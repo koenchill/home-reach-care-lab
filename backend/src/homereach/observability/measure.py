@@ -23,7 +23,7 @@ from homereach.audit import fullpass
 from homereach.audit.chain import Checkpoint
 from homereach.persistence import epoch
 from homereach.persistence import models as M
-from homereach.persistence.access import overdue_reviews
+from homereach.persistence.access import overdue_confirmations, overdue_reviews
 from homereach.persistence.db import tenant_session
 from homereach.persistence.safety import overdue as overdue_alerts
 from homereach.scoring import monitoring as MON
@@ -89,8 +89,9 @@ class Measurements:
         m.outbox.clear()
         m.break_glass_overdue.clear()
         m.safety_overdue.clear()
+        m.suspension_unconfirmed.clear()
         out = {"queue_lag": False, "unreconciled_reservations": False, "source_freshness_p95": False,
-               "break_glass_review_overdue": False, "missed_checkout_alerts": False}
+               "break_glass_review_overdue": False, "missed_checkout_alerts": False, "suspension_unconfirmed_overdue": False}
         try:
             with self._st.session_factory() as s:
                 tenants = list(s.execute(select(M.Tenant.id)).scalars())
@@ -98,6 +99,7 @@ class Measurements:
             oldest_due: datetime | None = None
             unreconciled = 0
             reviews_overdue = 0
+            unconfirmed = 0
             safety_overdue = 0
             stalest: datetime | None = None
             for tenant in tenants:
@@ -113,6 +115,7 @@ class Measurements:
                         M.Appointment.tenant_id == tenant, M.Appointment.state == "unresolved",
                         M.Appointment.updated_at < now - UNRECONCILED_AFTER)).scalar_one()
                     reviews_overdue += overdue_reviews(s, tenant, now)
+                    unconfirmed += overdue_confirmations(s, tenant, now)
                     safety_overdue += overdue_alerts(s, tenant, now)
                     cur = s.execute(select(func.min(M.IngestCursor.updated_at)).where(M.IngestCursor.tenant_id == tenant)).scalar()
                     stalest = min(filter(None, (stalest, cur)), default=None)
@@ -124,8 +127,10 @@ class Measurements:
             m.outbox.set(n, status=status)
         m.unreconciled.set(unreconciled)
         m.break_glass_overdue.set(reviews_overdue)
+        m.suspension_unconfirmed.set(unconfirmed)
         m.safety_overdue.set(safety_overdue)
         out["queue_lag"] = out["unreconciled_reservations"] = out["break_glass_review_overdue"] = out["missed_checkout_alerts"] = True
+        out["suspension_unconfirmed_overdue"] = True
         if stalest is not None:  # with no ingest source configured there is nothing to be fresh or stale
             m.source_age.set(max(0.0, (now - _aware(stalest)).total_seconds()))
             out["source_freshness_p95"] = True

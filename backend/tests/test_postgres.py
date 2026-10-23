@@ -171,6 +171,53 @@ def test_access_governance_works_on_postgres_and_its_tables_are_row_level_secure
             assert (n > 0) == expect_rows, (table, tenant, n)
 
 
+def test_dual_control_for_suspending_and_signing_off_works_on_postgres(pg):
+    from datetime import timedelta
+
+    from homereach.persistence import access
+
+    from .test_metrics import sample
+
+    e = Env(url=PG_URL, metrics_token="metrics-token-for-tests")
+    e.init()
+    assert e.call("POST", "/access/subjects/coord-1/suspend", "tadmin", json={"reason": "left the team"}).status_code == 200
+    body = {"confirm_distinct_person": True}
+    assert e.call("POST", "/access/subjects/coord-1/suspend/confirm", "tadmin", json=body).status_code == 403  # the suspender
+    e.now += access.SUSPEND_CONFIRM_WITHIN + timedelta(hours=1)
+    e.app.state.measurements.refresh(force=True)
+    scraped = e.client.get("/metrics", headers={"authorization": "Bearer metrics-token-for-tests"}).text
+    assert sample(scraped, "homereach_suspensions_unconfirmed_overdue") == 1  # read per tenant under row-level security
+    assert sample(scraped, "homereach_sli_measured", sli="suspension_unconfirmed_overdue") == 1
+    report = e.call("GET", "/access/review-report", "priv").json()
+    assert report["totals"]["suspensions_unconfirmed_overdue"] == 1
+    digest = report["digest"]
+    blocked = e.call("POST", "/access/attestations", "tadmin", json={"report_digest": digest})
+    assert blocked.status_code == 409  # an overdue confirmation blocks the sign-off
+    assert e.call("POST", "/access/subjects/coord-1/suspend/confirm", "priv", json=body).status_code == 200
+
+    digest = e.call("GET", "/access/review-report", "tadmin").json()["digest"]
+    first = e.call("POST", "/access/attestations", "tadmin", json={"report_digest": digest})
+    assert first.status_code == 201 and first.json()["state"] == "pending_countersignature"
+    assert e.call("GET", "/access/review-report", "tadmin").json()["attestation"]["last_attested_at"] is None
+    digest = e.call("GET", "/access/review-report", "priv").json()["digest"]
+    done = e.call("POST", f"/access/attestations/{first.json()['id']}/countersign", "priv",
+                  json={"report_digest": digest, **body})
+    assert done.status_code == 200, done.text
+    att = e.call("GET", "/access/review-report", "tadmin").json()["attestation"]
+    assert att["last_countersigned_by"] == "priv-1" and att["overdue"] is False and att["pending"] is None
+    with e.session() as s:
+        assert e.app.state.audit_sink.verify(s) is None
+
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        with pg.begin() as c:
+            c.exec_driver_sql("SET LOCAL ROLE app_rls")
+            if tenant:
+                c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+            n = c.execute(text("SELECT count(*) FROM access_attestation WHERE countersigned_by IS NOT NULL")).scalar()
+        assert (n > 0) == expect_rows, (tenant, n)
+
+
 def test_shared_rate_limit_holds_across_instances_atomically_and_under_row_level_security(pg):
     from concurrent.futures import ThreadPoolExecutor
     from datetime import UTC, datetime
