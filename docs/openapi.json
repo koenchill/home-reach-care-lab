@@ -1988,7 +1988,38 @@
     },
     "/api/v1/identity-reviews": {
       "get": {
+        "description": "The pending reviews, oldest first. `next_cursor` is null on the last page.",
         "operationId": "list_identity_reviews_api_v1_identity_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2001,6 +2032,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Identity Reviews"
@@ -2100,6 +2141,7 @@
     },
     "/api/v1/legal-holds": {
       "get": {
+        "description": "Oldest first. `next_cursor` is null on the last page: a list is never cut short without saying so.",
         "operationId": "list_legal_holds_api_v1_legal_holds_get",
         "parameters": [
           {
@@ -2110,6 +2152,34 @@
               "default": true,
               "title": "Active Only",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
@@ -2438,6 +2508,7 @@
     },
     "/api/v1/patients/{patient_ref}/disclosures": {
       "get": {
+        "description": "Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is.",
         "operationId": "disclosures_api_v1_patients__patient_ref__disclosures_get",
         "parameters": [
           {
@@ -2447,6 +2518,34 @@
             "schema": {
               "title": "Patient Ref",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],

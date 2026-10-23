@@ -434,7 +434,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Identity Reviews */
+        /**
+         * List Identity Reviews
+         * @description The pending reviews, oldest first. `next_cursor` is null on the last page.
+         */
         get: operations["list_identity_reviews_api_v1_identity_reviews_get"];
         put?: never;
         post?: never;
@@ -485,7 +488,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Legal Holds */
+        /**
+         * List Legal Holds
+         * @description Oldest first. `next_cursor` is null on the last page: a list is never cut short without saying so.
+         */
         get: operations["list_legal_holds_api_v1_legal_holds_get"];
         put?: never;
         /**
@@ -612,7 +618,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Disclosures */
+        /**
+         * Disclosures
+         * @description Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is.
+         */
         get: operations["disclosures_api_v1_patients__patient_ref__disclosures_get"];
         put?: never;
         post?: never;
@@ -2188,7 +2197,10 @@ export interface operations {
     };
     list_identity_reviews_api_v1_identity_reviews_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2204,6 +2216,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2282,6 +2303,8 @@ export interface operations {
         parameters: {
             query?: {
                 active_only?: boolean;
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -2544,7 +2567,10 @@ export interface operations {
     };
     disclosures_api_v1_patients__patient_ref__disclosures_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
             header?: never;
             path: {
                 patient_ref: string;
