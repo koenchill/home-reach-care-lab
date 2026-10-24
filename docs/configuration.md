@@ -78,10 +78,11 @@ and show "set up incorrectly" on the sign-in page; the cause is named in the bui
 
 Back-channel logout is the provider calling the API, not the browser calling the provider, so it is not a `connect-src` entry. The address has to be reachable by the provider, which is hosting (H2.1). A logout that names a session (`sid`) ends that session only, and only if the access token also carries `sid`. A logout that names only the subject ends every session for that person. It needs `HOMEREACH_OIDC_CLIENT_ID`. Staff sign-out does not: the browser posts the access token to `POST /api/v1/session/end` (same origin as the rest of the API) and then drops it. That ends the token on every instance, and the provider session when the token carries `sid`. Quiet renewal posts `{"scope":"token"}` with the access token it is replacing, which ends that token only and leaves the session. A token with neither `jti` nor `sid` cannot be named and keeps working until it expires. The call waits at most 3 seconds, and a refusal does not stop sign-out. The development token is ended only on the process that received the call.
 
+The built staff page carries a Content-Security-Policy (`frontend/src/auth/csp.ts`): scripts, styles and connections stay on this origin, and `connect-src` also allows the origins of `VITE_OIDC_TOKEN_URL` and `VITE_OIDC_REVOCATION_URL` when those are https, or http on localhost. The authorize and logout addresses are navigations, not connections, so they are not listed. A meta tag cannot set `frame-ancestors`; `vite preview` sends it as a header, and a real host has to as well (OPS-8). The development server does not apply the policy, because Vite's own client would violate it. The policy is fixed at build time.
+
 The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
 nonce, return path) across the redirect to the provider: no token, no clinical or personal data. It is removed when the provider
-sends the user back and expires after ten minutes. If a deployment adds a Content-Security-Policy, `connect-src` must include the
-token URL's origin and, when set, the revocation URL's origin.
+sends the user back and expires after ten minutes. The built page's `connect-src` already includes those origins; a host that replaces the policy has to keep them.
 
 ## Request limits and browser access
 

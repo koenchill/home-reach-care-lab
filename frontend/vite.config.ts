@@ -1,9 +1,33 @@
 /// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
+import { contentSecurityPolicy } from "./src/auth/csp.ts";
 
-export default defineConfig({
-  plugins: [react()],
+/** Applied to the production build and to `vite preview`. Not the dev server: Vite's client needs a websocket. */
+function staffCsp(env: Record<string, string>): Plugin {
+  const header = contentSecurityPolicy(env, "header");
+  const meta = contentSecurityPolicy(env, "meta");
+  return {
+    name: "staff-csp",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, ctx) {
+        if (ctx.server) return html;
+        const tag = `    <meta http-equiv="Content-Security-Policy" content="${meta}" />`;
+        return html.replace("</head>", `${tag}\n  </head>`);
+      },
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((_req, res, next) => {
+        res.setHeader("Content-Security-Policy", header);
+        next();
+      });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), staffCsp(loadEnv(mode, process.cwd(), "VITE_"))],
   server: {
     port: 5173,
     // Development only: the API is served by the backend; the browser never talks to another origin.
@@ -16,4 +40,4 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     css: false,
   },
-});
+}));

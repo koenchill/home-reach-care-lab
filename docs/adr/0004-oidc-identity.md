@@ -78,8 +78,10 @@ so quiet renewal has a refresh token. **No tenant id exists, and this paper does
   after the interactive sign-in, so a device left open does not stay signed in for ever. Suspension still takes effect on the next
   request, because the API checks it on every request whatever the token. What this costs: while the page is open, a script running
   in it (cross-site scripting) could read the refresh token and use it elsewhere until it is rotated or revoked, which a lone access
-  token would not allow. Mitigations are rotation at the provider, the cap, the lint rule against browser storage, and a strict
-  Content-Security-Policy at the edge (`configuration.md`), none of which this code can enforce. **Sign-out revokes the refresh token when
+  token would not allow. Mitigations are rotation at the provider, the cap, the lint rule against browser storage, and a Content-Security-Policy on the
+  built page (`configuration.md`): scripts and connections stay on this origin, plus the token and revocation origins named at
+  build time. The development server does not apply it. `frame-ancestors` cannot be set from the page, so that part is still the
+  host (OPS-8). **Sign-out revokes the refresh token when
   `VITE_OIDC_REVOCATION_URL` is set** (RFC 7009, public client, 3 second limit; a failure still signs the person out). With it unset, the
   token is only dropped locally. The provider's logout address ends its session where it supports that. Entra ID publishes the revocation
   address in its discovery document (`scripts/check_oidc_provider.py` copies it into the candidate settings).
