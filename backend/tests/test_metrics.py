@@ -162,7 +162,8 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     measured = {s.name: sample(text, "homereach_sli_measured", sli=s.name) for s in SLIS}
     assert set(measured) == {s.name for s in SLIS}
     assert measured["api_availability"] == measured["api_latency_p95"] == 1
-    assert measured["queue_lag"] == measured["outbox_dead"] == measured["unreconciled_reservations"] == 1
+    assert measured["queue_lag"] == measured["outbox_dead"] == measured["unreconciled_reservations"] == measured["identity_review_overdue"] == 1
+    assert sample(text, "homereach_identity_reviews_overdue") == 0
     assert sample(text, "homereach_outbox_events", status="dead") == 0
     assert sample(text, "homereach_queue_oldest_age_seconds") == 0 and sample(text, "homereach_unreconciled_reservations") == 0
     assert measured["audit_chain_integrity"] == 1 and sample(text, "homereach_audit_chain_failures") == 0  # an empty chain verifies
@@ -218,6 +219,21 @@ def test_queue_reconciliation_and_source_gauges_report_real_ages(env):
     assert sample(text, "homereach_sli_measured", sli="source_freshness_p95") == 1
 
 
+def test_a_pending_identity_review_older_than_a_day_is_counted_and_a_decided_one_is_not(env):
+    booked_appointment(env)
+    with env.session() as s:
+        s.add(M.IdentityReview(id="ir-old", tenant_id="t1", referral_id="S-101", candidate_patient_ref="p", identifier_token="i",
+                               demographic_token="d", reason="possible_duplicate", status="pending", created_at=NOW - timedelta(hours=25)))
+        s.add(M.IdentityReview(id="ir-new", tenant_id="t1", referral_id="S-101", candidate_patient_ref="p2", identifier_token="i2",
+                               demographic_token="d2", reason="possible_duplicate", status="pending", created_at=NOW - timedelta(hours=2)))
+        s.add(M.IdentityReview(id="ir-done", tenant_id="t1", referral_id="S-101", candidate_patient_ref="p3", identifier_token="i3",
+                               demographic_token="d3", reason="possible_duplicate", status="linked", created_at=NOW - timedelta(days=3)))
+        s.commit()
+    text = scrape(env)
+    assert sample(text, "homereach_identity_reviews_overdue") == 1
+    assert sample(text, "homereach_sli_measured", sli="identity_review_overdue") == 1
+
+
 def test_a_recent_unresolved_appointment_is_not_yet_counted(env):
     appt = booked_appointment(env)
     with env.session() as s:
@@ -241,6 +257,8 @@ def test_a_database_failure_leaves_gauges_absent_not_zero(env):
     assert sample(text, "homereach_unreconciled_reservations") is None
     assert sample(text, "homereach_sli_measured", sli="queue_lag") == 0
     assert sample(text, "homereach_sli_measured", sli="outbox_dead") == 0
+    assert sample(text, "homereach_sli_measured", sli="identity_review_overdue") == 0
+    assert sample(text, "homereach_identity_reviews_overdue") is None
     assert sample(text, "homereach_outbox_events", status="dead") is None
     assert sample(text, "homereach_sli_measured", sli="unreconciled_reservations") == 0
     assert sample(text, "homereach_sli_measured", sli="api_availability") == 1  # this process is answering
