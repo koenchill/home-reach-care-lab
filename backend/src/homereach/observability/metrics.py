@@ -221,6 +221,8 @@ class AppMetrics:
             buckets=LOCK_WAIT_BUCKETS)
         self.suspension_unconfirmed = r.gauge("homereach_suspensions_unconfirmed_overdue",
                                               "Suspensions that nobody in the other access role confirmed within 72 hours (all tenants).")
+        self.countersign_lapsed = r.gauge("homereach_countersignatures_lapsed",
+                                          "Access-review sign-offs that needed the other role and were neither countersigned nor withdrawn within 7 days (all tenants).")
         self.safety_overdue = r.gauge("homereach_safety_alerts_overdue",
                                       "Missed check-out alerts not acknowledged within the primary window, including visits past that "
                                       "point that nobody has looked at yet (all tenants).")
@@ -235,6 +237,9 @@ class AppMetrics:
         self.outbox = r.gauge("homereach_outbox_events", "Outbox events by status (all tenants).", ("status",))
         self.unreconciled = r.gauge("homereach_unreconciled_reservations",
                                     "Appointments left unresolved for more than an hour (all tenants).")
+        self.identity_reviews_overdue = r.gauge(
+            "homereach_identity_reviews_overdue",
+            "Identity reviews still pending more than 24 hours after they opened (all tenants). A working reading of the daily step, not a legal deadline.")
         self.source_age = r.gauge("homereach_source_age_seconds",
                                   "Age of the least recently updated ingest cursor (all tenants and sources); the worst case, stricter than p95.")
         self.psi_max = r.gauge("homereach_model_input_psi_max", "Largest PSI over the model's input features and score, recent vs baseline.")

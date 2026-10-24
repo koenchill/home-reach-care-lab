@@ -459,6 +459,17 @@ def effective_at(a: M.AccessAttestation) -> datetime | None:
     return a.countersigned_at if a.countersign_required else a.attested_at
 
 
+def lapsed_countersignatures(session: Session, tenant: str, now: datetime) -> int:
+    """Sign-offs that needed the other role and were neither countersigned nor withdrawn before the 7 days ran out.
+
+    One still inside the window is not counted: it can still be signed. A row from before dual control is not counted.
+    """
+    return session.execute(select(func.count()).select_from(M.AccessAttestation).where(
+        M.AccessAttestation.tenant_id == tenant, M.AccessAttestation.countersign_required.is_(True),
+        M.AccessAttestation.countersigned_at.is_(None), M.AccessAttestation.withdrawn_at.is_(None),
+        M.AccessAttestation.attested_at < now - COUNTERSIGN_VALID)).scalar_one()
+
+
 def attestation_state(a: M.AccessAttestation, now: datetime) -> str:
     if not a.countersign_required:
         return "signed"  # one person, before dual control: counted as it always was

@@ -81,6 +81,5 @@ configuration, not the checks).
 
 - Behaviour under real users, real devices or a real provider outage beyond the 30-second block in 2.6.
 - A live provider calling back-channel logout, until row 3.4 is run against that provider. The route itself is built.
-- A strict Content-Security-Policy at the edge, which limits how a script could read the in-memory refresh token. Check it separately
-  where the edge is configured (`../configuration.md`).
+- `frame-ancestors` on the staff page. The built page sets the rest of the Content-Security-Policy (scripts and connections). A meta tag cannot set `frame-ancestors`; check that the host sends it (`../configuration.md`).
 - Anything about usability with the real reviewers (GOV-*).

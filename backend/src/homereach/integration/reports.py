@@ -19,6 +19,15 @@ from homereach.persistence.models import (
 )
 
 UNRESOLVED_SLA = timedelta(days=2)  # matches the appointment `raise_exception` SLA in the transition matrix
+# Working reading of "decide each pending review" in the daily reconciliation runbook. Not a legal deadline, and not reviewed.
+IDENTITY_REVIEW_OVERDUE = timedelta(hours=24)
+
+
+def overdue_identity_reviews(session: Session, tenant_id: str, now: datetime) -> int:
+    """Pending reviews older than the working daily step. A review that has been decided is not counted, however old it is."""
+    return int(session.execute(select(func.count()).select_from(IdentityReview).where(
+        IdentityReview.tenant_id == tenant_id, IdentityReview.status == "pending",
+        IdentityReview.created_at < now - IDENTITY_REVIEW_OVERDUE)).scalar_one())
 
 
 def _counts(session: Session, col, *where) -> dict[str, int]:

@@ -12,6 +12,9 @@ Status: **draft, unapproved.** Owner: reconciliation owner (named by operations;
 
 1. `GET /api/v1/reconciliation/report`: compare counts with the source owner's counts. A mismatch is a finding, not a rounding issue.
 2. `GET /api/v1/identity-reviews`: decide each pending review with a rationale (`POST /api/v1/identity-reviews/{id}/decision`).
+   A review still pending 24 hours after it opened raises `IdentityReviewOverdue` (a ticket). Twenty-four hours is the working
+   reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it. There is no screen for the
+   queue yet; this is the API.
 3. List appointments in `pending` or `unresolved`. For each, ask the source system and record the outcome
    (`POST /api/v1/appointments/{id}/resolve`). Never retry a timed-out write without its original idempotency key.
 4. Quarantined inbound events (same version, different content): the source owner explains; do not edit stored events.

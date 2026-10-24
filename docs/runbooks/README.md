@@ -9,7 +9,7 @@ exercised against a real environment.
 | [breach-response.md](breach-response.md) | Suspected exposure of protected data | #8 |
 | [downtime.md](downtime.md) | Application unavailable; paper/phone fallback and back-entry | #10, #22 |
 | [lone-worker.md](lone-worker.md) | Missed safety check-in escalation | #10, #39 |
-| [reconciliation.md](reconciliation.md) | Counts mismatch, pending bookings, identity reviews | #24, #33 |
+| [reconciliation.md](reconciliation.md) | Counts mismatch, pending bookings, identity reviews. Alert `IdentityReviewOverdue` (pending more than 24 hours) | #24, #33 |
 | [backup-restore.md](backup-restore.md) | Restore, recovery fencing, RPO/RTO | #22, #41 |
 | [key-rotation.md](key-rotation.md) | Planned and emergency rotation of signing keys | #43 |
 | [model-rollback.md](model-rollback.md) | Turn scoring off or back to shadow | #18, #37 |
@@ -28,5 +28,6 @@ exercised against a real environment.
 The machine-readable version of the degraded-mode table is served at `GET /api/v1/system/degraded-modes` and generated from
 `backend/src/homereach/domain/degraded.py`; a test fails if any dependency lacks a complete entry.
 
-All role names below are placeholders for accountable roles, not people. Real contacts, on-call rotas, and regulatory
-deadlines must be filled in by the owner and checked by compliance/legal (H0.2, H0.3).
+All role names below are placeholders for accountable roles, not people. The federal breach-notification floors are recorded as
+unreviewed working rules in `../governance/owner-decisions.md`. A named incident owner, any shorter state or contract clock, and the
+on-call rota are still open (H0.3). Compliance/legal still has to review them.

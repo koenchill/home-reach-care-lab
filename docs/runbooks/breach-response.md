@@ -1,7 +1,8 @@
 # Runbook: suspected exposure of protected data
 
-Status: **draft, unapproved.** Owner: privacy/security lead (H0.3). Notification duties and deadlines depend on the
-jurisdiction, contracts and BAAs and **must be set by compliance/legal**; this runbook does not assert any deadline.
+Status: **draft, unapproved.** The incident owner is not named (H0.3). The federal notification floors are recorded as unreviewed
+working rules in `../governance/owner-decisions.md`. A privacy officer has not reviewed them. A state or a contract can be shorter.
+This runbook does not decide that any event is a breach, and the service does not send these notices.
 
 ## Detect
 
@@ -24,8 +25,21 @@ redaction-test failures in CI, secrets scan failure in `repo-hygiene`.
 
 ## Notify
 
-Compliance/legal decides whether, whom and when to notify (patients, partner/covered entity, regulators, subprocessors per
-`../governance/subprocessors.md`). Information-blocking and patient-rights obligations are reviewed at the same time.
+The working rules, until a privacy officer reviews them (`../governance/owner-decisions.md`):
+
+- Individuals: without unreasonable delay, and no later than 60 calendar days after discovery (45 CFR 164.404).
+- Media: if more than 500 residents of one state or jurisdiction are affected, on that same clock (45 CFR 164.406). Five hundred
+  exactly does not, by itself, require media notice.
+- The Secretary of Health and Human Services: if 500 or more individuals, at the same time as the notice to individuals
+  (45 CFR 164.408(b)); if fewer than 500, no later than 60 calendar days after the end of the calendar year (45 CFR 164.408(c)).
+- A business associate tells the covered entity no later than 60 calendar days after discovery (45 CFR 164.410).
+- Notice waits when a law-enforcement official says it would impede an investigation (45 CFR 164.412). The regulation does not set
+  how long that delay lasts.
+
+Compliance/legal still decides whether a particular event is a breach, whom to notify, and whether a shorter clock applies
+(patients, partner or covered entity, regulators, subprocessors per `../governance/subprocessors.md`). This project is not a covered
+entity or a business associate, holds no protected data, and has sent no notice. Information-blocking and patient-rights obligations
+are reviewed at the same time.
 
 ## Recover and learn
 
