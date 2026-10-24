@@ -28,5 +28,6 @@ exercised against a real environment.
 The machine-readable version of the degraded-mode table is served at `GET /api/v1/system/degraded-modes` and generated from
 `backend/src/homereach/domain/degraded.py`; a test fails if any dependency lacks a complete entry.
 
-All role names below are placeholders for accountable roles, not people. Real contacts, on-call rotas, and regulatory
-deadlines must be filled in by the owner and checked by compliance/legal (H0.2, H0.3).
+All role names below are placeholders for accountable roles, not people. The federal breach-notification floors are recorded as
+unreviewed working rules in `../governance/owner-decisions.md`. A named incident owner, any shorter state or contract clock, and the
+on-call rota are still open (H0.3). Compliance/legal still has to review them.
