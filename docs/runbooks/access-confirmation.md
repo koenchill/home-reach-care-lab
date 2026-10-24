@@ -34,7 +34,8 @@ within 72 hours, target 0. Alert: `SuspensionUnconfirmed` (ticket, after an hour
 ## When a sign-off is waiting
 
 The report shows `attestation.pending` with who signed, until when, and which role is needed. After 7 days it lapses and is shown as
-expired; start again. A second signer who disagrees withdraws it. Nothing counted, so nothing is undone.
+expired; start again. A second signer who disagrees withdraws it. A lapsed sign-off raises `CountersignLapsed` (a ticket). The 7 days
+are the existing working rule. A sign-off still inside that window is not counted, and neither is one that was countersigned or withdrawn.
 
 ## Not covered
 
