@@ -59,6 +59,19 @@ def test_breach_notification_floors_are_recorded_and_the_gate_stays_open():
     assert "sent no notice" in runbook or "No notice has been sent" in decisions
 
 
+def test_traceability_does_not_repeat_gaps_that_have_been_closed_in_code():
+    """Items 2 and 3 used to say no period was set and epoch fencing was only an operator step. Both are out of date."""
+    text = (ROOT / "docs" / "traceability.md").read_text(encoding="utf-8")
+    gates = (ROOT / "docs" / "human-gates.md").read_text(encoding="utf-8")
+    assert "no retention period is set" not in text
+    assert "not automatic" not in text
+    assert "2192" in text and "working periods" in text
+    assert "detected automatically" in text and "RecoveryEpochBehind" in text
+    assert "H2.2" in text
+    assert re.search(r"^\| H0\.2 \|.*\| Open \|$", gates, re.M)
+    assert re.search(r"^\| H2\.2 \|.*\| Open \|$", gates, re.M)
+
+
 def test_the_release_procedure_points_at_documents_that_exist():
     for rel in re.findall(r"`((?:runbooks|governance)/[\w-]+\.md|configuration\.md|human-gates\.md|repo-settings\.md)`", RELEASES):
         candidates = [ROOT / "docs" / rel, ROOT / "docs" / "governance" / rel]
