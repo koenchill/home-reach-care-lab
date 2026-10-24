@@ -34,7 +34,8 @@ from .access_routes import router as access_router
 from .admission import AdmissionMiddleware
 from .auth import HmacIdentity, IdentityProvider
 from .guards import GuardMiddleware, RateLimiter, envelope
-from .oidc import identity_from_settings
+from .oidc import OidcIdentity, identity_from_settings
+from .oidc_routes import router as oidc_router
 from .routes import router
 from .safety_routes import router as safety_router
 from .scoring_routes import internal_router
@@ -103,6 +104,15 @@ def create_app(
         st.model = load_model(settings.registry_dir, st.clock(), settings.env, st.keys["artifact"])
 
     st.metrics = AppMetrics()
+    if isinstance(st.identity, OidcIdentity):
+        st.identity.on_rejection = lambda reason: st.metrics.identity_rejections.inc(reason=reason)
+
+    def _chain_lock_wait(seconds: float, timed_out: bool) -> None:
+        st.metrics.chain_lock_wait.observe(seconds)
+        if timed_out:
+            st.metrics.chain_lock_timeouts.inc()
+
+    st.audit_sink.watch_lock_waits(_chain_lock_wait)  # this process only; a job uses its own sink and is not counted here
     st.measurements = Measurements(st)
     configure_logging(settings.effective_log_format)
     # Innermost, so a refusal still gets the guards' headers and request id. Waiting requests hold nothing: no connection, no thread.
@@ -110,6 +120,7 @@ def create_app(
     app.add_middleware(GuardMiddleware, settings=settings)
     app.add_middleware(TelemetryMiddleware, metrics=st.metrics)  # added last, so outermost: it sees what the guards reject
     app.include_router(router)
+    app.include_router(oidc_router)
     app.include_router(access_router)
     app.include_router(safety_router)
     app.include_router(scoring_router)

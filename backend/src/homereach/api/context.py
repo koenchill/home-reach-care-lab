@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,11 +14,13 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.persistence import access
+from homereach.persistence import access, revocation
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
 from homereach.persistence.models import IdempotencyReceipt
 from homereach.policy import Decision, Principal, Resource, authorize
+
+from .oidc import OidcIdentity
 
 KEY_RE = re.compile(r"^[A-Za-z0-9-]{12,80}$")
 READ_ACTIONS_AUDITED_AS_EXPORT = {"export.downtime_schedule"}
@@ -116,4 +118,20 @@ def open_ctx(request: Request) -> Iterator[Ctx]:
     with tenant_session(st.session_factory, principal.tenant_id) as s:
         # Register the subject, apply a local suspension and attach any break-glass grant in force (ID-4).
         principal = access.enrich(s, st.audit_sink, principal, now, corr)
+        if _ended_at_provider(st, principal, s, now):
+            principal = replace(principal, session_revoked=True)
+        if isinstance(st.identity, OidcIdentity):
+            # One outcome per verified token: a session that was ended is not counted as accepted.
+            st.metrics.identity_authentications.inc(result="revoked" if principal.session_revoked else "accepted")
         yield Ctx(request, s, principal, now, corr)
+
+
+def _ended_at_provider(st: Any, principal: Principal, session: Session, now: datetime) -> bool:
+    """Whether this OIDC session or access token was ended (back-channel logout or staff sign-out).
+
+    Looked up for every human OIDC token, including when back-channel logout is off, because sign-out writes the same
+    table. The development token does not consult it. The row is deployment-wide: the same session is ended on every instance.
+    """
+    if principal.kind != "human" or not isinstance(st.identity, OidcIdentity):
+        return False
+    return revocation.blocks(session, principal.subject, principal.idp_sid, now, principal.idp_jti)

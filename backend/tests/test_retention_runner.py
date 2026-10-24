@@ -146,6 +146,71 @@ def test_the_claim_can_come_from_a_file_and_a_missing_file_is_an_error(env: Env,
     assert err2.getvalue().startswith("error:")
 
 
+def test_a_finished_run_is_stored_and_a_refusal_replaces_it_until_another_run_finishes(env: Env, cli):
+    from homereach.retention.outcome import key_for
+
+    def stored() -> tuple[int, str] | None:
+        with env.session() as s:
+            row = s.get(M.SystemState, key_for(TENANT))
+            return None if row is None else (row.value, row.updated_by)
+
+    code, _, err = cli()
+    assert code == 0 and err == "" and stored() == (1, TENANT)
+    code, _, err = cli("--execute", "--approval-ref", "CHG-1234", claim="not-a-claim")
+    assert code == 1 and err.startswith("refused:") and "not stored" not in err and stored() == (0, TENANT)
+    assert cli()[0] == 0 and stored() == (1, TENANT)
+
+
+def test_tenants_are_counted_apart_and_a_later_success_clears_only_its_own(env: Env):
+    from homereach.retention.outcome import failed_tenants, record
+
+    with env.session() as s:
+        record(s, TENANT, ok=False, now=NOW)
+        record(s, "t-other", ok=True, now=NOW)
+        s.commit()
+        assert failed_tenants(s) == 1
+        record(s, TENANT, ok=True, now=NOW)
+        s.commit()
+        assert failed_tenants(s) == 0
+
+
+def test_a_run_whose_outcome_cannot_be_stored_still_reports_its_own_result(env: Env, cli, monkeypatch: pytest.MonkeyPatch):
+    import homereach.retention.outcome as outcome
+
+    monkeypatch.setattr(outcome, "remember", lambda *a, **k: False)
+    code, out, err = cli()
+    assert code == 0 and json.loads(out)["mode"] == "dry_run" and "not stored" in err
+    code, out, err = cli("--execute", "--approval-ref", "CHG-1234", claim="not-a-claim")
+    assert code == 1 and out == "" and err.startswith("refused:") and "not stored" in err
+
+
+def test_a_failed_run_is_counted_in_the_metrics_and_an_unreadable_table_is_not_a_zero(env: Env, monkeypatch: pytest.MonkeyPatch):
+    from homereach.retention import outcome
+    from homereach.retention.outcome import record
+
+    from .test_metrics import sample
+
+    clock = {"t": 0.0}
+    env.app.state.measurements._mono = lambda: clock["t"]
+
+    def scrape() -> str:
+        clock["t"] += 31  # the gauges are cached; each call here is a fresh read
+        return env.app.state.measurements.scrape()
+
+    text = scrape()
+    assert sample(text, "homereach_retention_runs_failed") == 0
+    assert sample(text, "homereach_sli_measured", sli="retention_run_failed") == 1
+    with env.session() as s:
+        record(s, TENANT, ok=False, now=NOW)
+        s.commit()
+    text = scrape()
+    assert sample(text, "homereach_retention_runs_failed") == 1 and "t1" not in text  # a count, never the tenant id
+    monkeypatch.setattr(outcome, "failed_tenants", lambda _s: (_ for _ in ()).throw(RuntimeError("down")))
+    text = scrape()
+    assert sample(text, "homereach_retention_runs_failed") is None
+    assert sample(text, "homereach_sli_measured", sli="retention_run_failed") == 0
+
+
 def test_missing_arguments_are_misuse():
     assert runner.main(["--tenant", TENANT], out=io.StringIO(), err=io.StringIO()) == 2
 

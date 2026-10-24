@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createClient, type Client } from "../api/client";
 import { pendingStore } from "../auth/pending";
-import { beginSignIn, completeSignIn, logoutLocation, readCallback, readConfig, RenewError, renewSession, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
+import { beginSignIn, completeSignIn, endApiSession, logoutLocation, readCallback, readConfig, RenewError, renewSession, revokeRefreshToken, SignInError, type OidcConfig, type SignInFailure } from "../auth/oidc";
 import { OfflineQueue } from "../offline/queue";
 
 export type SignInProblem = SignInFailure | "unexpected";
@@ -138,8 +138,12 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
         const held = vault.refresh();
         if (!held || gen !== generation.current) return;
         try {
+          const previous = vault.get();
           const r = await renewSession(config, held, doFetch);
           if (gen !== generation.current) return; // signed out (or signed in again) while the request was out
+          // Retire the access token just replaced, and only that token, so a copy of it stops working and this session does not.
+          if (previous && previous !== r.accessToken) await endApiSession(previous, doFetch, "token");
+          if (gen !== generation.current) return;
           acceptRef.current?.(r.accessToken, r.expiresInSeconds, r.refreshToken ?? held, true);
         } catch (e) {
           if (gen !== generation.current) return;
@@ -199,9 +203,21 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
 
   const value = useMemo<SessionValue>(() => {
     const signOut = () => {
-      clear();
-      const away = config ? logoutLocation(config) : null;
-      if (away) navigate(away);
+      const access = vault.get();
+      const refresh = vault.refresh();
+      clear(); // drops both tokens before either request, so a slow answer cannot keep the session alive
+      const go = () => {
+        const away = config ? logoutLocation(config) : null;
+        if (away) navigate(away);
+      };
+      const afterApi = () => {
+        if (config?.revocationUrl && refresh) void revokeRefreshToken(config, refresh, doFetch).finally(go);
+        else go();
+      };
+      // End the access token at the API before leaving for the provider, so a copy of it stops working. A refusal or a
+      // timeout does not stop sign-out. The snapshot is the only copy still held, and only for this one request.
+      if (access) void endApiSession(access, doFetch).finally(afterApi);
+      else afterApi();
     };
     const signIn = (token: string) => accept(token);
     const startSso = () => {
@@ -213,7 +229,7 @@ export function SessionProvider({ children, fetchImpl, oidc, devTokenSignIn = im
       signedIn, expiresAt, renews, client, offline, signIn, signOut, devTokenSignIn,
       ssoConfigured: config !== null, ssoSettingsProblem: settingsProblem, startSso, completing, problem,
     };
-  }, [client, offline, signedIn, expiresAt, renews, clear, accept, config, settingsProblem, navigate, devTokenSignIn, completing, problem]);
+  }, [client, offline, signedIn, expiresAt, renews, vault, clear, accept, config, settingsProblem, navigate, doFetch, devTokenSignIn, completing, problem]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -15,9 +15,52 @@ export interface paths {
         put?: never;
         /**
          * Attest Review
-         * @description Sign off the report that was read (by its digest). Refused if the report changed since, or while a break-glass review is overdue.
+         * @description First signature on the report that was read (by its digest). It does not yet count: someone in the other access role who is
+         *     not you must read the report and countersign within seven days. Refused if the report changed since you read it, while a
+         *     break-glass review or a suspension confirmation is overdue, or while another sign-off is waiting.
          */
         post: operations["attest_review_api_v1_access_attestations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/attestations/{attestation_id}/countersign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Countersign Attestation
+         * @description Second signature, by someone in the other access role. You sign the digest of the report you read; the first signer's digest
+         *     is kept beside it. Only this makes the sign-off count.
+         */
+        post: operations["countersign_attestation_api_v1_access_attestations__attestation_id__countersign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/attestations/{attestation_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw Attestation
+         * @description Withdraw a sign-off that is waiting for its countersignature. Either access administrator can.
+         */
+        post: operations["withdraw_attestation_api_v1_access_attestations__attestation_id__withdraw_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -180,6 +223,27 @@ export interface paths {
          * @description Deny one subject in this tenant at once, ending any emergency access they hold. The identity provider must also be updated.
          */
         post: operations["suspend_subject_api_v1_access_subjects__subject__suspend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/subjects/{subject}/suspend/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Suspension
+         * @description Second person for a suspension that already took effect: someone in the other access role, not the person who suspended.
+         *     Late is allowed and recorded as late. To disagree, use the restore steps (which take two administrators).
+         */
+        post: operations["confirm_suspension_api_v1_access_subjects__subject__suspend_confirm_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -611,6 +675,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oidc/backchannel-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backchannel Logout */
+        post: operations["backchannel_logout_api_v1_oidc_backchannel_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/patients/{patient_ref}/disclosures": {
         parameters: {
             query?: never;
@@ -859,6 +940,30 @@ export interface paths {
         put?: never;
         /** Create Proposals */
         post: operations["create_proposals_api_v1_schedule_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Session
+         * @description The browser calls this while it still holds the access token.
+         *
+         *     Sign-out sends no body and ends the provider session when the token names one. Renewal sends `{"scope":"token"}` and
+         *     ends only this access token, so the replacement token in the same session keeps working. Does not go through the role
+         *     matrix. A repeat does not write the audit chain again. The token, its id and the session id are not logged or returned.
+         */
+        post: operations["end_session_api_v1_session_end_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1140,8 +1245,48 @@ export interface components {
             /** Rationale */
             rationale: string;
         };
+        /** CountersignIn */
+        CountersignIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Confirm Distinct Person
+             * @description Must be true: you state that you are a different person from the one who started this, not a second account of theirs. The service cannot tell, so the statement is recorded.
+             * @constant
+             */
+            confirm_distinct_person: true;
+            /**
+             * Report Digest
+             * @description The `digest` of the report you read (not the first signer's).
+             */
+            report_digest: string;
+        };
+        /** DistinctPerson */
+        DistinctPerson: {
+            /**
+             * Confirm Distinct Person
+             * @description Must be true: you state that you are a different person from the one who started this, not a second account of theirs. The service cannot tell, so the statement is recorded.
+             * @constant
+             */
+            confirm_distinct_person: true;
+        };
         /** EmptyIn */
         EmptyIn: Record<string, never>;
+        /**
+         * EndIn
+         * @description `session` (the default, and what an empty body means) ends this provider session. `token` ends only this access token.
+         */
+        EndIn: {
+            /**
+             * Scope
+             * @default session
+             * @enum {string}
+             */
+            scope: "session" | "token";
+        };
         /** ExperimentIn */
         ExperimentIn: {
             /**
@@ -1436,6 +1581,76 @@ export interface operations {
             };
         };
     };
+    countersign_attestation_api_v1_access_attestations__attestation_id__countersign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attestation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CountersignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_attestation_api_v1_access_attestations__attestation_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attestation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     take_break_glass_api_v1_access_break_glass_post: {
         parameters: {
             query?: never;
@@ -1685,6 +1900,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SuspendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_suspension_api_v1_access_subjects__subject__suspend_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DistinctPerson"];
             };
         };
         responses: {
@@ -2565,6 +2817,44 @@ export interface operations {
             };
         };
     };
+    backchannel_logout_api_v1_oidc_backchannel_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The session is ended. Empty body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The logout token was rejected. The body does not say why. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Back-channel logout is off (no client id, or identity is not oidc). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     disclosures_api_v1_patients__patient_ref__disclosures_get: {
         parameters: {
             query?: {
@@ -3029,6 +3319,49 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    end_session_api_v1_session_end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Ended. Empty body. A token that was already ended answers the same. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No acceptable access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a person can end their session. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body was not a scope of session or token. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

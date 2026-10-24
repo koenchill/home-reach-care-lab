@@ -171,6 +171,53 @@ def test_access_governance_works_on_postgres_and_its_tables_are_row_level_secure
             assert (n > 0) == expect_rows, (table, tenant, n)
 
 
+def test_dual_control_for_suspending_and_signing_off_works_on_postgres(pg):
+    from datetime import timedelta
+
+    from homereach.persistence import access
+
+    from .test_metrics import sample
+
+    e = Env(url=PG_URL, metrics_token="metrics-token-for-tests")
+    e.init()
+    assert e.call("POST", "/access/subjects/coord-1/suspend", "tadmin", json={"reason": "left the team"}).status_code == 200
+    body = {"confirm_distinct_person": True}
+    assert e.call("POST", "/access/subjects/coord-1/suspend/confirm", "tadmin", json=body).status_code == 403  # the suspender
+    e.now += access.SUSPEND_CONFIRM_WITHIN + timedelta(hours=1)
+    e.app.state.measurements.refresh(force=True)
+    scraped = e.client.get("/metrics", headers={"authorization": "Bearer metrics-token-for-tests"}).text
+    assert sample(scraped, "homereach_suspensions_unconfirmed_overdue") == 1  # read per tenant under row-level security
+    assert sample(scraped, "homereach_sli_measured", sli="suspension_unconfirmed_overdue") == 1
+    report = e.call("GET", "/access/review-report", "priv").json()
+    assert report["totals"]["suspensions_unconfirmed_overdue"] == 1
+    digest = report["digest"]
+    blocked = e.call("POST", "/access/attestations", "tadmin", json={"report_digest": digest})
+    assert blocked.status_code == 409  # an overdue confirmation blocks the sign-off
+    assert e.call("POST", "/access/subjects/coord-1/suspend/confirm", "priv", json=body).status_code == 200
+
+    digest = e.call("GET", "/access/review-report", "tadmin").json()["digest"]
+    first = e.call("POST", "/access/attestations", "tadmin", json={"report_digest": digest})
+    assert first.status_code == 201 and first.json()["state"] == "pending_countersignature"
+    assert e.call("GET", "/access/review-report", "tadmin").json()["attestation"]["last_attested_at"] is None
+    digest = e.call("GET", "/access/review-report", "priv").json()["digest"]
+    done = e.call("POST", f"/access/attestations/{first.json()['id']}/countersign", "priv",
+                  json={"report_digest": digest, **body})
+    assert done.status_code == 200, done.text
+    att = e.call("GET", "/access/review-report", "tadmin").json()["attestation"]
+    assert att["last_countersigned_by"] == "priv-1" and att["overdue"] is False and att["pending"] is None
+    with e.session() as s:
+        assert e.app.state.audit_sink.verify(s) is None
+
+    _app_role(pg)
+    for tenant, expect_rows in (("t1", True), ("t2", False), (None, False)):
+        with pg.begin() as c:
+            c.exec_driver_sql("SET LOCAL ROLE app_rls")
+            if tenant:
+                c.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant}', true)")
+            n = c.execute(text("SELECT count(*) FROM access_attestation WHERE countersigned_by IS NOT NULL")).scalar()
+        assert (n > 0) == expect_rows, (tenant, n)
+
+
 def test_shared_rate_limit_holds_across_instances_atomically_and_under_row_level_security(pg):
     from concurrent.futures import ThreadPoolExecutor
     from datetime import UTC, datetime
@@ -249,6 +296,47 @@ def test_recovery_epoch_advances_on_postgres_and_is_not_a_tenant_table(pg):
             "SELECT column_name FROM information_schema.columns WHERE table_name='system_state'")}
         assert "tenant_id" not in cols
         assert c.exec_driver_sql("SELECT value FROM system_state WHERE key='recovery_epoch'").scalar() == 1
+
+
+def test_session_revocation_is_deployment_wide_and_not_row_level_secured(pg):
+    with pg.connect() as c:
+        row = c.exec_driver_sql(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname='session_revocation'").one()
+        cols = {name for (name,) in c.exec_driver_sql(
+            "SELECT column_name FROM information_schema.columns WHERE table_name='session_revocation'")}
+    assert row == (False, False)
+    assert "tenant_id" not in cols and {"kind", "value", "expires_at"} <= cols
+
+
+def test_scheduled_full_audit_pass_stores_its_result_and_the_scrape_starts_from_it_on_postgres(pg):
+    from homereach.audit import fullpass
+
+    from .test_metrics import sample
+
+    e = Env(url=PG_URL, metrics_token="metrics-token-for-tests", audit_full_pass="job")
+    e.init()
+    assert e.book("S-101", e.first_slot("S-101", "C-1")).status_code == 202
+    auth = {"authorization": "Bearer metrics-token-for-tests"}
+
+    def scrape() -> str:
+        e.app.state.measurements.refresh(force=True)
+        return e.client.get("/metrics", headers=auth).text
+
+    assert sample(scrape(), "homereach_sli_measured", sli="audit_chain_integrity") == 0  # no pass has run: nothing is claimed
+    with e.session() as s:
+        res = fullpass.run(s, e.app.state.audit_sink, e.now)
+    assert res.bad == 0 and res.seq >= 2
+    text = scrape()
+    assert sample(text, "homereach_sli_measured", sli="audit_chain_integrity") == 1
+    assert sample(text, "homereach_audit_chain_verified_seq") == res.seq and sample(text, "homereach_audit_chain_failures") == 0
+    with pg.connect() as c:  # the result lives in the deployment-wide table, not in a tenant table
+        keys = {k: v for k, v in c.exec_driver_sql("SELECT key, value FROM system_state").all()}
+    assert keys[fullpass.KEY_SEQ] == res.seq and keys[fullpass.KEY_BAD] == 0
+    with pg.begin() as c:  # an edit to an old record: the pass finds it, then the scrape reports it
+        c.exec_driver_sql("UPDATE audit_event SET actor = 'mallory' WHERE seq = 1")
+    with e.session() as s:
+        assert fullpass.run(s, e.app.state.audit_sink, e.now).bad == 1
+    assert sample(scrape(), "homereach_audit_chain_failures") == 1
 
 
 def test_legal_hold_has_forced_rls_and_purge_respects_foreign_keys_on_postgres(pg):
@@ -413,18 +501,23 @@ def test_a_writer_that_cannot_get_the_chain_lock_gives_up_quickly_and_the_bound_
     from homereach.persistence.db import session_factory
 
     factory = session_factory(pg)
-    sink = SqlAuditSink(b"test-audit-key", lock_wait_ms=300)
+    seen: list[tuple[float, bool]] = []
+    sink = SqlAuditSink(b"test-audit-key", lock_wait_ms=300, on_lock_wait=lambda seconds, timed_out: seen.append((seconds, timed_out)))
     with factory() as holder:
         holder.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CHAIN_LOCK_KEY})  # another writer is mid-request
         began = time.monotonic()
-        with factory() as waiter, pytest.raises(OperationalError):
+        with factory() as waiter, pytest.raises(OperationalError) as raised:
             sink.append(waiter, kind="read", actor="u", tenant="t1", action="referral.read", purpose="treatment", result="allow",
                         correlation_id="c1")
-        assert time.monotonic() - began < 3.0
+        waited = time.monotonic() - began
+        assert waited < 3.0
+        assert getattr(raised.value.orig, "sqlstate", None) == "55P03"  # the lock wait, not some other database error
+        assert len(seen) == 1 and seen[0][1] is True and seen[0][0] >= 0.2
         holder.rollback()
     with factory() as s:
         assert s.execute(text("SELECT count(*) FROM audit_event")).scalar() == 0  # the refused writer left nothing behind
         sink.append(s, kind="read", actor="u", tenant="t1", action="referral.read", purpose="treatment", result="allow", correlation_id="c2")
+        assert seen[-1][1] is False and seen[-1][0] < 1.0  # a wait that got the lock is recorded, and not as a timeout
         assert s.execute(text("SHOW lock_timeout")).scalar() == "0"  # reset after the wait: later statements in the request are unbounded as before
         s.commit()
         assert sink.verify(s) is None

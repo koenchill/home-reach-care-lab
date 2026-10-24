@@ -16,6 +16,7 @@ const CFG: OidcConfig = {
   scope: "openid",
   audience: null,
   logoutUrl: "https://idp.example.org/logout",
+  revocationUrl: null,
   maxSessionMs: 8 * 3600_000,
 };
 const SSO = { config: CFG, problem: null };
@@ -38,6 +39,7 @@ function fakeServer(token: () => Response = () => new Response(JSON.stringify({ 
     calls.push({ url, method: (init.method ?? "GET").toUpperCase(), headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)) });
     if (url === CFG.tokenUrl) return token();
     if (url === "/api/v1/workspace") return new Response(JSON.stringify(WORKSPACE), { status: 200 });
+    if (url === "/api/v1/session/end") return new Response(null, { status: 204 });
     throw new Error(`unexpected request: ${url}`);
   });
   return { fetch: fn as unknown as typeof fetch, calls };
@@ -140,13 +142,52 @@ describe("single sign-on", () => {
   it("sign-out clears the token and also ends the provider session when a logout address is configured", async () => {
     backFromProvider("?code=CODE-1&state=STATE-1");
     const navigate = vi.fn();
-    mount(fakeServer().fetch, { navigate });
+    const server = fakeServer();
+    mount(server.fetch, { navigate });
     await screen.findByRole("table", { name: "Open referrals" });
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const ended = server.calls.find((c) => c.url === "/api/v1/session/end");
+    expect(ended?.method).toBe("POST");
+    expect(ended?.headers.authorization).toBe("Bearer AT-sso");
+    expect(ended?.url).not.toContain("AT-sso");
     const away = new URL(String(navigate.mock.calls[0]?.[0]));
     expect(away.origin + away.pathname).toBe(CFG.logoutUrl);
     expect(away.searchParams.get("client_id")).toBe("homereach-web");
+  });
+
+  it("revokes the refresh token on sign-out before leaving, and still leaves when the provider refuses", async () => {
+    backFromProvider("?code=CODE-1&state=STATE-1");
+    const navigate = vi.fn();
+    const bodies: string[] = [];
+    const order: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url === CFG.tokenUrl) return new Response(JSON.stringify({ access_token: "AT-sso", token_type: "Bearer", expires_in: 600, refresh_token: "RT-SECRET" }), { status: 200 });
+      if (url === "/api/v1/workspace") return new Response(JSON.stringify(WORKSPACE), { status: 200 });
+      if (url === "/api/v1/session/end") {
+        order.push("end");
+        expect(url).not.toContain("AT-sso");
+        expect((init.headers as Record<string, string>).authorization).toBe("Bearer AT-sso");
+        return new Response(null, { status: 204 });
+      }
+      if (url === "https://idp.example.org/revoke") {
+        order.push("revoke");
+        bodies.push(String(init.body ?? ""));
+        return new Response("RT-SECRET", { status: 503 });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+    mount(fetchImpl as unknown as typeof fetch, { navigate, oidc: { config: { ...CFG, revocationUrl: "https://idp.example.org/revoke" }, problem: null } });
+    await screen.findByRole("table", { name: "Open referrals" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(order).toEqual(["end", "revoke"]);
+    expect(new URLSearchParams(bodies[0]).get("token")).toBe("RT-SECRET");
+    expect(String(navigate.mock.calls[0]?.[0])).not.toContain("RT-SECRET");
+    expect(document.body.textContent).not.toContain("RT-SECRET");
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("ignores a ?code= in the address when sign-in is not configured", async () => {
@@ -253,6 +294,7 @@ describe("quiet renewal", () => {
 
   function renewalServer(onRefresh: (n: number, refreshToken: string) => Reply = (n) => issued(n)) {
     const refreshes: string[] = [];
+    const ends: { authorization: string; body: string }[] = [];
     const calls: { url: string; headers: Record<string, string> }[] = [];
     const fn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = String(input);
@@ -268,10 +310,15 @@ describe("quiet renewal", () => {
         return new Response(JSON.stringify({ access_token: "AT-1", token_type: "Bearer", expires_in: 600, refresh_token: "RT-1" }), { status: 200 });
       }
       if (url === "/api/v1/workspace") return new Response(JSON.stringify(WORKSPACE), { status: 200 });
+      if (url === "/api/v1/session/end") {
+        const headers = init.headers as Record<string, string>;
+        ends.push({ authorization: headers.authorization ?? "", body: String(init.body ?? "") });
+        return new Response(null, { status: 204 });
+      }
       throw new Error(`unexpected request: ${url}`);
     });
     const lastSafetyAuth = () => calls.filter((c) => c.url.endsWith("/safety/alerts")).at(-1)?.headers.authorization;
-    return { fetch: fn as unknown as typeof fetch, refreshes, calls, lastSafetyAuth };
+    return { fetch: fn as unknown as typeof fetch, refreshes, calls, ends, lastSafetyAuth };
   }
 
   async function signIn(server: ReturnType<typeof renewalServer>, config: OidcConfig = CFG) {
@@ -296,6 +343,8 @@ describe("quiet renewal", () => {
     expect(server.refreshes).toEqual([]);
     await secondsIn(545, 530);
     expect(server.refreshes).toEqual(["RT-1"]);
+    expect(server.ends).toEqual([{ authorization: "Bearer AT-1", body: "{\"scope\":\"token\"}" }]);
+    expect(server.ends[0]?.body).not.toContain("AT-1");
     await secondsIn(700, 545); // the first token ended at 600
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(screen.queryByText(/Your session ends/)).not.toBeInTheDocument();

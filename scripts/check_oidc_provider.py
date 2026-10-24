@@ -166,16 +166,31 @@ def evaluate(doc: dict, issuer: str) -> list[Finding]:
     if auth_methods is not None and "none" not in auth_methods:
         add("warn", "public_client", "'none' is not listed for the token endpoint; the browser is a public client with no secret, so this provider may refuse it")
 
-    if isinstance(doc.get("revocation_endpoint"), str):
-        add("info", "revocation", "a revocation endpoint exists, but this application does not call it on sign-out (adr/0004, 'Quiet renewal')")
+    revocation = doc.get("revocation_endpoint")
+    if isinstance(revocation, str) and revocation and allowed_url(revocation):
+        add("ok", "revocation", f"{revocation} (for VITE_OIDC_REVOCATION_URL; sign-out posts the refresh token there)")
+    elif isinstance(revocation, str) and revocation:
+        add("warn", "revocation", "a revocation endpoint is published but it is not https")
     else:
-        add("info", "revocation", "no revocation endpoint is published")
+        add("info", "revocation", "no revocation endpoint is published; sign-out drops the refresh token locally and does not revoke it at the provider")
 
     end_session = doc.get("end_session_endpoint")
     if isinstance(end_session, str) and end_session:
         add("info", "logout", f"{end_session} (for VITE_OIDC_LOGOUT_URL)")
     else:
         add("info", "logout", "no end-session endpoint is published; sign-out will not end the provider's own session")
+
+    backchannel = doc.get("backchannel_logout_supported")
+    if backchannel is True:
+        by_session = doc.get("backchannel_logout_session_supported") is True
+        how = "it names a session (sid)" if by_session else "it names the subject, so every session for that person ends"
+        add("ok", "backchannel", "back-channel logout is supported and " + how
+            + "; register POST /api/v1/oidc/backchannel-logout and set HOMEREACH_OIDC_CLIENT_ID")
+    elif backchannel is False:
+        add("warn", "backchannel",
+            "back-channel logout is not supported; a session ended at the provider keeps working here until the access token expires")
+    else:
+        add("info", "backchannel", "back-channel logout is not advertised")
 
     return out
 
@@ -189,9 +204,10 @@ def suggested_settings(doc: dict) -> dict[str, str]:
         ("VITE_OIDC_AUTHORIZE_URL", "authorization_endpoint"),
         ("VITE_OIDC_TOKEN_URL", "token_endpoint"),
         ("VITE_OIDC_LOGOUT_URL", "end_session_endpoint"),
+        ("VITE_OIDC_REVOCATION_URL", "revocation_endpoint"),
     ):
         v = doc.get(key)
-        if isinstance(v, str) and v:
+        if isinstance(v, str) and v and allowed_url(v):
             out[env] = v
     return out
 
@@ -204,6 +220,7 @@ NOT_CHECKED = (
     "the redirect address registered for the client, and PKCE required for it",
     "the audience (HOMEREACH_OIDC_AUDIENCE, VITE_OIDC_AUDIENCE)",
     "the lifetime of tokens (the API rejects exp - iat above HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS)",
+    "whether the access token carries sid (a back-channel logout of one session cannot reach a token that does not)",
 )
 
 MARKS = {"ok": "[ok]  ", "warn": "[warn]", "fail": "[FAIL]", "info": "[info]"}

@@ -13,11 +13,11 @@ function report(over: Partial<AccessReport> = {}): AccessReport {
     window_days: 90,
     as_of: "2026-10-21T14:00:00+00:00",
     digest: DIGEST,
-    totals: { subjects: 3, privileged: 1, dormant: 1, suspended: 1, break_glass_grants: 2, break_glass_uses: 1, reviews_pending: 1, reviews_overdue: 0, reviews_inappropriate: 0 },
+    totals: { subjects: 3, privileged: 1, dormant: 1, suspended: 1, suspensions_unconfirmed: 0, suspensions_unconfirmed_overdue: 0, break_glass_grants: 2, break_glass_uses: 1, reviews_pending: 1, reviews_overdue: 0, reviews_inappropriate: 0 },
     principals: [
-      { subject: "admin-1", roles: ["tenant_admin"], privileged: true, first_seen_at: "2026-09-01T12:00:00+00:00", last_seen_at: "2026-10-21T13:00:00+00:00", dormant: false, suspended: false, suspended_at: null, suspended_by: null, restore_requested_by: null, restore_requested_at: null },
-      { subject: "coord-1", roles: ["coordinator"], privileged: false, first_seen_at: "2026-01-01T12:00:00+00:00", last_seen_at: "2026-02-01T12:00:00+00:00", dormant: true, suspended: false, suspended_at: null, suspended_by: null, restore_requested_by: null, restore_requested_at: null },
-      { subject: "temp-1", roles: ["scheduler"], privileged: false, first_seen_at: "2026-09-02T12:00:00+00:00", last_seen_at: "2026-10-01T12:00:00+00:00", dormant: false, suspended: true, suspended_at: "2026-10-02T12:00:00+00:00", suspended_by: "admin-1", restore_requested_by: null, restore_requested_at: null },
+      { subject: "admin-1", roles: ["tenant_admin"], privileged: true, first_seen_at: "2026-09-01T12:00:00+00:00", last_seen_at: "2026-10-21T13:00:00+00:00", dormant: false, suspended: false, suspended_at: null, suspended_by: null, restore_requested_by: null, restore_requested_at: null, suspension_confirmation: null, suspension_confirmed_by: null, suspension_confirmed_at: null, suspension_confirm_by: null },
+      { subject: "coord-1", roles: ["coordinator"], privileged: false, first_seen_at: "2026-01-01T12:00:00+00:00", last_seen_at: "2026-02-01T12:00:00+00:00", dormant: true, suspended: false, suspended_at: null, suspended_by: null, restore_requested_by: null, restore_requested_at: null, suspension_confirmation: null, suspension_confirmed_by: null, suspension_confirmed_at: null, suspension_confirm_by: null },
+      { subject: "temp-1", roles: ["scheduler"], privileged: false, first_seen_at: "2026-09-02T12:00:00+00:00", last_seen_at: "2026-10-01T12:00:00+00:00", dormant: false, suspended: true, suspended_at: "2026-10-02T12:00:00+00:00", suspended_by: "admin-1", restore_requested_by: null, restore_requested_at: null, suspension_confirmation: "confirmed", suspension_confirmed_by: "priv-1", suspension_confirmed_at: "2026-10-02T13:00:00+00:00", suspension_confirm_by: "2026-10-05T12:00:00+00:00" },
     ],
     break_glass: [
       {
@@ -33,7 +33,7 @@ function report(over: Partial<AccessReport> = {}): AccessReport {
         review: { status: "open", due_at: null, outcome: null, by: null, at: null, comment: null }, uses: [], uses_truncated: false,
       },
     ],
-    attestation: { last_attested_at: "2026-07-01T12:00:00+00:00", last_attested_by: "priv-1", due_again_at: "2026-10-01T12:00:00+00:00", overdue: true, every_days: 90 },
+    attestation: { last_attested_at: "2026-07-01T12:00:00+00:00", last_attested_by: "priv-1", last_countersigned_by: "admin-1", due_again_at: "2026-10-01T12:00:00+00:00", overdue: true, every_days: 90, pending: null, recent: [] },
     limits: ["Roles are granted and removed in the identity provider."],
     ...over,
   };
@@ -52,7 +52,7 @@ describe("access review", () => {
     expect(rows.map((r) => within(r).getByRole("rowheader").textContent)).toEqual(["admin-1", "coord-1", "temp-1"]);
     expect(within(rows[0] as HTMLElement).getByText(/privileged/)).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("Dormant")).toBeInTheDocument();
-    expect(within(rows[2] as HTMLElement).getByText("Suspended")).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText("Suspended. Confirmed by priv-1.")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).getByRole("button", { name: "Ask to restore temp-1" })).toBeInTheDocument();
     const grants = screen.getByRole("table", { name: "Emergency access grants" });
     expect(within(grants).getByText(/Patient unreachable/)).toBeInTheDocument();
@@ -199,7 +199,7 @@ describe("access review", () => {
       "POST /api/v1/access/attestations": () =>
         refuse
           ? err(409, "version_conflict", "a break-glass review is overdue")
-          : { status: 201, body: { id: "att-1", attested_by: "priv-1", attested_at: "2026-10-21T14:00:00+00:00", report_digest: DIGEST, audit_seq: 50 } },
+          : { status: 201, body: { id: "att-1", state: "pending_countersignature", attested_by: "priv-1", attested_at: "2026-10-21T14:00:00+00:00", report_digest: DIGEST, audit_seq: 50 } },
     });
     const user = await signedInApp(m.fetch, "#/access");
     await user.type(await screen.findByLabelText("Comment (optional)"), "Reviewed with the security lead");
@@ -207,10 +207,92 @@ describe("access review", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The change was not made: a break-glass review is overdue");
     refuse = false;
     await user.click(screen.getByRole("button", { name: "Sign off report" }));
-    expect(await screen.findByText("Report signed off. Reference att-1.")).toBeInTheDocument();
+    expect(await screen.findByText("Report signed. It counts once someone in the other access role countersigns. Reference att-1.")).toBeInTheDocument();
     const posts = m.calls.filter((c) => c.method === "POST");
     expect(posts.at(-1)?.body).toEqual({ report_digest: DIGEST, comment: "Reviewed with the security lead" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  const PENDING = { id: "att-000000000001", signed_by: "priv-1", signed_at: "2026-10-21T13:00:00+00:00", valid_until: "2026-10-28T13:00:00+00:00", needs_role: "tenant_admin" };
+  const withPending = () => report({ attestation: { ...report().attestation, pending: PENDING } });
+
+  it("shows a sign-off that is waiting, offers the second signature and withdrawal instead of a new sign-off, and says whose role is needed", async () => {
+    const m = mockFetch({ [REPORT_URL]: { body: withPending() } });
+    await signedInApp(m.fetch, "#/access");
+    expect(await screen.findByText(/Signed by priv-1 on .* It does not count until someone holding the tenant_admin role, other than priv-1, countersigns it by/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign off report" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Countersign this review" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Withdraw the waiting sign-off" })).toBeInTheDocument();
+    expect(screen.getByText(/Last signed off .* by priv-1 and admin-1/)).toBeInTheDocument();
+  });
+
+  it("countersigns only after the person says they are a different person, sending the digest they read", async () => {
+    const m = mockFetch({
+      [REPORT_URL]: { body: withPending() },
+      "POST /api/v1/access/attestations/att-000000000001/countersign": { body: { id: "att-000000000001", state: "countersigned" } },
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    await user.click(await screen.findByRole("button", { name: "Countersign this review" }));
+    const submit = screen.getByRole("button", { name: "Countersign report" });
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("Comment (optional)"), "Read it");
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I am a different person from the one who started this/ }));
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(await screen.findByText("Report countersigned. The review now counts as signed off.")).toBeInTheDocument();
+    expect(m.calls.find((c) => c.method === "POST")?.body).toEqual({ report_digest: DIGEST, comment: "Read it", confirm_distinct_person: true });
+  });
+
+  it("shows why a countersignature was refused, and withdraws a waiting sign-off", async () => {
+    const m = mockFetch({
+      [REPORT_URL]: { body: withPending() },
+      "POST /api/v1/access/attestations/att-000000000001/countersign": err(403, "authorization_denied", "this sign-off must be countersigned by someone holding the tenant_admin role"),
+      "POST /api/v1/access/attestations/att-000000000001/withdraw": { body: { id: "att-000000000001", state: "withdrawn" } },
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    await user.click(await screen.findByRole("button", { name: "Countersign this review" }));
+    await user.click(screen.getByRole("checkbox", { name: /I am a different person/ }));
+    await user.click(screen.getByRole("button", { name: "Countersign report" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The change was not made: this sign-off must be countersigned by someone holding the tenant_admin role");
+    await user.click(screen.getByRole("button", { name: "Withdraw the waiting sign-off" }));
+    expect(await screen.findByText("The waiting sign-off was withdrawn. Nothing was signed off.")).toBeInTheDocument();
+  });
+
+  const unconfirmed = (state: "pending" | "overdue") =>
+    report({
+      totals: { ...report().totals, suspensions_unconfirmed: 1, suspensions_unconfirmed_overdue: state === "overdue" ? 1 : 0 },
+      principals: report().principals.map((p) =>
+        p.subject === "temp-1" ? { ...p, suspension_confirmation: state, suspension_confirmed_by: null, suspension_confirmed_at: null } : p,
+      ),
+    });
+
+  it("flags a suspension that nobody in the other role has confirmed, and confirms it only after the statement", async () => {
+    let reads = 0;
+    const m = mockFetch({
+      [REPORT_URL]: () => ({ body: reads++ === 0 ? unconfirmed("overdue") : report() }),
+      "POST /api/v1/access/subjects/temp-1/suspend/confirm": { body: { subject: "temp-1", suspended: true, confirmation: "confirmed" } },
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    expect(await screen.findByText("1 suspensions are waiting for a second person to confirm them; 1 are overdue.")).toBeInTheDocument();
+    expect(screen.getByText(/Suspended\. The confirmation by someone in the other access role is overdue/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm suspension of coord-1" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm suspension of temp-1" }));
+    const submit = screen.getByRole("button", { name: "Confirm" });
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I am a different person/ }));
+    await user.click(submit);
+    expect(await screen.findByText("Suspension of temp-1 confirmed.")).toBeInTheDocument();
+    expect(m.calls.find((c) => c.method === "POST")?.body).toEqual({ confirm_distinct_person: true });
+    await screen.findByText("Suspended. Confirmed by priv-1.");
+    expect(screen.queryByRole("button", { name: "Confirm suspension of temp-1" })).not.toBeInTheDocument();
+  });
+
+  it("shows a pending confirmation as waiting, with the time it is due", async () => {
+    const m = mockFetch({ [REPORT_URL]: { body: unconfirmed("pending") } });
+    await signedInApp(m.fetch, "#/access");
+    expect(await screen.findByText(/Suspended\. Waiting for someone in the other access role to confirm, by/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm suspension of temp-1" })).toBeInTheDocument();
   });
 
   it("explains a refusal for a role that may not read the report", async () => {

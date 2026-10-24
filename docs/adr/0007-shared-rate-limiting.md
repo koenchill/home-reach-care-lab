@@ -46,6 +46,7 @@ spread requests. The roadmap said "single instance only" until a shared store ex
   not change the total in any window by more than the skew's share.
 - **SQLite files.** The write lock is held by the request for its whole transaction, so a second connection would wait it out and
   fail. Development on a SQLite file keeps the in-memory limiter, which is per process.
-- **Other per-instance state.** Revoked-session sets (ID-1) are still held in memory per instance. They are bounded by the token
-  lifetime cap and are a separate item.
+- **Other per-instance state.** An OIDC session the provider ends, or that the person ends by signing out, is shared through
+  `session_revocation` (ID-1). The development token's revocation set is still memory, per process, and bounded by the token
+  lifetime cap.
 - **Limits are fixed numbers from the environment**, the same for every tenant and user. No per-tenant tuning, no allow list.

@@ -1,11 +1,10 @@
-"""Retention purge (Appendix A #24), built to be safe before the real periods exist.
+"""Retention purge (Appendix A #24).
 
-Retention periods are a compliance decision (human gates H0.2/H0.3) and are NOT chosen here. The job has no defaults:
-
-* a record class with no configured period is skipped and reported as `no_period_configured`;
-* the default mode is a **dry run** that only counts; executing needs an `approval_ref` that names the approval of the periods;
-* legal holds (tenant, patient or referral scope) always win and are reported, never overridden;
-* the audit chain, the disclosure log and the score display log are never purged by this job.
+The periods in `STANDARD_DAYS` are the working rule when `HOMEREACH_RETENTION_DAYS` is unset
+(`docs/governance/owner-decisions.md`). An empty value still configures nothing. A class with no period is skipped
+and reported as `no_period_configured`. The default mode is a **dry run** that only counts; executing needs an
+`approval_ref`. Legal holds (tenant, patient or referral scope) always win. The audit chain, the disclosure log
+and the score display log are never purged by this job.
 
 Classes:
 
@@ -29,6 +28,23 @@ from sqlalchemy.orm import Session
 from homereach.persistence import models as M
 
 CLASSES = ("idempotency_receipt", "outbox_event", "closed_referral")
+
+# Six calendar years, plus two days so a span that includes two 29 Februaries is not purged early.
+SIX_YEARS_DAYS = 6 * 365 + 2
+
+# Working periods (docs/governance/owner-decisions.md). Closed referrals meet the federal floors in
+# 42 CFR 484.110(c)(1) (five years after discharge) and 45 CFR 164.530(j)(2) (six years). Copies that are
+# not the clinical record are short. A state that requires longer is still an open gate (H0.2).
+STANDARD_DAYS: dict[str, int] = {
+    "closed_referral": SIX_YEARS_DAYS,
+    "idempotency_receipt": 30,
+    "outbox_event": 90,
+}
+
+
+def standard_env_value() -> str:
+    """The JSON an unset `HOMEREACH_RETENTION_DAYS` stands for. Keys are sorted so the string is stable."""
+    return json.dumps(STANDARD_DAYS, sort_keys=True, separators=(",", ":"))
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,11 @@ const when = (iso: string | null): string => (iso ? formatDateTime(iso) : t("com
 
 function principalStatus(p: AccessPrincipal): string {
   if (p.suspended && p.restore_requested_by) return t("access.status.restorePending", { by: p.restore_requested_by });
+  if (p.suspended && p.suspension_confirmation === "pending") return t("access.status.suspendedPending", { by: when(p.suspension_confirm_by) });
+  if (p.suspended && p.suspension_confirmation === "overdue") return t("access.status.suspendedOverdue", { by: when(p.suspension_confirm_by) });
+  if (p.suspended && p.suspension_confirmation === "confirmed") {
+    return t("access.status.suspendedConfirmed", { by: p.suspension_confirmed_by ?? t("common.none") });
+  }
   if (p.suspended) return t("access.status.suspended");
   if (p.dormant) return t("access.status.dormant");
   return t("access.status.active");
@@ -36,6 +41,8 @@ export function AccessReview() {
   const [failure, setFailure] = useState<string | null>(null);
   const [suspending, setSuspending] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [countersigning, setCountersigning] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const run = async (action: () => Promise<string>) => {
@@ -47,6 +54,8 @@ export function AccessReview() {
       setNotice(await action());
       setSuspending(null);
       setReviewing(null);
+      setConfirming(null);
+      setCountersigning(false);
       reload();
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("unknown_error", String(e), 0, "");
@@ -74,18 +83,33 @@ export function AccessReview() {
           disabled={!online || busy}
           suspending={suspending}
           reviewing={reviewing}
+          confirming={confirming}
+          countersigning={countersigning}
           onStartSuspend={(s) => {
             setSuspending(s);
             setReviewing(null);
+            setConfirming(null);
           }}
           onStartReview={(id) => {
             setReviewing(id);
             setSuspending(null);
+            setConfirming(null);
           }}
-          onCancel={() => {
+          onStartConfirm={(s) => {
+            setConfirming(s);
             setSuspending(null);
             setReviewing(null);
           }}
+          onStartCountersign={() => setCountersigning(true)}
+          onCancel={() => {
+            setSuspending(null);
+            setReviewing(null);
+            setConfirming(null);
+            setCountersigning(false);
+          }}
+          onConfirmSuspension={(subject) => run(() => client.confirmSuspension(subject).then(() => t("access.confirmed", { subject })))}
+          onCountersign={(id, comment) => run(() => client.countersign(id, report.data.digest, comment).then(() => t("access.countersigned")))}
+          onWithdrawAttestation={(id) => run(() => client.withdrawAttestation(id).then(() => t("access.attest.withdrawn")))}
           onSuspend={(subject, reason) => run(() => client.suspend(subject, reason).then(() => t("access.suspended", { subject })))}
           onRestore={(subject) => run(() => client.restore(subject).then(() => t("access.restoreAsked", { subject })))}
           onApproveRestore={(subject) => run(() => client.approveRestore(subject).then(() => t("access.restored", { subject })))}
@@ -104,8 +128,15 @@ interface ReportProps {
   disabled: boolean;
   suspending: string | null;
   reviewing: string | null;
+  confirming: string | null;
+  countersigning: boolean;
   onStartSuspend: (subject: string) => void;
   onStartReview: (id: string) => void;
+  onStartConfirm: (subject: string) => void;
+  onStartCountersign: () => void;
+  onConfirmSuspension: (subject: string) => Promise<void>;
+  onCountersign: (id: string, comment: string) => Promise<void>;
+  onWithdrawAttestation: (id: string) => Promise<void>;
   onCancel: () => void;
   onSuspend: (subject: string, reason: string) => Promise<void>;
   onRestore: (subject: string) => Promise<void>;
@@ -172,12 +203,33 @@ function Report(p: ReportProps) {
                     {t("access.suspend", { subject: s.subject })}
                   </button>
                 )}
+                {s.suspended && (s.suspension_confirmation === "pending" || s.suspension_confirmation === "overdue") && (
+                  <>
+                    {" "}
+                    <button type="button" disabled={p.disabled} onClick={() => p.onStartConfirm(s.subject)}>
+                      {t("access.confirmSuspension", { subject: s.subject })}
+                    </button>
+                  </>
+                )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {tot.suspensions_unconfirmed > 0 && (
+        <p role="status">{t("access.unconfirmed", { count: tot.suspensions_unconfirmed, overdue: tot.suspensions_unconfirmed_overdue })}</p>
+      )}
       {p.suspending && <SuspendForm key={p.suspending} subject={p.suspending} disabled={p.disabled} onSubmit={p.onSuspend} onCancel={p.onCancel} />}
+      {p.confirming && (
+        <DistinctPersonForm
+          key={p.confirming}
+          legend={t("access.confirmSuspension", { subject: p.confirming })}
+          disabled={p.disabled}
+          withComment={false}
+          onSubmit={() => p.onConfirmSuspension(p.confirming as string)}
+          onCancel={p.onCancel}
+        />
+      )}
 
       <h2>{t("access.grants")}</h2>
       {data.break_glass.length === 0 ? (
@@ -243,15 +295,54 @@ function Report(p: ReportProps) {
       <h2>{t("access.attest")}</h2>
       <p>
         {data.attestation.last_attested_at
-          ? t("access.attest.last", {
-              at: formatDateTime(data.attestation.last_attested_at),
-              by: data.attestation.last_attested_by ?? t("common.none"),
-              due: when(data.attestation.due_again_at),
-            })
+          ? data.attestation.last_countersigned_by
+            ? t("access.attest.last", {
+                at: formatDateTime(data.attestation.last_attested_at),
+                by: data.attestation.last_attested_by ?? t("common.none"),
+                second: data.attestation.last_countersigned_by,
+                due: when(data.attestation.due_again_at),
+              })
+            : t("access.attest.lastSingle", {
+                at: formatDateTime(data.attestation.last_attested_at),
+                by: data.attestation.last_attested_by ?? t("common.none"),
+                due: when(data.attestation.due_again_at),
+              })
           : t("access.attest.never")}
       </p>
       {data.attestation.overdue && <p role="status">{t("access.attest.overdue")}</p>}
-      <AttestForm digest={data.digest} disabled={p.disabled} onSubmit={p.onAttest} />
+      {data.attestation.pending ? (
+        <>
+          <p role="status">
+            {t("access.attest.pending", {
+              by: data.attestation.pending.signed_by,
+              at: formatDateTime(data.attestation.pending.signed_at),
+              role: data.attestation.pending.needs_role,
+              until: formatDateTime(data.attestation.pending.valid_until),
+            })}
+          </p>
+          <p>
+            <button type="button" disabled={p.disabled} onClick={p.onStartCountersign}>
+              {t("access.attest.countersign")}
+            </button>{" "}
+            <button type="button" disabled={p.disabled} onClick={() => void p.onWithdrawAttestation((data.attestation.pending as { id: string }).id)}>
+              {t("access.attest.withdraw")}
+            </button>
+          </p>
+          {p.countersigning && (
+            <DistinctPersonForm
+              legend={t("access.attest.countersign")}
+              help={t("access.attest.countersign.help", { digest: data.digest.slice(0, 12), by: data.attestation.pending.signed_by })}
+              submitLabel={t("access.attest.countersign.submit")}
+              disabled={p.disabled}
+              withComment
+              onSubmit={(comment) => p.onCountersign((data.attestation.pending as { id: string }).id, comment)}
+              onCancel={p.onCancel}
+            />
+          )}
+        </>
+      ) : (
+        <AttestForm digest={data.digest} disabled={p.disabled} onSubmit={p.onAttest} />
+      )}
 
       <h2>{t("access.limits")}</h2>
       <ul>
@@ -322,6 +413,51 @@ function ReviewForm(p: {
       <button type="button" onClick={p.onCancel}>
         {t("access.cancel")}
       </button>
+    </form>
+  );
+}
+
+/** The second person of a two-person step. The service cannot tell whether two accounts belong to one human, so it asks the person to
+ *  say that they are a different one; the statement is sent and recorded. */
+function DistinctPersonForm(p: {
+  legend: string;
+  help?: string;
+  submitLabel?: string;
+  disabled: boolean;
+  withComment: boolean;
+  onSubmit: (comment: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [distinct, setDistinct] = useState(false);
+  const [comment, setComment] = useState("");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (distinct) void p.onSubmit(comment.trim());
+  };
+  return (
+    <form onSubmit={submit}>
+      <fieldset>
+        <legend>{p.legend}</legend>
+        {p.help && <p className="hint">{p.help}</p>}
+        <p>
+          <label>
+            <input type="checkbox" checked={distinct} onChange={(e) => setDistinct(e.target.checked)} /> {t("access.confirm.distinct")}
+          </label>
+        </p>
+        {p.withComment && (
+          <p>
+            <label>
+              {t("access.attest.comment")} <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} size={50} />
+            </label>
+          </p>
+        )}
+        <button type="submit" disabled={p.disabled || !distinct}>
+          {p.submitLabel ?? t("access.confirm.submit")}
+        </button>{" "}
+        <button type="button" onClick={p.onCancel}>
+          {t("access.cancel")}
+        </button>
+      </fieldset>
     </form>
   );
 }

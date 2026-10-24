@@ -1,8 +1,11 @@
 # ADR-0008: How many requests the audit chain lets through
 
-Status: **proposed, for the security lead to decide.** Nothing here is accepted. The code on `dev` is unchanged by this paper.
-The measurements are exploratory (one laptop, synthetic data, load generator on the same machine) and are not capacity figures. The
-agreed load that would say whether this matters has not been set (H0.8).
+Status: **accepted for the synthetic prototype (option A), 2026-10-23.** The owner recorded the decision in
+`../governance/owner-decisions.md`. There is no separate security lead, and this does not close H0.8 or H7.1. The code on `dev` is
+unchanged by that acceptance. The measurements are exploratory (one laptop, synthetic data, load generator on the same machine) and
+are not capacity figures. The pilot cap is now 10 requests per second (`../governance/owner-decisions.md`), which is half of the
+only mixed pass on this laptop and does not by itself reopen this paper. The ceiling on the target database is still unmeasured
+(H0.8).
 
 ## Problem
 
@@ -69,7 +72,8 @@ What this shows, and what it does not:
 - **A second process makes it worse, not better**, which is the sign the limit is the lock and not CPU.
 - **Deferring the append roughly doubles one process's ceiling (about 70 to about 100) and lets two processes carry about 140**; past
   that the process or the database, not the chain, is the limit, and this measurement cannot say which.
-- It does **not** show a production figure. It covers reads only. Writes (booking, state changes) take the lock for longer and, in the
+- It does **not** show a production figure. It covers reads only (a first mixed run is in `load-testing.md`: one process, 20% bookings,
+  passed at 20 per second and failed at 25). Writes (booking, state changes) take the lock for longer and, in the
   prototype, are not deferred at all, so a mixed load would gain less than this. The real database, network and disks will differ, and
   so will the agreed load.
 
@@ -103,22 +107,28 @@ record exists when the response is sent, but it is chained (and so tamper-eviden
 number would have to return something else, and a crash between write and seal needs its own recovery. Not recommended without a
 reason A and B cannot meet.
 
-## Recommendation (for the security lead to accept, change or reject)
+## Recommendation (accepted: see the status above and `../governance/owner-decisions.md`)
 
-1. **Choose A for now**, because the need depends on a load nobody has set and the measured ceiling is well above a small pilot.
+1. **Choose A for now.** The pilot cap is 10 requests per second, half of the only mixed pass on this laptop, and the measured
+   reads-only ceiling is well above that.
    Record that **adding API instances does not add capacity for audited requests** wherever capacity is planned (OPS-10, OPS-8).
 2. **Set the trigger now**, so it is not argued later: revisit this paper if the agreed load (H0.8) is more than half of the ceiling
    measured on the target infrastructure, or if `503 storage temporarily unavailable` from the chain lock appears in production.
 3. **If triggered, choose B**, with this work first: dedicated tests of the deferred path (rollback, the four immediate callers, mixed
    load, two processes), a decision on `ts` (keep decision time and say so in the runbook, or add a separate chained-at field), and a
    re-measurement on the real database with writes in the mix. C and D only if B is measured and not enough.
-4. **Questions only the security lead can answer:** (a) is a `ts` that is the decision time, and so not always rising with `seq`,
-   acceptable to the auditors and to the incident process? (b) must "the record is in the chain before the response" stay a hard
-   requirement? (If yes, D is out.)
+4. **Answered with the acceptance above.** A timestamp that does not rise with `seq` is not accepted, so it does not arise while A
+   stands and has to be settled before B could merge. "The record is in the chain before the response" stays a hard requirement, so
+   D is out.
 
 ## Not done
 
 - No change to the code on `dev`. The prototype is a local branch and is not for merge.
-- No write mix in the load harness, so the mixed ceiling is unmeasured.
+- The load harness now has a booking write mix, and one exploratory run set with it (`load-testing.md`, "The mixed ceiling"): with
+  bookings as a fifth of the traffic one process passed at 20 per second and failed at 25, against about 40 per second for reads alone in
+  the same session. So **the mixed ceiling is lower than the reads-only figure above, as expected**. It was not run with the deferred-append
+  prototype, so how much of the gap deferring would close is still unmeasured; it is not a figure for the target database.
 - No measurement on the target database or with the generator on a separate machine.
-- No metric for time spent waiting on the chain lock; the only sign today is the `503` after 3 seconds.
+- The wait is now measured on the API process: `homereach_audit_chain_lock_timeouts_total` counts the `503`s that are the chain lock
+  (alert `AuditChainLockBusy`, the trigger in the recommendation above) and `homereach_audit_chain_lock_wait_seconds` shows the waits,
+  including the ones that gave up. A job's waits are not in it, and it resets when the process restarts.

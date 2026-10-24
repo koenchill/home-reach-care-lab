@@ -45,6 +45,15 @@ groups:
           summary: "The oldest due outbox event has been waiting more than 5 minutes"
           runbook: docs/runbooks/queue-lag.md
 
+      - alert: OutboxDead
+        # A dead event is no longer waiting, so QueueLagHigh goes quiet when retries are exhausted.
+        expr: homereach_outbox_events{status="dead"} > 0
+        for: 5m
+        labels: {severity: ticket, sli: outbox_dead}
+        annotations:
+          summary: "An outbox event exhausted retries and will not be sent again"
+          runbook: docs/runbooks/queue-lag.md
+
       - alert: UnreconciledReservations
         expr: homereach_unreconciled_reservations > 0
         for: 5m
@@ -78,6 +87,15 @@ groups:
           summary: "The audit hash chain failed verification. Treat as a suspected security incident"
           runbook: docs/runbooks/audit-integrity.md
 
+      - alert: AuditChainLockBusy
+        # Capacity, not tampering: the chain is intact and the request was refused. This is the trigger in adr/0008.
+        expr: increase(homereach_audit_chain_lock_timeouts_total[10m]) > 0
+        for: 0m
+        labels: {severity: ticket, sli: audit_chain_lock_timeout}
+        annotations:
+          summary: "Requests were refused because the audit-chain lock was not free within 3 seconds"
+          runbook: docs/runbooks/audit-integrity.md
+
       - alert: BreakGlassReviewOverdue
         expr: homereach_break_glass_reviews_overdue > 0
         for: 1h
@@ -85,6 +103,14 @@ groups:
         annotations:
           summary: "An emergency access grant has not been reviewed within 72 hours of ending"
           runbook: docs/runbooks/break-glass.md
+
+      - alert: SuspensionUnconfirmed
+        expr: homereach_suspensions_unconfirmed_overdue > 0
+        for: 1h
+        labels: {severity: ticket, sli: suspension_unconfirmed_overdue}
+        annotations:
+          summary: "A suspension has not been confirmed by a person in the other access role within 72 hours"
+          runbook: docs/runbooks/access-confirmation.md
 
       - alert: BreakGlassUsed
         # The only real-time signal that someone took emergency access. Counters reset on restart; increase() copes with that.
@@ -105,6 +131,15 @@ groups:
           summary: "A missed check-out has not been acknowledged within the primary response window (lone-worker safety)"
           runbook: docs/runbooks/lone-worker.md
 
+      - alert: RetentionRunFailed
+        # Stays until a later run for that tenant finishes. A tenant that has never run is not counted.
+        expr: homereach_retention_runs_failed > 0
+        for: 0m
+        labels: {severity: ticket, sli: retention_run_failed}
+        annotations:
+          summary: "A tenant's latest retention purge was refused or failed"
+          runbook: docs/runbooks/retention-purge.md
+
       - alert: RecoveryEpochBehind
         # The database holds a lower epoch than the deployment has used, which is what a restore from an older backup looks like.
         # Job claims issued in the lost period are not fenced until someone advances the epoch.
@@ -120,7 +155,7 @@ groups:
       # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source
       # freshness because a deployment may have no ingest source yet.
       - alert: SliUnmeasured
-        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|unreconciled_reservations|audit_chain_integrity|missed_checkout_alerts"} == 0
+        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|outbox_dead|unreconciled_reservations|audit_chain_integrity|missed_checkout_alerts|retention_run_failed"} == 0
         for: 1h
         labels: {severity: ticket, sli: all}
         annotations:

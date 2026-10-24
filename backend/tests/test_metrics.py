@@ -162,13 +162,36 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     measured = {s.name: sample(text, "homereach_sli_measured", sli=s.name) for s in SLIS}
     assert set(measured) == {s.name for s in SLIS}
     assert measured["api_availability"] == measured["api_latency_p95"] == 1
-    assert measured["queue_lag"] == measured["unreconciled_reservations"] == 1
+    assert measured["queue_lag"] == measured["outbox_dead"] == measured["unreconciled_reservations"] == 1
+    assert sample(text, "homereach_outbox_events", status="dead") == 0
     assert sample(text, "homereach_queue_oldest_age_seconds") == 0 and sample(text, "homereach_unreconciled_reservations") == 0
     assert measured["audit_chain_integrity"] == 1 and sample(text, "homereach_audit_chain_failures") == 0  # an empty chain verifies
+    assert measured["audit_chain_lock_timeout"] == 1 and sample(text, "homereach_audit_chain_lock_timeouts_total") == 0
+    assert measured["retention_run_failed"] == 1 and sample(text, "homereach_retention_runs_failed") == 0  # never run is not a failure
     # no ingest source yet and scoring off: each is a gap, not a pass. Lone-worker alerts are measured, and nothing is overdue.
     assert measured["source_freshness_p95"] == 0 and sample(text, "homereach_source_age_seconds") is None
     assert measured["model_abstention_rate"] == measured["model_input_drift_psi"] == 0 and sample(text, "homereach_model_input_psi_max") is None
     assert measured["missed_checkout_alerts"] == 1 and sample(text, "homereach_safety_alerts_overdue") == 0
+
+
+def test_a_chain_lock_wait_is_exported_and_a_timeout_is_counted_apart_from_the_wait(env):
+    sink = env.app.state.audit_sink
+    sink._report_lock_wait(0.2, timed_out=False)
+    sink._report_lock_wait(3.0, timed_out=True)
+    text = scrape(env)
+    assert sample(text, "homereach_audit_chain_lock_timeouts_total") == 1
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_count") == 2
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_sum") == pytest.approx(3.2)
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_bucket", le="0.25") == 1  # the short wait, not the timeout
+    assert sample(text, "homereach_audit_chain_lock_wait_seconds_bucket", le="3.0") == 2
+    assert sample(text, "homereach_sli_measured", sli="audit_chain_lock_timeout") == 1
+
+
+def test_a_lock_wait_observer_that_fails_does_not_fail_the_append_path(env):
+    from homereach.persistence.audit_sink import SqlAuditSink
+
+    sink = SqlAuditSink(b"k", on_lock_wait=lambda *_: (_ for _ in ()).throw(RuntimeError("metrics down")))
+    sink._report_lock_wait(0.1, timed_out=True)  # counted nowhere, and not raised
 
 
 def test_queue_reconciliation_and_source_gauges_report_real_ages(env):
@@ -188,6 +211,7 @@ def test_queue_reconciliation_and_source_gauges_report_real_ages(env):
     text = scrape(env)
     assert sample(text, "homereach_queue_oldest_age_seconds") == 600
     assert sample(text, "homereach_outbox_events", status="dead") == 1
+    assert sample(text, "homereach_sli_measured", sli="outbox_dead") == 1
     assert sample(text, "homereach_outbox_events", status="pending") >= 2
     assert sample(text, "homereach_unreconciled_reservations") == 1
     assert sample(text, "homereach_source_age_seconds") == 1200  # the worst source, not the average
@@ -216,6 +240,8 @@ def test_a_database_failure_leaves_gauges_absent_not_zero(env):
     assert sample(text, "homereach_queue_oldest_age_seconds") is None
     assert sample(text, "homereach_unreconciled_reservations") is None
     assert sample(text, "homereach_sli_measured", sli="queue_lag") == 0
+    assert sample(text, "homereach_sli_measured", sli="outbox_dead") == 0
+    assert sample(text, "homereach_outbox_events", status="dead") is None
     assert sample(text, "homereach_sli_measured", sli="unreconciled_reservations") == 0
     assert sample(text, "homereach_sli_measured", sli="api_availability") == 1  # this process is answering
 

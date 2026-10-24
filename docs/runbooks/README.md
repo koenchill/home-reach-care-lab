@@ -17,9 +17,10 @@ exercised against a real environment.
 | [api-availability.md](api-availability.md) | Alert `ApiAvailabilityBurn`: 5xx responses | OPS-5 (no Appendix A gap) |
 | [api-latency.md](api-latency.md) | Alert `ApiLatencyHigh`: slow responses | OPS-5 (no Appendix A gap) |
 | [source-freshness.md](source-freshness.md) | Alert `SourceStale`: ingest has stopped advancing | OPS-5 (no Appendix A gap) |
-| [queue-lag.md](queue-lag.md) | Alert `QueueLagHigh`: outbox events waiting | OPS-5 (no Appendix A gap) |
+| [queue-lag.md](queue-lag.md) | Alerts `QueueLagHigh` (events waiting) and `OutboxDead` (retries exhausted) | OPS-5 (no Appendix A gap) |
 | [model-monitoring.md](model-monitoring.md) | Alerts for abstention rate and input drift | OPS-5 (no Appendix A gap) |
 | [break-glass.md](break-glass.md) | Emergency access taken, and its mandatory review | ID-4 (no Appendix A gap) |
+| [access-confirmation.md](access-confirmation.md) | Alert `SuspensionUnconfirmed`: a suspension not confirmed by the other access role; a sign-off waiting for its second signature | ID-4 (no Appendix A gap) |
 | [retention-purge.md](retention-purge.md) | Scheduled retention purge: dry run, approved execution, legal holds | OPS-6, #24 |
 | [audit-integrity.md](audit-integrity.md) | Alert `AuditChainBroken`: the audit chain fails verification | OPS-5 (no Appendix A gap) |
 | [staging-signin-drill.md](staging-signin-drill.md) | First real sign-in and renewal against the chosen identity provider | ID-1, H2.1 (no Appendix A gap) |

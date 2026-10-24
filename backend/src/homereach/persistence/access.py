@@ -19,7 +19,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from homereach.domain import roles as R
@@ -40,6 +40,10 @@ MAX_GRANTS_PER_DAY = 3
 USES_SHOWN = 50
 REPORT_DAYS = 90
 ACCESS_ADMINS = frozenset({R.TENANT_ADMIN, R.PRIVACY_OFFICER})
+# Dual control (ID-4). A suspension takes effect at once, because speed protects people; a person in the other access role confirms it
+# within this time, or it is flagged. Proposals for the privacy officer and tenant administrators to confirm (H0.8).
+SUSPEND_CONFIRM_WITHIN = timedelta(hours=72)
+COUNTERSIGN_VALID = timedelta(days=7)  # a sign-off waits this long for the second person; an old one is not countersigned by habit
 
 
 def _conflict(message: str) -> DomainError:
@@ -48,6 +52,25 @@ def _conflict(message: str) -> DomainError:
 
 def _denied(message: str) -> DomainError:
     return DomainError(ProblemCode.AUTHORIZATION_DENIED, message)
+
+
+def other_role_holder(first_roles: Any, second_roles: Any) -> bool:
+    """Does the second person hold an access-administrator role the first person did not? That is what "the other role" means: a
+    tenant administrator's action is finished by a privacy officer and the other way round. Two cases have no other role to ask for,
+    and then any different person qualifies (the caller has already checked it is a different person): the first person held both
+    roles, or the record is from before the roles were kept."""
+    first, second = set(first_roles or ()) & ACCESS_ADMINS, set(second_roles or ()) & ACCESS_ADMINS
+    if not second:
+        return False
+    if not first or first >= ACCESS_ADMINS:
+        return True
+    return bool(second - first)
+
+
+def needs_role(first_roles: Any) -> str:
+    first = set(first_roles or ()) & ACCESS_ADMINS
+    wanted = ACCESS_ADMINS - first if first and not first >= ACCESS_ADMINS else ACCESS_ADMINS
+    return " or ".join(sorted(wanted))
 
 
 # ---- per request: observe, suspend, break-glass ----------------------------------------------------------------------------------
@@ -205,6 +228,8 @@ def suspend(session: Session, sink: SqlAuditSink, principal: PM.Principal, subje
     if row.suspended:
         raise _conflict("this subject is already suspended")
     row.suspended, row.suspended_at, row.suspended_by, row.suspend_reason = True, now, principal.subject, reason.strip()
+    row.suspended_by_roles = sorted(principal.roles & ACCESS_ADMINS)  # decides who may confirm: the other role
+    row.suspend_confirmed_by = row.suspend_confirmed_at = None  # a fresh suspension needs its own confirmation
     ended = 0
     for g in session.execute(select(M.AccessGrant).where(
             M.AccessGrant.tenant_id == principal.tenant_id, M.AccessGrant.subject == subject, M.AccessGrant.ended_at.is_(None),
@@ -213,7 +238,49 @@ def suspend(session: Session, sink: SqlAuditSink, principal: PM.Principal, subje
         ended += 1
     session.flush()
     _audit(sink, session, principal.subject, principal.tenant_id, "access.subject.suspend", correlation_id, object_=f"subject:{subject}",
-           purpose=PM.ADMIN, details={"ended_grants": ended})
+           purpose=PM.ADMIN, details={"ended_grants": ended, "confirm_by": (now + SUSPEND_CONFIRM_WITHIN).isoformat(),
+                                      "suspended_by_roles": row.suspended_by_roles})
+    return row
+
+
+def confirmation_state(row: M.AccessSubject, now: datetime) -> str | None:
+    """None for someone who is not suspended; otherwise confirmed, pending (inside the time allowed) or overdue."""
+    if not row.suspended:
+        return None
+    if row.suspend_confirmed_at is not None:
+        return "confirmed"
+    if row.suspended_at is None or now > row.suspended_at + SUSPEND_CONFIRM_WITHIN:
+        return "overdue"
+    return "pending"
+
+
+def overdue_confirmations(session: Session, tenant: str, now: datetime) -> int:
+    """Suspensions that nobody in the other role has confirmed, past the time allowed."""
+    return session.execute(select(func.count()).select_from(M.AccessSubject).where(
+        M.AccessSubject.tenant_id == tenant, M.AccessSubject.suspended.is_(True), M.AccessSubject.suspend_confirmed_at.is_(None),
+        M.AccessSubject.suspended_at < now - SUSPEND_CONFIRM_WITHIN)).scalar_one()
+
+
+def confirm_suspension(session: Session, sink: SqlAuditSink, principal: PM.Principal, subject: str, now: datetime,
+                       correlation_id: str) -> M.AccessSubject:
+    """Second person for a suspension: someone in the other access role, not the person who suspended. The suspension already holds;
+    this records that a second person agrees. Late is allowed, and recorded as late. The route requires the caller to state that they
+    are a different person, because the service cannot tell whether two accounts belong to one human."""
+    row = _suspended(session, principal, subject)
+    if row.suspend_confirmed_at is not None:
+        raise _conflict("this suspension was already confirmed")
+    if subject == principal.subject:
+        raise _denied("you cannot confirm your own suspension")
+    if row.suspended_by == principal.subject:
+        raise _denied("a different person must confirm this suspension")
+    if not other_role_holder(row.suspended_by_roles, principal.roles):
+        raise _denied(f"this suspension must be confirmed by someone holding the {needs_role(row.suspended_by_roles)} role")
+    late = confirmation_state(row, now) == "overdue"
+    row.suspend_confirmed_by, row.suspend_confirmed_at = principal.subject, now
+    session.flush()
+    _audit(sink, session, principal.subject, principal.tenant_id, "access.subject.suspend.confirm", correlation_id,
+           object_=f"subject:{subject}", purpose=PM.ADMIN,
+           details={"suspended_by": row.suspended_by, "late": late, "distinct_person_attested": True})
     return row
 
 
@@ -323,6 +390,10 @@ def build_report(session: Session, tenant: str, now: datetime, since_days: int =
             "suspended": bool(s.suspended), "suspended_at": _iso(s.suspended_at), "suspended_by": s.suspended_by,
             "restore_requested_by": s.restore_requested_by if pending_restore(s, now) else None,
             "restore_requested_at": _iso(s.restore_requested_at) if pending_restore(s, now) else None,
+            "suspension_confirmation": confirmation_state(s, now),
+            "suspension_confirmed_by": s.suspend_confirmed_by if s.suspended else None,
+            "suspension_confirmed_at": _iso(s.suspend_confirmed_at) if s.suspended else None,
+            "suspension_confirm_by": _iso(s.suspended_at + SUSPEND_CONFIRM_WITHIN) if s.suspended and s.suspended_at else None,
         })
     cutoff = now - timedelta(days=since_days)
     grants = session.execute(select(M.AccessGrant).where(
@@ -330,16 +401,23 @@ def build_report(session: Session, tenant: str, now: datetime, since_days: int =
         .order_by(M.AccessGrant.granted_at, M.AccessGrant.id)).scalars().all()
     uses = _uses(session, tenant, list(grants))
     grant_views = [grant_view(g, now, uses[g.id]) for g in grants]
-    attestations = session.execute(select(M.AccessAttestation).where(M.AccessAttestation.tenant_id == tenant)
-                                   .order_by(M.AccessAttestation.attested_at.desc()).limit(5)).scalars().all()
-    last = attestations[0] if attestations else None
-    due_again = last.attested_at + ATTEST_EVERY if last else None
+    recent = session.execute(select(M.AccessAttestation).where(M.AccessAttestation.tenant_id == tenant)
+                             .order_by(M.AccessAttestation.attested_at.desc()).limit(5)).scalars().all()
+    last = session.execute(select(M.AccessAttestation).where(
+        M.AccessAttestation.tenant_id == tenant,
+        or_(M.AccessAttestation.countersign_required.is_(False), M.AccessAttestation.countersigned_at.is_not(None)))
+        .order_by(func.coalesce(M.AccessAttestation.countersigned_at, M.AccessAttestation.attested_at).desc()).limit(1)).scalar_one_or_none()
+    waiting = pending_attestation(session, tenant, now)
+    last_at = effective_at(last) if last else None
+    due_again = last_at + ATTEST_EVERY if last_at else None
     report = {
         "tenant": tenant,
         "window_days": since_days,
         "totals": {
             "subjects": len(principals), "privileged": sum(p["privileged"] for p in principals),
             "dormant": sum(p["dormant"] for p in principals), "suspended": sum(p["suspended"] for p in principals),
+            "suspensions_unconfirmed": sum(p["suspension_confirmation"] in ("pending", "overdue") for p in principals),
+            "suspensions_unconfirmed_overdue": sum(p["suspension_confirmation"] == "overdue" for p in principals),
             "break_glass_grants": len(grant_views), "break_glass_uses": sum(g["use_count"] for g in grant_views),
             "reviews_pending": sum(g["review"]["status"] in ("pending", "open") for g in grant_views),
             "reviews_overdue": sum(g["review"]["status"] == "overdue" for g in grant_views),
@@ -348,15 +426,20 @@ def build_report(session: Session, tenant: str, now: datetime, since_days: int =
         "principals": principals,
         "break_glass": grant_views,
         "attestation": {
-            "last_attested_at": _iso(last.attested_at) if last else None, "last_attested_by": last.attested_by if last else None,
+            "last_attested_at": _iso(last_at), "last_attested_by": last.attested_by if last else None,
+            "last_countersigned_by": last.countersigned_by if last else None,
             "due_again_at": _iso(due_again), "overdue": due_again is None or now > due_again, "every_days": ATTEST_EVERY.days,
-            "recent": [{"id": a.id, "attested_by": a.attested_by, "attested_at": _iso(a.attested_at), "comment": a.note,
-                        "audit_seq": a.audit_seq} for a in attestations],
+            "pending": ({"id": waiting.id, "signed_by": waiting.attested_by, "signed_at": _iso(waiting.attested_at),
+                         "valid_until": _iso(waiting.attested_at + COUNTERSIGN_VALID),
+                         "needs_role": needs_role(waiting.attested_by_roles)} if waiting else None),
+            "recent": [attestation_view(a, now) for a in recent],
         },
         "limits": [
             "Roles are granted and removed in the identity provider. This register shows what was observed; it cannot remove a role there.",
             "A suspended subject is denied here at once, but must also be removed in the identity provider.",
             "Break-glass applies only to the actions flagged for emergency use in the policy matrix.",
+            "Two people means two accounts. The service cannot tell whether two accounts belong to one person: whoever confirms a "
+            "suspension or countersigns a sign-off states that they are a different person, and that statement is recorded.",
         ],
     }
     report["digest"] = digest(report)
@@ -365,24 +448,129 @@ def build_report(session: Session, tenant: str, now: datetime, since_days: int =
 
 
 def digest(report: dict[str, Any]) -> str:
-    body = {k: v for k, v in report.items() if k not in ("digest", "as_of")}
+    """Covers what is reviewed. The `attestation` block is left out: it says who signed what, not what there was to read, and a sign-off
+    waiting for its second signature must not make the second person's digest differ from the first person's."""
+    body = {k: v for k, v in report.items() if k not in ("digest", "as_of", "attestation")}
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def effective_at(a: M.AccessAttestation) -> datetime | None:
+    """When the sign-off started to count: at once for one from before dual control, else when the second person signed."""
+    return a.countersigned_at if a.countersign_required else a.attested_at
+
+
+def attestation_state(a: M.AccessAttestation, now: datetime) -> str:
+    if not a.countersign_required:
+        return "signed"  # one person, before dual control: counted as it always was
+    if a.countersigned_at is not None:
+        return "countersigned"
+    if a.withdrawn_at is not None:
+        return "withdrawn"
+    return "expired" if now > a.attested_at + COUNTERSIGN_VALID else "pending_countersignature"
+
+
+def pending_attestation(session: Session, tenant: str, now: datetime) -> M.AccessAttestation | None:
+    return session.execute(select(M.AccessAttestation).where(
+        M.AccessAttestation.tenant_id == tenant, M.AccessAttestation.countersign_required.is_(True),
+        M.AccessAttestation.countersigned_at.is_(None), M.AccessAttestation.withdrawn_at.is_(None),
+        M.AccessAttestation.attested_at >= now - COUNTERSIGN_VALID)
+        .order_by(M.AccessAttestation.attested_at.desc()).limit(1)).scalar_one_or_none()
+
+
+def attestation_view(a: M.AccessAttestation, now: datetime) -> dict[str, Any]:
+    state = attestation_state(a, now)
+    return {
+        "id": a.id, "state": state, "attested_by": a.attested_by, "attested_at": _iso(a.attested_at), "comment": a.note,
+        "report_digest": a.report_digest, "counts": a.counts, "audit_seq": a.audit_seq,
+        "valid_until": _iso(a.attested_at + COUNTERSIGN_VALID) if state == "pending_countersignature" else None,
+        "needs_role": needs_role(a.attested_by_roles) if state == "pending_countersignature" else None,
+        "countersigned_by": a.countersigned_by, "countersigned_at": _iso(a.countersigned_at),
+        "countersigned_digest": a.countersigned_digest, "countersign_comment": a.countersign_note,
+        "countersign_audit_seq": a.countersign_audit_seq,
+        "same_report": (a.countersigned_digest == a.report_digest) if a.countersigned_digest else None,
+        "withdrawn_by": a.withdrawn_by, "withdrawn_at": _iso(a.withdrawn_at),
+    }
+
+
+def _sign_off_blockers(session: Session, tenant: str, now: datetime) -> None:
+    """Open items that must be dealt with before anyone signs a review off, first or second."""
+    overdue = overdue_reviews(session, tenant, now)
+    if overdue:
+        raise _conflict(f"{overdue} break-glass review(s) are overdue; review them before signing off")
+    unconfirmed = overdue_confirmations(session, tenant, now)
+    if unconfirmed:
+        raise _conflict(f"{unconfirmed} suspension(s) have not been confirmed by the other access role within "
+                        f"{int(SUSPEND_CONFIRM_WITHIN.total_seconds() // 3600)} hours; confirm them before signing off")
 
 
 def attest(session: Session, sink: SqlAuditSink, principal: PM.Principal, report_digest: str, note: str, now: datetime,
            correlation_id: str) -> M.AccessAttestation:
-    overdue = overdue_reviews(session, principal.tenant_id, now)
-    if overdue:
-        raise _conflict(f"{overdue} break-glass review(s) are overdue; review them before signing off")
+    """First of two signatures. It does not yet count as the review being signed off: someone in the other access role has to read
+    the report and countersign within `COUNTERSIGN_VALID`."""
+    _sign_off_blockers(session, principal.tenant_id, now)
     report = build_report(session, principal.tenant_id, now)
     if report["digest"] != report_digest:
         raise _conflict("the report has changed since it was read; read it again before signing off")
+    if (waiting := pending_attestation(session, principal.tenant_id, now)) is not None:
+        raise _conflict(f"a sign-off by {waiting.attested_by} is waiting for a countersignature until "
+                        f"{(waiting.attested_at + COUNTERSIGN_VALID).isoformat()}; countersign it, or withdraw it to start again")
     t = report["totals"]
     counts = {k: t[k] for k in ("subjects", "privileged", "dormant", "suspended", "break_glass_grants", "break_glass_uses")}
     a = M.AccessAttestation(id=new_id("att"), tenant_id=principal.tenant_id, attested_by=principal.subject, attested_at=now,
-                            report_digest=report_digest, counts=counts, note=note.strip())
+                            report_digest=report_digest, counts=counts, note=note.strip(), countersign_required=True,
+                            attested_by_roles=sorted(principal.roles & ACCESS_ADMINS))
     session.add(a)
     session.flush()
     a.audit_seq = _audit(sink, session, principal.subject, principal.tenant_id, "access.review.attest", correlation_id,
-                         object_=f"attestation:{a.id}", purpose=PM.PRIVACY, details={"report_digest": report_digest, "counts": counts})
+                         object_=f"attestation:{a.id}", purpose=PM.PRIVACY,
+                         details={"report_digest": report_digest, "counts": counts, "stage": "first_signature",
+                                  "countersign_by": (now + COUNTERSIGN_VALID).isoformat()})
+    return a
+
+
+def get_attestation(session: Session, tenant: str, attestation_id: str) -> M.AccessAttestation:
+    a = session.get(M.AccessAttestation, attestation_id)
+    if a is None or a.tenant_id != tenant:
+        raise DomainError(ProblemCode.NOT_FOUND, "sign-off not found")
+    return a
+
+
+def countersign(session: Session, sink: SqlAuditSink, principal: PM.Principal, a: M.AccessAttestation, report_digest: str, note: str,
+                now: datetime, correlation_id: str) -> M.AccessAttestation:
+    """Second signature, by someone in the other access role who is not the first signer. They sign the report they read, which can be
+    newer than the one the first person read: both digests are kept, and `same_report` says whether they matched. Only now does the
+    review count as signed off. The route requires the caller to state that they are a different person from the first signer."""
+    state = attestation_state(a, now)
+    if state != "pending_countersignature":
+        raise _conflict("this sign-off is not waiting for a countersignature" if state in ("countersigned", "signed", "withdrawn")
+                        else "this sign-off was not countersigned in time; sign the report off again")
+    if a.attested_by == principal.subject:
+        raise _denied("a different person must countersign this sign-off")
+    if not other_role_holder(a.attested_by_roles, principal.roles):
+        raise _denied(f"this sign-off must be countersigned by someone holding the {needs_role(a.attested_by_roles)} role")
+    _sign_off_blockers(session, principal.tenant_id, now)
+    report = build_report(session, principal.tenant_id, now)
+    if report["digest"] != report_digest:
+        raise _conflict("the report has changed since it was read; read it again before countersigning")
+    a.countersigned_by, a.countersigned_at, a.countersigned_digest = principal.subject, now, report_digest
+    a.countersign_note = note.strip() or None
+    session.flush()
+    a.countersign_audit_seq = _audit(
+        sink, session, principal.subject, principal.tenant_id, "access.review.countersign", correlation_id,
+        object_=f"attestation:{a.id}", purpose=PM.PRIVACY,
+        details={"attestation_id": a.id, "first_signed_by": a.attested_by, "first_report_digest": a.report_digest,
+                 "report_digest": report_digest, "same_report": report_digest == a.report_digest, "distinct_person_attested": True})
+    return a
+
+
+def withdraw_attestation(session: Session, sink: SqlAuditSink, principal: PM.Principal, a: M.AccessAttestation, now: datetime,
+                         correlation_id: str) -> M.AccessAttestation:
+    """Either access administrator can withdraw a sign-off that is still waiting (its first signer because they changed their mind,
+    the other because they disagree). Nothing counted, so nothing is undone; the review reads as it did before."""
+    if attestation_state(a, now) != "pending_countersignature":
+        raise _conflict("only a sign-off that is waiting for a countersignature can be withdrawn")
+    a.withdrawn_by, a.withdrawn_at = principal.subject, now
+    session.flush()
+    _audit(sink, session, principal.subject, principal.tenant_id, "access.review.attest.withdraw", correlation_id,
+           object_=f"attestation:{a.id}", purpose=PM.PRIVACY, details={"attestation_id": a.id, "first_signed_by": a.attested_by})
     return a

@@ -47,7 +47,7 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_OIDC_ISSUER` | empty | Required. Must equal the token's `iss`. Production: https |
 | `HOMEREACH_OIDC_AUDIENCE` | empty | Required. The token's `aud` must contain it |
 | `HOMEREACH_OIDC_JWKS_URL` | empty | Required. Where the provider publishes signing keys. Production: https; never redirected |
-| `HOMEREACH_OIDC_ROLE_MAP` | empty | Required JSON object `{"<provider group>": "<internal role>"}`. Unmapped groups grant nothing. Targets must be human roles (`system` is refused) |
+| `HOMEREACH_OIDC_ROLE_MAP` | empty | Required once `oidc` is selected. JSON object `{"<provider app role>": "<internal role>"}`. Unmapped values grant nothing. Targets must be human roles (`system` is refused). The production map gives each internal role its own name (`domain/roles.py`, `standard_oidc_role_map`); the default stays empty so a forgotten map fails at startup |
 | `HOMEREACH_OIDC_ALGORITHMS` | `RS256,ES256` | Comma-separated; only asymmetric algorithms (RS*, PS*, ES*) are accepted |
 | `HOMEREACH_OIDC_TENANT_CLAIM` | `tenant` | Claim holding the tenant id (letters, digits, `.`, `_`, `-`; at most 63 characters) |
 | `HOMEREACH_OIDC_ROLES_CLAIM` | `roles` | Claim holding the provider's groups or roles (a list, or a space-separated string) |
@@ -55,6 +55,7 @@ startup in every environment when `oidc` is selected (a problem is named, values
 | `HOMEREACH_OIDC_MFA_AMR` | `mfa` | Comma-separated `amr` values that count as multi-factor. Check what your provider emits |
 | `HOMEREACH_OIDC_LEEWAY_SECONDS` | `60` | Clock-skew allowance, 0 to 300 |
 | `HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS` | `3600` | Rejects tokens whose `exp - iat` is longer (bounds how long a revoked session can keep working). 60 to 86400 |
+| `HOMEREACH_OIDC_CLIENT_ID` | empty | The browser client's id (`VITE_OIDC_CLIENT_ID`). Empty, the default, means back-channel logout is off and `POST /api/v1/oidc/backchannel-logout` answers 404. When set, it must be the `aud` of the provider's logout token: one visible token, at most 200 characters. A session the provider ends is then refused on every API instance until the access token would have expired anyway |
 
 ## Browser sign-in (frontend build settings, ID-1)
 
@@ -73,11 +74,14 @@ and show "set up incorrectly" on the sign-in page; the cause is named in the bui
 | `VITE_OIDC_AUDIENCE` | none | Sent as `audience` if the provider needs it to issue a token for the API (must equal `HOMEREACH_OIDC_AUDIENCE`) |
 | `VITE_OIDC_MAX_SESSION_MINUTES` | `480` | Whole number, 5 to 1440. The longest a person stays signed in by quiet renewal, counted from the interactive sign-in. Only matters when the provider issues a refresh token (usually: add `offline_access` to `VITE_OIDC_SCOPE`, and enable refresh token rotation at the provider). With no refresh token nothing is renewed and the session ends with the access token (`adr/0004-oidc-identity.md`) |
 | `VITE_OIDC_LOGOUT_URL` | none | If set, sign-out also goes here (with `client_id` and `post_logout_redirect_uri`) to end the provider's session |
+| `VITE_OIDC_REVOCATION_URL` | none | If set, sign-out posts the refresh token here (RFC 7009: `token`, `token_type_hint=refresh_token`, `client_id`; no secret) after telling this API to end the access token. The token is not put in the URL. A refusal or a wait past 3 seconds does not stop sign-out. With no refresh token, or with this unset, the refresh token is not revoked at the provider. The provider must allow this origin by CORS, the same as the token URL |
+
+Back-channel logout is the provider calling the API, not the browser calling the provider, so it is not a `connect-src` entry. The address has to be reachable by the provider, which is hosting (H2.1). A logout that names a session (`sid`) ends that session only, and only if the access token also carries `sid`. A logout that names only the subject ends every session for that person. It needs `HOMEREACH_OIDC_CLIENT_ID`. Staff sign-out does not: the browser posts the access token to `POST /api/v1/session/end` (same origin as the rest of the API) and then drops it. That ends the token on every instance, and the provider session when the token carries `sid`. Quiet renewal posts `{"scope":"token"}` with the access token it is replacing, which ends that token only and leaves the session. A token with neither `jti` nor `sid` cannot be named and keeps working until it expires. The call waits at most 3 seconds, and a refusal does not stop sign-out. The development token is ended only on the process that received the call.
 
 The access token is kept in memory only. The one thing kept in `sessionStorage` is a single-use record (PKCE verifier, state,
 nonce, return path) across the redirect to the provider: no token, no clinical or personal data. It is removed when the provider
 sends the user back and expires after ten minutes. If a deployment adds a Content-Security-Policy, `connect-src` must include the
-token URL's origin.
+token URL's origin and, when set, the revocation URL's origin.
 
 ## Request limits and browser access
 
@@ -91,6 +95,8 @@ token URL's origin.
 | `HOMEREACH_RATE_LIMIT_STORE` | empty | `database` or `memory`. Empty means `database` on PostgreSQL and `memory` on SQLite. **Production requires `database`** (the counts are then shared across instances and survive restarts). `memory` is per process. `database` on a SQLite file is refused. Needs migration 0008; see `adr/0007-shared-rate-limiting.md` |
 | `HOMEREACH_WORKSPACE_PAGE_SIZE` | `50` | Referrals on one page of the worklist (`GET /api/v1/workspace`) when the caller gives no `limit`. At least 1 and at most the maximum below. The summary and the open count always cover the whole queue, so a short page is never mistaken for a short queue. A product decision (`load-testing.md`) |
 | `HOMEREACH_WORKSPACE_PAGE_MAX` | `200` | The most a caller may ask for with `limit`; larger requests are cut to this. At most 1000 |
+| `HOMEREACH_AUDIT_FULL_PASS` | `scrape` | Where the periodic full verification pass over the audit chain runs. `scrape` (every 6 hours, inside the metrics scrape that is due: that scrape takes as long as the chain is long). `job`: the scrape never reads the chain from its start; it checks only the records after the position the scheduled job `python -m homereach.audit.fullpass run` last verified. With `job`, **nothing verifies the chain from the start unless that job runs**: no result, or one older than the maximum age below, makes the `audit_chain_integrity` SLI read as unmeasured (`SliUnmeasured`), never healthy. See `observability.md` and `runbooks/audit-integrity.md` |
+| `HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS` | `12` | Only with `job`: how old the job's last result may be before the integrity SLI reads as unmeasured. Set it above the job's interval (the documented interval is 6 hours). At least 1 |
 | `HOMEREACH_DB_POOL_SIZE` | `10` | At least 1. Database connections kept open per API process (server databases only) |
 | `HOMEREACH_DB_MAX_OVERFLOW` | `20` | At least 0. Extra connections allowed in a burst, on top of the pool. Remember the database's own limit: instances times (pool plus overflow) must stay under its `max_connections`, with room for the rate limiter's small pool and for workers |
 | `HOMEREACH_DB_POOL_TIMEOUT_SECONDS` | `10` | At least 1. How long a request waits for a free connection before it fails |
@@ -102,7 +108,7 @@ token URL's origin.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `HOMEREACH_RETENTION_DAYS` | empty | JSON object of days per record class. No defaults: an unlisted class is never purged. Set only after compliance approves periods |
+| `HOMEREACH_RETENTION_DAYS` | `{"closed_referral":2192,"idempotency_receipt":30,"outbox_event":90}` | JSON object of days per record class. Unset uses this working rule (`governance/owner-decisions.md`). An empty value configures nothing, and the purge then refuses to execute. An unlisted class is never purged |
 | `HOMEREACH_RECOVERY_EPOCH` | `0` | A floor, never the source of truth (that is in the database). Raise it after restoring a backup; see `runbooks/backup-restore.md`. A database whose stored epoch is below it is reported as `behind` (readiness, metric, alert, startup log) until the epoch is advanced |
 
 ## Scoring

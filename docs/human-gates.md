@@ -3,6 +3,10 @@
 Items below require an accountable person or a real external environment. Automation may scaffold templates
 and tests, but must **not** mark these complete. Update the Status column only with a named approver and date.
 
+Decisions the owner recorded on 2026-10-23, including the working retention, hosting, identity, load and staffing values, are in
+`governance/owner-decisions.md`. They do not close any row below. No agreement is signed, no account or directory exists, and no
+drill has met the restore targets.
+
 | ID | Gate | Phase | Accountable role | Status |
 | --- | --- | --- | --- | --- |
 | H0.1 | Decision charter, intended use, decision owners | 0 | Process/product lead + clinical lead | Open |

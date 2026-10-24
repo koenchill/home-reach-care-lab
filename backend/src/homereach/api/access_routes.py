@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/v1/access", tags=["access governance"])
 CtxDep = Annotated[Ctx, Depends(open_ctx)]
 SubjectPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9._:@-]{1,64}$")]
 GrantPath = Annotated[str, Path(pattern=r"^bg-[0-9a-f]{12}$")]
+AttestationPath = Annotated[str, Path(pattern=r"^att-[0-9a-f]{12}$")]
 
 
 class Strict(BaseModel):
@@ -42,6 +43,17 @@ class SuspendIn(Strict):
 
 class AttestIn(Strict):
     report_digest: str = Field(pattern=r"^[0-9a-f]{64}$", description="The `digest` of the report that was read.")
+    comment: str = Field(default="", max_length=300)
+
+
+class DistinctPerson(Strict):
+    confirm_distinct_person: Literal[True] = Field(
+        description="Must be true: you state that you are a different person from the one who started this, not a second account of theirs. "
+                    "The service cannot tell, so the statement is recorded.")
+
+
+class CountersignIn(DistinctPerson):
+    report_digest: str = Field(pattern=r"^[0-9a-f]{64}$", description="The `digest` of the report you read (not the first signer's).")
     comment: str = Field(default="", max_length=300)
 
 
@@ -82,7 +94,21 @@ def suspend_subject(subject: SubjectPath, body: SuspendIn, ctx: CtxDep) -> dict:
     ctx.authorize("access.subject.suspend", None, PM.ADMIN, details={"subject": subject})
     row = access.suspend(ctx.session, ctx.app_state.audit_sink, ctx.principal, subject, body.reason, ctx.now, ctx.correlation_id)
     return {"subject": row.subject, "suspended": True, "suspended_at": row.suspended_at.isoformat() if row.suspended_at else None,
-            "note": "Also remove or disable this subject in the identity provider; suspending here only denies them in this service."}
+            "confirmation": access.confirmation_state(row, ctx.now),
+            "confirm_by": (row.suspended_at + access.SUSPEND_CONFIRM_WITHIN).isoformat() if row.suspended_at else None,
+            "confirm_by_role": access.needs_role(row.suspended_by_roles),
+            "note": "Also remove or disable this subject in the identity provider; suspending here only denies them in this service. "
+                    "Someone in the other access role must confirm this suspension, or it is flagged."}
+
+
+@router.post("/subjects/{subject}/suspend/confirm")
+def confirm_suspension(subject: SubjectPath, body: DistinctPerson, ctx: CtxDep) -> dict:
+    """Second person for a suspension that already took effect: someone in the other access role, not the person who suspended.
+    Late is allowed and recorded as late. To disagree, use the restore steps (which take two administrators)."""
+    ctx.authorize("access.subject.suspend.confirm", None, PM.ADMIN, details={"subject": subject})
+    row = access.confirm_suspension(ctx.session, ctx.app_state.audit_sink, ctx.principal, subject, ctx.now, ctx.correlation_id)
+    return {"subject": row.subject, "suspended": True, "confirmation": access.confirmation_state(row, ctx.now),
+            "confirmed_by": row.suspend_confirmed_by}
 
 
 @router.post("/subjects/{subject}/restore")
@@ -120,8 +146,29 @@ def review_report(ctx: CtxDep, since_days: int = Query(access.REPORT_DAYS, ge=1,
 
 @router.post("/attestations", status_code=201)
 def attest_review(body: AttestIn, ctx: CtxDep) -> dict:
-    """Sign off the report that was read (by its digest). Refused if the report changed since, or while a break-glass review is overdue."""
+    """First signature on the report that was read (by its digest). It does not yet count: someone in the other access role who is
+    not you must read the report and countersign within seven days. Refused if the report changed since you read it, while a
+    break-glass review or a suspension confirmation is overdue, or while another sign-off is waiting."""
     ctx.authorize("access.attest", None, PM.PRIVACY, details={"report_digest": body.report_digest})
     a = access.attest(ctx.session, ctx.app_state.audit_sink, ctx.principal, body.report_digest, body.comment, ctx.now, ctx.correlation_id)
-    return {"id": a.id, "attested_by": a.attested_by, "attested_at": a.attested_at.isoformat(), "report_digest": a.report_digest,
-            "counts": a.counts, "audit_seq": a.audit_seq}
+    return access.attestation_view(a, ctx.now)
+
+
+@router.post("/attestations/{attestation_id}/countersign")
+def countersign_attestation(attestation_id: AttestationPath, body: CountersignIn, ctx: CtxDep) -> dict:
+    """Second signature, by someone in the other access role. You sign the digest of the report you read; the first signer's digest
+    is kept beside it. Only this makes the sign-off count."""
+    ctx.authorize("access.attest.countersign", None, PM.PRIVACY, details={"attestation_id": attestation_id})
+    a = access.get_attestation(ctx.session, ctx.tenant, attestation_id)
+    access.countersign(ctx.session, ctx.app_state.audit_sink, ctx.principal, a, body.report_digest, body.comment, ctx.now,
+                       ctx.correlation_id)
+    return access.attestation_view(a, ctx.now)
+
+
+@router.post("/attestations/{attestation_id}/withdraw")
+def withdraw_attestation(attestation_id: AttestationPath, ctx: CtxDep) -> dict:
+    """Withdraw a sign-off that is waiting for its countersignature. Either access administrator can."""
+    ctx.authorize("access.attest.withdraw", None, PM.PRIVACY, details={"attestation_id": attestation_id})
+    a = access.get_attestation(ctx.session, ctx.tenant, attestation_id)
+    access.withdraw_attestation(ctx.session, ctx.app_state.audit_sink, ctx.principal, a, ctx.now, ctx.correlation_id)
+    return access.attestation_view(a, ctx.now)

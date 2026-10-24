@@ -14,6 +14,9 @@ Safe by construction:
   the refusal is audited before anything else happens. Legal holds win. The report holds counts and reasons, never identifiers.
 
 Exit status: 0 done, 1 refused or failed, 2 misuse. Nothing here decides a retention period; that stays a compliance decision.
+
+The outcome (finished, or refused or failed) is stored per tenant in `system_state` (`retention.outcome`), and the API counts the
+tenants whose latest run failed. A run that cannot open the database stores nothing; its exit status is then the only signal.
 """
 
 from __future__ import annotations
@@ -83,34 +86,47 @@ def main(argv: list[str] | None = None, *, stdin: Any = None, out: Any = None, e
     parser.add_argument("--approval-ref", default=None, help="reference of the approval of the retention periods; required with --execute")
     try:
         args = parser.parse_args(argv)
-    except SystemExit as e:  # argparse exits with 2 on misuse
+    except SystemExit as e:  # argparse exits with 2 on misuse, before any tenant is known
         return e.code if isinstance(e.code, int) else 2
 
     from homereach.api.settings import Settings
     from homereach.persistence.db import make_engine, session_factory
     from homereach.persistence.schema_version import schema_status
+    from homereach.retention.outcome import remember
     from homereach.security.keyring import KeyringError
+
+    factory = None
+    now = (clock or (lambda: datetime.now(UTC)))()
+
+    def note(ok: bool) -> None:
+        if factory is not None and not remember(factory, args.tenant, ok=ok, now=now):
+            print("warning: the outcome was not stored", file=err)
 
     try:
         settings = Settings()
         settings.validate_for_production()
-        claim_header = _read_claim(args.claim_file, stdin)
         engine = make_engine(settings.database_url)
+        factory = session_factory(engine)  # before the claim is read, so a missing file is still a recorded failure
         if settings.env == "production":
             status = schema_status(engine)
             if not status.ok:
                 raise RunnerError(f"database schema is not at the expected version: {status.describe()}")
-        report = run(settings, session_factory(engine), settings.key_store(), claim_header=claim_header, tenant=args.tenant,
-                     execute=args.execute, approval_ref=args.approval_ref, now=(clock or (lambda: datetime.now(UTC)))(),
+        claim_header = _read_claim(args.claim_file, stdin)
+        report = run(settings, factory, settings.key_store(), claim_header=claim_header, tenant=args.tenant,
+                     execute=args.execute, approval_ref=args.approval_ref, now=now,
                      correlation_id=f"purge-{secrets.token_hex(6)}")
     except RunnerError as exc:
         print(f"error: {exc}", file=err)
+        note(False)
         return exc.status
     except DomainError as exc:
         print(f"refused: {exc.message}", file=err)
+        note(False)
         return 1
     except (KeyringError, RuntimeError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=err)
+        note(False)
         return 1
+    note(True)
     print(json.dumps(report, sort_keys=True), file=out)
     return 0

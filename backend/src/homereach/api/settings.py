@@ -15,12 +15,24 @@ from homereach.security.keyring import (
     load_rings_dir,
 )
 
+
 # "production" is the only hardened value. A staging environment should also run with env=production so that it is tested
 # with the same refusals. Any other spelling (for example "prod") is rejected rather than silently running unhardened.
+def _retention_days() -> str:
+    """Unset means the working periods. A set-but-empty value stays empty, so a deployment can still refuse to purge."""
+    raw = os.environ.get("HOMEREACH_RETENTION_DAYS")
+    if raw is not None:
+        return raw
+    from homereach.retention.purge import standard_env_value
+
+    return standard_env_value()
+
+
 ENVIRONMENTS = ("dev", "test", "production")
 IDENTITY_MODES = ("dev-token", "oidc")
 KEY_SOURCES = ("env", "files")
 RATE_LIMIT_STORES = ("memory", "database")
+AUDIT_FULL_PASS_MODES = ("scrape", "job")
 # Variables that would put key material in the process environment. Production refuses them (ID-2): keys come from mounted files.
 KEY_ENV_VARS = ("HOMEREACH_AUTH_KEY", "HOMEREACH_AUDIT_HMAC_KEY", "HOMEREACH_LEASE_KEY", "HOMEREACH_JOB_KEY", "HOMEREACH_REGISTRY_SIGNING_KEY")
 MIN_PRODUCTION_KEY_BYTES = 32
@@ -89,12 +101,17 @@ class Settings:
     max_inflight: int = field(default_factory=lambda: _env_int("HOMEREACH_MAX_INFLIGHT", 0))
     admission_wait_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_ADMISSION_WAIT_SECONDS", 2))
     # The worklist is returned a page at a time (OPS-10): how many referrals a page holds when the caller does not say, and the most a caller
-    # may ask for. The summary always covers the whole open queue. Product behaviour for the owner to decide (docs/load-testing.md).
+    # may ask for. The summary always covers the whole open queue. Kept at 50 and 200 (docs/governance/owner-decisions.md).
     workspace_page_size: int = field(default_factory=lambda: _env_int("HOMEREACH_WORKSPACE_PAGE_SIZE", 50))
     workspace_page_max: int = field(default_factory=lambda: _env_int("HOMEREACH_WORKSPACE_PAGE_MAX", 200))
     # Where rate-limit counts live (OPS-4): "database" is shared by every instance and survives restarts; "memory" is per process.
     # Empty means database on PostgreSQL and memory on SQLite (local development). Production requires database.
     rate_limit_store: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RATE_LIMIT_STORE", ""))
+    # Where the periodic full pass over the audit chain runs (OPS-5): "scrape" (inside the metrics scrape that is due, the default) or
+    # "job" (python -m homereach.audit.fullpass run, on a schedule; the scrape then only checks the records after the job's result,
+    # and the integrity SLI reads as unmeasured when the job's last result is older than the maximum age).
+    audit_full_pass: str = field(default_factory=lambda: os.environ.get("HOMEREACH_AUDIT_FULL_PASS", "scrape"))
+    audit_full_pass_max_age_hours: int = field(default_factory=lambda: _env_int("HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS", 12))
     evaluation_report: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EVALUATION_REPORT", "docs/evaluation/report.json"))
     registry_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_REGISTRY_DIR", "science/artifacts/registry"))
     enable_pilot_prediction: bool = field(default_factory=lambda: os.environ.get("HOMEREACH_ENABLE_PILOT_PREDICTION", "0") == "1")
@@ -102,8 +119,9 @@ class Settings:
     score_display_mode: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCORE_DISPLAY_MODE", "shadow"))
     job_key: bytes = field(default_factory=lambda: os.environ.get("HOMEREACH_JOB_KEY", "dev-only-job-key").encode())
     score_ttl_hours: int = 24
-    # JSON object of retention days per record class, e.g. '{"outbox_event": 30}'. No defaults: unlisted classes are never purged.
-    retention_days: str = field(default_factory=lambda: os.environ.get("HOMEREACH_RETENTION_DAYS", ""))
+    # JSON object of retention days per record class. Unset means the working periods in retention/purge.py
+    # (docs/governance/owner-decisions.md). An empty string configures nothing, and the purge then refuses to execute.
+    retention_days: str = field(default_factory=lambda: _retention_days())
     # Optional FLOOR for the recovery epoch. The authoritative value lives in the database (see persistence/epoch.py);
     # this can only raise the bar, never lower it (docs/runbooks/backup-restore.md).
     recovery_epoch: int = field(default_factory=lambda: _env_int("HOMEREACH_RECOVERY_EPOCH", 0))
@@ -121,6 +139,8 @@ class Settings:
     oidc_mfa_amr: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_MFA_AMR", "mfa"))
     oidc_leeway_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_LEEWAY_SECONDS", 60))
     oidc_max_token_lifetime_seconds: int = field(default_factory=lambda: _env_int("HOMEREACH_OIDC_MAX_TOKEN_LIFETIME_SECONDS", 3600))
+    # Empty means back-channel logout is off. When set, it is the audience of the provider's logout token (the browser client id).
+    oidc_client_id: str = field(default_factory=lambda: os.environ.get("HOMEREACH_OIDC_CLIENT_ID", ""))
 
     @property
     def effective_max_inflight(self) -> int:
@@ -227,6 +247,10 @@ class Settings:
                                "requests that are waiting for a worker would otherwise hold the connections the running ones need")
         if self.rate_limit_store not in ("", *RATE_LIMIT_STORES):
             raise RuntimeError(f"HOMEREACH_RATE_LIMIT_STORE must be one of {', '.join(RATE_LIMIT_STORES)} (or empty)")
+        if self.audit_full_pass not in AUDIT_FULL_PASS_MODES:
+            raise RuntimeError(f"HOMEREACH_AUDIT_FULL_PASS must be one of {', '.join(AUDIT_FULL_PASS_MODES)}")
+        if self.audit_full_pass_max_age_hours < 1:
+            raise RuntimeError("HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS must be at least 1")
         if self.log_format not in ("", *LOG_FORMATS):
             raise RuntimeError(f"HOMEREACH_LOG_FORMAT must be one of {', '.join(LOG_FORMATS)} (or empty)")
         if self.metrics_token and self.env == "production" and (len(self.metrics_token) < MIN_PRODUCTION_KEY_BYTES
@@ -236,6 +260,9 @@ class Settings:
             raise RuntimeError("recovery_epoch must not be negative")
         if self.identity not in IDENTITY_MODES:
             raise RuntimeError(f"HOMEREACH_IDENTITY must be one of {', '.join(IDENTITY_MODES)}")
+        raw_client = self.oidc_client_id
+        if raw_client != "" and (len(raw_client) > 200 or any(ord(c) < 33 or ord(c) > 126 for c in raw_client)):
+            raise RuntimeError("HOMEREACH_OIDC_CLIENT_ID must be empty or one visible token of at most 200 characters")
         if self.identity == "oidc":
             try:
                 self.oidc_config()

@@ -119,7 +119,14 @@ export interface AccessPrincipal {
   /** Set while a restoration waits for a second administrator. */
   restore_requested_by: string | null;
   restore_requested_at: string | null;
+  /** Dual control: a suspension holds at once, and a person in the other access role confirms it, or it is flagged. Null if not suspended. */
+  suspension_confirmation: "confirmed" | "pending" | "overdue" | null;
+  suspension_confirmed_by: string | null;
+  suspension_confirmed_at: string | null;
+  suspension_confirm_by: string | null;
 }
+
+export type AttestationState = "signed" | "pending_countersignature" | "countersigned" | "withdrawn" | "expired";
 
 export interface AccessReport {
   window_days: number;
@@ -130,6 +137,8 @@ export interface AccessReport {
     privileged: number;
     dormant: number;
     suspended: number;
+    suspensions_unconfirmed: number;
+    suspensions_unconfirmed_overdue: number;
     break_glass_grants: number;
     break_glass_uses: number;
     reviews_pending: number;
@@ -141,9 +150,14 @@ export interface AccessReport {
   attestation: {
     last_attested_at: string | null;
     last_attested_by: string | null;
+    /** The second person. Null for a sign-off from before dual control. A review counts as signed off only once this is set. */
+    last_countersigned_by: string | null;
     due_again_at: string | null;
     overdue: boolean;
     every_days: number;
+    /** A first signature waiting for someone in the other access role. */
+    pending: { id: string; signed_by: string; signed_at: string; valid_until: string; needs_role: string } | null;
+    recent: Attestation[];
   };
   limits: string[];
 }
@@ -153,15 +167,28 @@ export interface SubjectState {
   suspended: boolean;
   restore_state?: "pending_approval" | "none";
   requested_by?: string | null;
+  confirmation?: "confirmed" | "pending" | "overdue" | null;
+  confirm_by?: string | null;
+  confirm_by_role?: string;
+  confirmed_by?: string | null;
   note?: string;
 }
 
 export interface Attestation {
   id: string;
+  state: AttestationState;
   attested_by: string;
   attested_at: string;
   report_digest: string;
   audit_seq: number | null;
+  valid_until: string | null;
+  needs_role: string | null;
+  countersigned_by: string | null;
+  countersigned_at: string | null;
+  countersigned_digest: string | null;
+  same_report: boolean | null;
+  withdrawn_by: string | null;
+  withdrawn_at: string | null;
 }
 
 // Offline work (INT-7). The schedule carries the fewest fields the screen needs; the queue keeps no more than these.

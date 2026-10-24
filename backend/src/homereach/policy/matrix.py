@@ -115,8 +115,15 @@ RULES: dict[str, Rule] = {
            description="never the administrator who asked; only this step lets the subject back in"),
         _r("access.subject.restore.cancel", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
            description="withdraws or declines a waiting restoration"),
+        _r("access.subject.suspend.confirm", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
+           description="a second person in the other access role confirms a suspension that already took effect; never the person who suspended"),
         _r("access.attest", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
-           description="signs off the access review report; refused while a break-glass review is overdue"),
+           description="first signature on the access review report; refused while a break-glass review or a suspension confirmation is overdue; "
+                       "it counts only once countersigned"),
+        _r("access.attest.countersign", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
+           description="second signature, by someone in the other access role who is not the first signer; only this makes the sign-off count"),
+        _r("access.attest.withdraw", _ACCESS_ADMINS, {ADMIN, PRIVACY}, "audit",
+           description="withdraws a sign-off that is still waiting for its countersignature"),
         _r("job.purge", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True,
            description="retention purge; dry run by default, never overrides a legal hold"),
         _r("job.ingest_source_event", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
@@ -145,6 +152,8 @@ class Principal:
     delegated_from: str | None = None
     emergency: EmergencyAccess | None = None
     job_commands: frozenset[str] = frozenset()  # machine identities: commands their job claim allows
+    idp_sid: str | None = None  # the provider's session id (sid), when the access token carries one
+    idp_jti: str | None = None  # this access token's id, when it is a short opaque string
 
 
 @dataclass(frozen=True)

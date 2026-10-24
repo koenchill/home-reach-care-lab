@@ -15,6 +15,8 @@ from collections.abc import Iterable, Sequence
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 # Latency buckets in seconds; the 0.5 edge is the api_latency_p95 target in observability/slo.py.
 LATENCY_BUCKETS: tuple[float, ...] = (0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+# The last edge is the chain-lock wait (3s): a timeout lands in it, so the histogram shows waits gathering at the cap.
+LOCK_WAIT_BUCKETS: tuple[float, ...] = (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0)
 _LE_INF = 'le="+Inf"'
 METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
@@ -192,6 +194,33 @@ class AppMetrics:
                                           "Actions that were allowed only because of a break-glass grant.")
         self.break_glass_overdue = r.gauge("homereach_break_glass_reviews_overdue",
                                            "Break-glass grants not reviewed by their due date (all tenants).")
+        self.identity_authentications = r.counter(
+            "homereach_identity_authentications_total",
+            "OIDC tokens this process verified. accepted: the session was usable. revoked: the token verified but the session was ended. "
+            "Not an interactive sign-in at the provider, and not the development token.",
+            ("result",))
+        self.identity_rejections = r.counter(
+            "homereach_identity_rejections_total",
+            "OIDC access tokens this process refused, by reason code. The token and the claims are never labels. Not the development token.",
+            ("reason",))
+        self.backchannel_logouts = r.counter(
+            "homereach_backchannel_logouts_total",
+            "Back-channel logout tokens this process accepted or rejected. The token itself is never a label.",
+            ("result",))
+        self.chain_lock_timeouts = r.counter(
+            "homereach_audit_chain_lock_timeouts_total",
+            "Requests this process refused because the audit-chain lock was still held when the wait ran out. "
+            "The response is the same 503 as any other storage failure; this counter is what tells them apart.")
+        self.chain_lock_timeouts.inc(0)  # the series exists at zero, so "none yet" is a measurement and not a missing metric
+        self.retention_failed = r.gauge(
+            "homereach_retention_runs_failed",
+            "Tenants whose latest retention run was refused or failed. A tenant that has never run is not counted.")
+        self.chain_lock_wait = r.histogram(
+            "homereach_audit_chain_lock_wait_seconds",
+            "Seconds this process spent waiting for the audit-chain lock, including waits that gave up.",
+            buckets=LOCK_WAIT_BUCKETS)
+        self.suspension_unconfirmed = r.gauge("homereach_suspensions_unconfirmed_overdue",
+                                              "Suspensions that nobody in the other access role confirmed within 72 hours (all tenants).")
         self.safety_overdue = r.gauge("homereach_safety_alerts_overdue",
                                       "Missed check-out alerts not acknowledged within the primary window, including visits past that "
                                       "point that nobody has looked at yet (all tenants).")
@@ -211,5 +240,7 @@ class AppMetrics:
         self.psi_max = r.gauge("homereach_model_input_psi_max", "Largest PSI over the model's input features and score, recent vs baseline.")
         self.audit_failures = r.gauge("homereach_audit_chain_failures", "1 once a verification found a broken audit chain, else 0.")
         self.audit_verified = r.gauge("homereach_audit_chain_verified_seq", "Highest audit sequence number verified as intact.")
+        self.audit_full_pass_age = r.gauge("homereach_audit_full_pass_age_seconds",
+                                           "Seconds since the scheduled full audit-chain pass last finished (absent unless it is a scheduled job).")
         self.last_collect = r.gauge("homereach_measurements_collected_timestamp_seconds",
                                     "When the database-derived gauges were last refreshed (unix time).")

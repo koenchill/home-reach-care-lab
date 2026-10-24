@@ -195,6 +195,245 @@ def test_a_real_run_with_a_bad_token_is_invalid_not_a_pass(served):
     assert code == 2 and json.loads(out)["verdict"] == "invalid" and "INVALID" in err
 
 
+# ---- writes: the booking ---------------------------------------------------------------------------------------------------
+def booking(status: int = 202, latency: float = 60.0, scheduled: float = 1.0):
+    return sample(status, latency, scheduled, endpoint="book")
+
+
+def test_the_mix_accepts_book_and_counts_the_writes_in_a_plan():
+    assert lt.parse_mix("referral=3,book=1") == {"referral": 3, "book": 1}
+    assert lt.planned_writes({"referral": 3, "book": 1}, 8) == 2 and lt.planned_writes({"referral": 1}, 100) == 0
+    assert lt.planned_writes({"book": 1}, 0) == 0
+
+
+def test_a_plan_gives_each_booking_its_own_referral_and_refuses_when_there_are_too_few():
+    plan = lt.build_plan({"referral": 1, "book": 1}, ["R-1"], 6, ["L-1", "L-2", "L-3"])
+    assert [(n, p) for n, p in plan if n == "book"] == [("book", "L-1"), ("book", "L-2"), ("book", "L-3")]
+    assert [p for n, p in plan if n == "referral"] == ["/api/v1/referrals/R-1"] * 3
+    with pytest.raises(ValueError, match="more bookings"):
+        lt.build_plan({"book": 1}, [], 4, ["L-1", "L-2"])
+
+
+def test_a_conflict_on_a_booking_is_counted_and_is_not_an_error_but_a_409_on_a_read_still_is_a_client_error():
+    assert booking(409).kind == "conflict" and sample(409).kind == "client_error"
+    r = summary([booking()] * 95 + [booking(409)] * 5)
+    assert r["overall"]["conflicts"] == 5 and r["overall"]["errors"] == 0 and r["verdict"] == "pass"
+    assert r["by_endpoint"]["book"]["conflicts"] == 5
+
+
+def test_a_skipped_booking_is_counted_on_its_own_and_is_neither_a_conflict_nor_an_error():
+    assert booking(lt.NOTHING_TO_BOOK).kind == "skipped"
+    r = summary([booking()] * 70 + [booking(lt.NOTHING_TO_BOOK)] * 30)
+    assert r["overall"]["skipped"] == 30 and r["overall"]["conflicts"] == 0 and r["overall"]["errors"] == 0
+    assert r["by_endpoint"]["book"]["skipped"] == 30 and r["verdict"] == "pass"
+
+
+def test_a_run_where_most_bookings_found_nothing_to_book_is_invalid_not_a_pass():
+    r = summary([booking()] * 40 + [booking(lt.NOTHING_TO_BOOK)] * 60)
+    assert r["verdict"] == "invalid" and "no feasible slot" in r["problems"][0]
+    assert summary([booking()] * 50 + [booking(lt.NOTHING_TO_BOOK)] * 50)["verdict"] == "pass"  # exactly half is tolerated
+
+
+def test_a_run_where_many_bookings_conflict_is_invalid_not_a_pass():
+    r = summary([booking()] * 85 + [booking(409)] * 15)
+    assert r["verdict"] == "invalid" and "conflicted" in r["problems"][0]
+    assert summary([booking()] * 90 + [booking(409)] * 10)["verdict"] == "pass"  # exactly 10% is tolerated
+
+
+def test_a_run_limited_by_the_command_limit_is_invalid_even_though_it_is_fast():
+    r = summary([booking(latency=5)] * 90 + [booking(429, latency=3)] * 10)
+    assert r["verdict"] == "invalid" and "429" in r["problems"][0] and "COMMAND_RATE" in r["problems"][0]
+    assert summary([booking()] * 96 + [booking(429)] * 4)["verdict"] == "pass"
+    # reads are never limited, so a few 429 among reads keep their old meaning (counted, not an error)
+    assert summary([sample()] * 90 + [sample(429)] * 10)["verdict"] == "pass"
+
+
+def test_a_booking_that_fails_is_an_error_and_a_slow_one_fails_the_budget():
+    r = summary([booking()] * 995 + [booking(500)] * 5)
+    assert r["overall"]["errors"] == 5 and r["verdict"] == "fail"
+    assert summary([booking(latency=900)] * 10 + [sample(latency=50)] * 90)["verdict"] == "fail"
+
+
+def test_writes_go_to_the_write_sender_with_the_referral_id_and_reads_to_the_read_sender():
+    reads, writes = [], []
+    plan = lt.build_plan({"workspace": 1, "book": 1}, [], 6, ["L-1", "L-2", "L-3"])
+    samples = lt.run_load(lambda p: (reads.append(p), 200)[1], plan, rps=200.0, workers=4,
+                          send_write=lambda rid: (writes.append(rid), 202)[1])
+    assert sorted(writes) == ["L-1", "L-2", "L-3"] and reads == ["/api/v1/workspace"] * 3
+    assert {s.endpoint: s.status for s in samples} == {"workspace": 200, "book": 202}
+    with pytest.raises(ValueError, match="no write sender"):
+        lt.run_load(lambda p: 200, plan, rps=10.0, workers=1)  # writes in the plan and nobody to send them
+
+
+def test_ready_referrals_are_found_by_state_and_prefix_across_pages_and_only_as_many_as_needed():
+    pages = {
+        "/api/v1/workspace?limit=200": {"queue": [{"id": "L-1", "state": "ready"}, {"id": "L-2", "state": "on_hold"},
+                                                  {"id": "S-1", "state": "ready"}], "page": {"next_cursor": "c 1"}},
+        "/api/v1/workspace?limit=200&cursor=c%201": {"queue": [{"id": "L-3", "state": "ready"}, {"id": "L-4", "state": "ready"}],
+                                                     "page": {"next_cursor": None}},
+    }
+    asked: list[str] = []
+
+    def get(path: str):
+        asked.append(path)
+        return 200, pages[path]
+
+    assert lt.discover_ready_ids(get, 10, "L-") == ["L-1", "L-3", "L-4"]  # fewer than wanted: all there are
+    assert lt.discover_ready_ids(get, 1, "L-") == ["L-1"] and asked[-1] == "/api/v1/workspace?limit=200"  # stops once it has enough
+    assert lt.discover_ready_ids(lambda p: (403, None), 5, "L-") == []
+
+
+def test_writes_are_refused_unless_asked_for_and_nothing_is_read_or_sent(monkeypatch: pytest.MonkeyPatch):
+    def boom(*_a, **_k):
+        raise AssertionError("the harness touched the server")
+
+    monkeypatch.setattr(lt, "_fetch_json", boom)
+    monkeypatch.setattr(lt, "make_sender", boom)
+    monkeypatch.setattr(lt, "make_book_sender", boom)
+    base = ("--base-url", "http://127.0.0.1:9", "--rps", "5", "--duration", "2", "--warmup", "0", "--mix", "book=1")
+    code, _, err = cli(*base, env={"HOMEREACH_LOAD_TOKEN": "t"})
+    assert code == 2 and "--allow-writes" in err
+    code, _, err = cli(*base, "--allow-writes", "--max-writes", "5", env={"HOMEREACH_LOAD_TOKEN": "t"})
+    assert code == 2 and "10 bookings" in err and "--max-writes 5" in err
+    assert cli(*base, "--allow-writes", "--book-prefix", "", env={"HOMEREACH_LOAD_TOKEN": "t"})[0] == 2
+    assert cli(*base, "--allow-writes", "--max-writes", "0", env={"HOMEREACH_LOAD_TOKEN": "t"})[0] == 2
+
+
+def test_a_run_with_too_few_referrals_to_book_is_refused_before_any_booking(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(lt, "_fetch_json", lambda *a: (lambda p: (200, {"queue": [{"id": "L-1", "state": "ready"}], "page": {}})))
+    monkeypatch.setattr(lt, "make_book_sender", lambda *a: (_ for _ in ()).throw(AssertionError("a booking was prepared")))
+    code, _, err = cli("--base-url", "http://127.0.0.1:9", "--rps", "5", "--duration", "2", "--warmup", "0", "--mix", "book=1",
+                       "--allow-writes", env={"HOMEREACH_LOAD_TOKEN": "t"})
+    assert code == 2 and "10 bookings but only 1 referrals" in err and "'L-'" in err
+
+
+@pytest.fixture
+def served_writes():
+    import uvicorn
+
+    env = Env(command_rate_per_minute=100000)  # the per-user command limit would otherwise be what a booking run measures
+    env.init()
+    for i in range(1, 5):
+        env.add_ready_referral(f"S-90{i}")
+    server = uvicorn.Server(uvicorn.Config(env.app, host="127.0.0.1", port=0, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 15
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert server.started
+    yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}", env
+    server.should_exit = True
+    thread.join(10)
+
+
+def appointments(env) -> list:
+    from homereach.persistence import models as M
+
+    with env.session() as s:
+        return [(a.referral_id, a.state) for a in s.query(M.Appointment).all()]
+
+
+def test_a_real_booking_run_books_each_referral_once_and_is_measured_as_a_booking(served_writes):
+    base, env = served_writes
+    before = appointments(env)
+    code, out, err = cli("--base-url", base, "--rps", "5", "--duration", "1", "--warmup", "0", "--window", "1", "--mix", "book=1",
+                         "--allow-writes", "--book-prefix", "S-", env={"HOMEREACH_LOAD_TOKEN": env.token("coord")})
+    report = json.loads(out)
+    assert code in (0, 1), err  # pass, or fail the 500 ms budget on a slow runner; never invalid
+    assert report["config"]["bookings_planned"] == 5 and "BOOKINGS" in err
+    book = report["by_endpoint"]["book"]
+    assert book["requests"] == 5 and book["errors"] == 0 and book["conflicts"] == 0 and report["status_counts"] == {"202": 5}
+    made = [row for row in appointments(env) if row not in before]
+    assert len(made) == 5 and len({referral for referral, _ in made}) == 5  # one booking per referral, none twice
+
+
+def test_a_mixed_run_reads_and_books_and_reports_both(served_writes):
+    base, env = served_writes
+    code, out, err = cli("--base-url", base, "--rps", "10", "--duration", "1", "--warmup", "0", "--window", "1",
+                         "--mix", "referral=3,slots=1,book=1", "--allow-writes", "--book-prefix", "S-",
+                         env={"HOMEREACH_LOAD_TOKEN": env.token("coord")})
+    report = json.loads(out)
+    assert code in (0, 1), err
+    assert set(report["by_endpoint"]) == {"referral", "slots", "book"} and report["by_endpoint"]["book"]["requests"] == 2
+    assert report["overall"]["errors"] == 0 and report["overall"]["client_errors"] == 0
+
+
+def test_the_booking_is_retried_with_the_same_idempotency_key_only_after_a_connection_died(monkeypatch: pytest.MonkeyPatch):
+    """The server takes the first POST and closes without answering (a reused connection dying mid-request). The retry carries the
+    same Idempotency-Key, so the endpoint can recognise it as the same request."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    posts: list[tuple[str, dict]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code: int, body: dict) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self._send(200, {"ready": True, "referral_version": 3,
+                             "slots": [{"clinician_id": "C-1", "start": "2026-01-05T14:00:00+00:00"}]})
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            posts.append((self.headers["idempotency-key"], body))
+            if len(posts) == 1:
+                self.close_connection = True  # no answer: the client sees the connection die
+                return
+            self._send(202, {"appointment": {}})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        book = lt.make_book_sender(f"http://127.0.0.1:{srv.server_address[1]}", "tok", 3.0)
+        assert book("L-7") == 202
+    finally:
+        srv.shutdown()
+    assert len(posts) == 2 and posts[0] == posts[1] and posts[0][0].startswith("load-")
+    assert posts[0][1] == {"referral_id": "L-7", "clinician_id": "C-1", "start": "2026-01-05T14:00:00+00:00",
+                           "expected_referral_version": 3, "rationale": "Load test booking (synthetic data)."}
+
+
+def test_a_referral_with_nothing_to_book_is_skipped_not_a_conflict_and_not_a_request_for_a_nonexistent_slot():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append("GET")
+            data = json.dumps({"ready": True, "referral_version": 1, "slots": []}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            seen.append("POST")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert lt.make_book_sender(f"http://127.0.0.1:{srv.server_address[1]}", None, 3.0)("L-1") == lt.NOTHING_TO_BOOK
+    finally:
+        srv.shutdown()
+    assert seen == ["GET"]  # nothing was posted
+
+
 # ---- a connection the server closed while it sat idle (uvicorn does this after 5 seconds) -----------------------------------
 def _closing_server():
     """Answers each connection once and then closes it WITHOUT saying so (no `Connection: close`), like a keep-alive timeout."""

@@ -16,7 +16,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
 from homereach.api.app import create_app
-from homereach.api.oidc import GENERIC_FAILURE, JwksCache, OidcConfig, OidcIdentity, fetch_jwks
+from homereach.api.oidc import (
+    GENERIC_FAILURE,
+    JwksCache,
+    OidcConfig,
+    OidcIdentity,
+    fetch_jwks,
+    rejection_reason,
+)
 from homereach.api.settings import Settings
 from homereach.domain.errors import DomainError, ProblemCode
 
@@ -378,3 +385,41 @@ def test_application_authenticates_with_oidc_tokens_end_to_end():
         other_tenant = idp.mint(tenant="t2", roles=["coordinators"])
         isolated = call("GET", "/referrals", other_tenant)
         assert isolated.status_code == 200 and isolated.json()["items"] == []  # tenant comes from the token, not the client
+
+        metrics = client.app.state.metrics
+        # initialize, the list, the unmapped role (a 403, not a rejection) and the other tenant
+        assert metrics.identity_authentications.value(result="accepted") == 4
+        assert metrics.identity_authentications.value(result="revoked") == 0
+        assert metrics.identity_rejections.value(reason="audience") == 1
+        assert metrics.identity_rejections.value(reason="mfa_required") == 1
+        refused = idp.mint(aud="someone-else")
+        assert refused not in metrics.registry.render()
+
+        client.app.state.identity.revoked.add("user-1")
+        assert call("GET", "/referrals", coordinator).status_code == 401
+        assert metrics.identity_authentications.value(result="revoked") == 1
+        assert metrics.identity_rejections.value(reason="audience") == 1  # an ended session is not a bad token
+
+
+def test_a_rejection_reason_is_counted_and_an_unknown_one_collapses():
+    assert rejection_reason("audience") == "audience"
+    assert rejection_reason("not-a-real-reason") == "other"
+    idp = MockIdp(now=1_800_000_000.0)
+    ident = make(idp)
+    seen: list[str] = []
+    ident.on_rejection = seen.append
+    token = idp.mint(aud="someone-else")
+    reject(ident, token)
+    assert seen == ["audience"] and token not in "".join(seen)
+    ident.authenticate(bearer(idp.mint()))
+    assert seen == ["audience"]  # a token that verifies is not a rejection
+
+
+def test_the_development_token_is_not_counted_as_an_oidc_decision():
+    engine = create_engine("sqlite+pysqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    client = TestClient(create_app(Settings(env="dev", database_url="sqlite+pysqlite://"), engine=engine),
+                        raise_server_exceptions=False)
+    assert client.get("/api/v1/referrals", headers={"authorization": "Bearer nope"}).status_code == 401
+    metrics = client.app.state.metrics
+    assert metrics.identity_authentications.value(result="accepted") == 0
+    assert metrics.identity_rejections.value(reason="malformed") == 0

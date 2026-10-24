@@ -1,7 +1,9 @@
 # Runbook: queue lag
 
 Status: **draft, unapproved.** Owner: integration on-call (backup: platform lead). SLI `queue_lag`: age of the oldest outbox event
-that is due and not finished, target under 5 minutes. Alert: `QueueLagHigh`.
+that is due and not finished, target under 5 minutes. Alert: `QueueLagHigh` (a page). SLI `outbox_dead`: events that exhausted
+retries, target zero. Alert: `OutboxDead` (a ticket). A dead event is not lag, so the page goes quiet when the event gives up and
+the ticket is what stays.
 
 `homereach_queue_oldest_age_seconds` counts from the moment an event was due (`available_at`), not from when it was created, so an
 event waiting out a retry back-off does not count as lag. `homereach_outbox_events{status}` shows how many events are `pending`,
