@@ -221,6 +221,8 @@ class AppMetrics:
             buckets=LOCK_WAIT_BUCKETS)
         self.suspension_unconfirmed = r.gauge("homereach_suspensions_unconfirmed_overdue",
                                               "Suspensions that nobody in the other access role confirmed within 72 hours (all tenants).")
+        self.countersign_lapsed = r.gauge("homereach_countersignatures_lapsed",
+                                          "Access-review sign-offs that needed the other role and were neither countersigned nor withdrawn within 7 days (all tenants).")
         self.safety_overdue = r.gauge("homereach_safety_alerts_overdue",
                                       "Missed check-out alerts not acknowledged within the primary window, including visits past that "
                                       "point that nobody has looked at yet (all tenants).")

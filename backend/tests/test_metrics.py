@@ -163,7 +163,9 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     assert set(measured) == {s.name for s in SLIS}
     assert measured["api_availability"] == measured["api_latency_p95"] == 1
     assert measured["queue_lag"] == measured["outbox_dead"] == measured["unreconciled_reservations"] == measured["identity_review_overdue"] == 1
+    assert measured["countersign_lapsed"] == 1
     assert sample(text, "homereach_identity_reviews_overdue") == 0
+    assert sample(text, "homereach_countersignatures_lapsed") == 0
     assert sample(text, "homereach_outbox_events", status="dead") == 0
     assert sample(text, "homereach_queue_oldest_age_seconds") == 0 and sample(text, "homereach_unreconciled_reservations") == 0
     assert measured["audit_chain_integrity"] == 1 and sample(text, "homereach_audit_chain_failures") == 0  # an empty chain verifies
@@ -234,6 +236,28 @@ def test_a_pending_identity_review_older_than_a_day_is_counted_and_a_decided_one
     assert sample(text, "homereach_sli_measured", sli="identity_review_overdue") == 1
 
 
+def test_a_sign_off_that_lapses_without_a_countersignature_is_counted(env):
+    booked_appointment(env)
+    digest = "a" * 64
+    with env.session() as s:
+        s.add(M.AccessAttestation(id="att-lapsed", tenant_id="t1", attested_by="priv-1", attested_at=NOW - timedelta(days=8),
+                                  report_digest=digest, counts={}, countersign_required=True))
+        s.add(M.AccessAttestation(id="att-open", tenant_id="t1", attested_by="priv-1", attested_at=NOW - timedelta(days=1),
+                                  report_digest=digest, counts={}, countersign_required=True))
+        s.add(M.AccessAttestation(id="att-done", tenant_id="t1", attested_by="priv-1", attested_at=NOW - timedelta(days=9),
+                                  report_digest=digest, counts={}, countersign_required=True, countersigned_by="tadm-1",
+                                  countersigned_at=NOW - timedelta(days=8)))
+        s.add(M.AccessAttestation(id="att-withdrawn", tenant_id="t1", attested_by="priv-1", attested_at=NOW - timedelta(days=10),
+                                  report_digest=digest, counts={}, countersign_required=True, withdrawn_by="tadm-1",
+                                  withdrawn_at=NOW - timedelta(days=9)))
+        s.add(M.AccessAttestation(id="att-old", tenant_id="t1", attested_by="priv-1", attested_at=NOW - timedelta(days=30),
+                                  report_digest=digest, counts={}))  # before dual control: one signature counted
+        s.commit()
+    text = scrape(env)
+    assert sample(text, "homereach_countersignatures_lapsed") == 1
+    assert sample(text, "homereach_sli_measured", sli="countersign_lapsed") == 1
+
+
 def test_a_recent_unresolved_appointment_is_not_yet_counted(env):
     appt = booked_appointment(env)
     with env.session() as s:
@@ -259,6 +283,8 @@ def test_a_database_failure_leaves_gauges_absent_not_zero(env):
     assert sample(text, "homereach_sli_measured", sli="outbox_dead") == 0
     assert sample(text, "homereach_sli_measured", sli="identity_review_overdue") == 0
     assert sample(text, "homereach_identity_reviews_overdue") is None
+    assert sample(text, "homereach_sli_measured", sli="countersign_lapsed") == 0
+    assert sample(text, "homereach_countersignatures_lapsed") is None
     assert sample(text, "homereach_outbox_events", status="dead") is None
     assert sample(text, "homereach_sli_measured", sli="unreconciled_reservations") == 0
     assert sample(text, "homereach_sli_measured", sli="api_availability") == 1  # this process is answering
