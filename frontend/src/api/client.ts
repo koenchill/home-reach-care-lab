@@ -32,6 +32,7 @@ import type {
   ReviewRequest,
   VerificationIn,
   DegradedModes,
+  RecoveryEpochView,
   Slots,
   SubjectState,
   SupportScore,
@@ -50,6 +51,7 @@ export const ENDPOINTS = {
   book: { method: "post", path: "/api/v1/appointments" },
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
   degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
+  recoveryEpoch: { method: "get", path: "/api/v1/system/recovery-epoch" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -175,6 +177,8 @@ export function createClient(opts: ClientOptions) {
     job: (id: string) => request<OutboxJob>("get", fillWith(ENDPOINTS.job.path, "job_id", id)),
     /** The degraded-mode catalog, plus the scoring state this server reports now. */
     degradedModes: () => request<DegradedModes>("get", ENDPOINTS.degradedModes.path),
+    /** The fencing epoch this server reports. The page does not advance it. */
+    recoveryEpoch: () => request<RecoveryEpochView>("get", ENDPOINTS.recoveryEpoch.path),
     /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
     appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */

@@ -17,6 +17,7 @@ export const en = {
   "nav.disclosures": "Disclosures",
   "nav.reconciliation": "Reconciliation",
   "nav.degraded": "Degraded modes",
+  "nav.epoch": "Recovery epoch",
 
   "banner.synthetic": "Synthetic data only. Do not enter real patient information.",
   "banner.offline.title": "You are offline.",
@@ -128,6 +129,16 @@ export const en = {
   "degraded.col.never": "What must not happen",
   "degraded.col.owner": "Recovery owner role",
   "degraded.col.check": "Recovery check",
+
+  "epoch.title": "Recovery epoch",
+  "epoch.help": "This page reads the fencing epoch. It does not advance it. Advancing the epoch ends older job claims, and that action is not offered here. Whether this server is behind is the service's answer. The restore drill in the target environment has not been run.",
+  "epoch.offline": "You are offline. The recovery epoch cannot be loaded until you are back online.",
+  "epoch.refresh": "Load again",
+  "epoch.behind": "This server is behind the recovery epoch.",
+  "epoch.current": "This server is not behind the recovery epoch.",
+  "epoch.effective": "Effective epoch",
+  "epoch.stored": "Stored epoch",
+  "epoch.floor": "Configured floor",
 
   "verify.title": "Verifications",
   "verify.help": "A coordinator records an order, eligibility, agreement, supporting data or an authorization. The source reference is one the service already uses, not a name. Times are this device's local time. The list shows what the service returned and does not show the rationale again. The service refuses an unknown kind and a closed referral.",
