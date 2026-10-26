@@ -15,6 +15,7 @@ import type {
   BreakGlassRequest,
   ClinicalClearIn,
   CloseIn,
+  CompletionIn,
   Downtime,
   DisclosurePage,
   LeaseGrant,
@@ -71,6 +72,7 @@ export const ENDPOINTS = {
   audit: { method: "get", path: "/api/v1/audit" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
+  referralCompletion: { method: "post", path: "/api/v1/referrals/{referral_id}/completion" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   referralAppointments: { method: "get", path: "/api/v1/referrals/{referral_id}/appointments" },
   proposals: { method: "post", path: "/api/v1/schedule-proposals" },
@@ -228,6 +230,8 @@ export function createClient(opts: ClientOptions) {
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
     closeReferral: (id: string, body: CloseIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralClose.path, id), body),
+    /** Records completed care on a scheduled referral. Not a closure for a decline or a withdrawn order. */
+    recordCompletion: (id: string, body: CompletionIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralCompletion.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     /** Appointments stored for this referral. A pending reservation is not a confirmed visit. */
     referralAppointments: (id: string) => request<AppointmentList>("get", fill(ENDPOINTS.referralAppointments.path, id)),

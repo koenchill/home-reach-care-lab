@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, FlagReviewIn, HoldIn, IncompleteServiceIn, NoShowIn, Proposals, ResumeIn, Slot, VerificationRecord } from "../api/types";
+import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, CompletionIn, FlagReviewIn, HoldIn, IncompleteServiceIn, NoShowIn, Proposals, ResumeIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -85,6 +85,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
       <NoShow id={id} online={online} />
       <IncompleteService id={id} online={online} />
+      <RecordCompletion id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <IssueProposals id={id} online={online} />
       <ReferralAppointments id={id} online={online} />
 
@@ -573,6 +574,77 @@ function ResumeHold({ id, version, online, onRecorded }: { id: string; version: 
           </p>
           <button type="submit" disabled={!online || busy || !ready}>
             {t("resume.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
+function RecordCompletion({ id, version, online, onRecorded }: { id: string; version: number | null; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const [encounter, setEncounter] = useState("");
+  const [evidence, setEvidence] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = version !== null && encounter.trim() !== "" && evidence.trim() !== "" && rationale.trim() !== "";
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || version === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: CompletionIn = {
+      encounter_reference: encounter.trim(),
+      authenticated_evidence: evidence.trim(),
+      rationale: rationale.trim(),
+      expected_version: version,
+    };
+    try {
+      await client.recordCompletion(id, body);
+      setNotice(t("care.recorded"));
+      setEncounter("");
+      setEvidence("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("care.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("care.title")}</h2>
+      <p>{t("care.help")}</p>
+      {!online && <p role="status">{t("care.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("care.title")}</legend>
+          <p>
+            <label>
+              {t("care.encounter")} <input value={encounter} onChange={(e) => setEncounter(e.target.value)} maxLength={128} size={40} />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("care.evidence")} <input value={evidence} onChange={(e) => setEvidence(e.target.value)} maxLength={128} size={40} />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("care.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("care.submit")}
           </button>
         </fieldset>
       </form>

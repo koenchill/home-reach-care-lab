@@ -297,6 +297,41 @@
         "title": "CompleteVisitIn",
         "type": "object"
       },
+      "CompletionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticated_evidence": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Authenticated Evidence",
+            "type": "string"
+          },
+          "encounter_reference": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Encounter Reference",
+            "type": "string"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "encounter_reference",
+          "authenticated_evidence",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "CompletionIn",
+        "type": "object"
+      },
       "CountersignIn": {
         "additionalProperties": false,
         "properties": {
@@ -3397,6 +3432,58 @@
           }
         },
         "summary": "Close Referral"
+      }
+    },
+    "/api/v1/referrals/{referral_id}/completion": {
+      "post": {
+        "description": "Records completed care on a scheduled referral. Not a closure for a decline or a withdrawn order.",
+        "operationId": "record_completion_api_v1_referrals__referral_id__completion_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Record Completion Api V1 Referrals  Referral Id  Completion Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Completion"
       }
     },
     "/api/v1/referrals/{referral_id}/holds": {
