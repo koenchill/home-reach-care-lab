@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { BookResult, Slot, VerificationRecord } from "../api/types";
+import type { BookResult, HoldIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -75,6 +75,7 @@ export function ReferralDetail({ id }: { id: string }) {
         </>
       )}
       <Verifications id={id} items={ref.status === "ok" ? (ref.data.verifications ?? NO_VERIFICATIONS) : null} online={online} onRecorded={reloadRef} />
+      <SchedulingHold id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -256,6 +257,65 @@ function Verifications({ id, items, online, onRecorded }: { id: string; items: V
           </p>
           <button type="submit" disabled={!online || busy || !ready}>
             {t("verify.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
+function SchedulingHold({ id, version, online, onRecorded }: { id: string; version: number | null; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const [reason, setReason] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = version !== null && reason.trim() !== "" && rationale.trim() !== "";
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || version === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: HoldIn = { hold_reason: reason.trim(), rationale: rationale.trim(), expected_version: version };
+    try {
+      await client.placeReferralHold(id, body);
+      setNotice(t("hold.recorded"));
+      setReason("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("hold.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("hold.title")}</h2>
+      <p>{t("hold.help")}</p>
+      {!online && <p role="status">{t("hold.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("hold.legend")}</legend>
+          <p>
+            <label>
+              {t("hold.reason")} <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} size={50} />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("hold.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("hold.submit")}
           </button>
         </fieldset>
       </form>

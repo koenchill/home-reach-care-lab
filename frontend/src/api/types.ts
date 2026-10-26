@@ -107,6 +107,7 @@ export interface ReferralDetail extends QueueItem {
 }
 
 export type VerificationIn = components["schemas"]["VerificationIn"];
+export type HoldIn = components["schemas"]["HoldIn"];
 
 export interface Slot {
   clinician_id: string;
