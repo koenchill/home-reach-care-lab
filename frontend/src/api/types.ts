@@ -42,6 +42,22 @@ export interface IdentityReviewPage {
   next_cursor: string | null;
 }
 
+export interface ReconciliationReport {
+  as_of: string;
+  inbound_events_by_status: Record<string, number>;
+  inbound_denominator: number;
+  referral_discrepancies: {
+    created_at_source_missing_locally: string[];
+    local_without_source_event: string[];
+  };
+  outbox_by_status: Record<string, number>;
+  dead_letter_count: number;
+  appointments_by_state: Record<string, number>;
+  unresolved: { appointment_id: string; age_hours: number; sla_breached: boolean; latest_finding: string | null }[];
+  identity_reviews_pending: number;
+  note: string;
+}
+
 export interface QueueItem {
   id: string;
   service: string;

@@ -19,6 +19,7 @@ import type {
   LegalHoldIn,
   LegalHoldPage,
   LegalHoldReleaseIn,
+  ReconciliationReport,
   ReferralDetail,
   ReviewRequest,
   Slots,
@@ -51,6 +52,7 @@ export const ENDPOINTS = {
   legalHoldPlace: { method: "post", path: "/api/v1/legal-holds" },
   legalHoldRelease: { method: "post", path: "/api/v1/legal-holds/{hold_id}/release" },
   identityReviews: { method: "get", path: "/api/v1/identity-reviews" },
+  reconciliationReport: { method: "get", path: "/api/v1/reconciliation/report" },
   identityDecision: { method: "post", path: "/api/v1/identity-reviews/{review_id}/decision" },
   safetyAlerts: { method: "get", path: "/api/v1/safety/alerts" },
   safetyAcknowledge: { method: "post", path: "/api/v1/safety/alerts/{alert_id}/acknowledge" },
@@ -187,6 +189,8 @@ export function createClient(opts: ClientOptions) {
     /** Link (same person) or distinct (different people). The service refuses a guess and an identifier conflict marked distinct. */
     decideIdentityReview: (id: string, body: IdentityDecision) =>
       request<{ id: string; status: string }>("post", fillWith(ENDPOINTS.identityDecision.path, "review_id", id), body),
+    /** One snapshot of the daily counts. There is no next page. */
+    reconciliationReport: () => request<ReconciliationReport>("get", ENDPOINTS.reconciliationReport.path),
     safetyAlerts: () => request<SafetyAlerts>("get", ENDPOINTS.safetyAlerts.path),
     acknowledgeAlert: (id: string) => request<SafetyAlert>("post", fillWith(ENDPOINTS.safetyAcknowledge.path, "alert_id", id)),
     closeAlert: (id: string, body: SafetyClose) => request<SafetyAlert>("post", fillWith(ENDPOINTS.safetyClose.path, "alert_id", id), body),
