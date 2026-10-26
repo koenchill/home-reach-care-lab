@@ -327,6 +327,22 @@ def test_cancel_requires_valid_category_and_role(env):
 
 
 # ---- clinician check-in ------------------------------------------------------------------------------------------
+def test_referral_appointments_list_pending_as_reserved_and_omit_a_score(env):
+    assert env.call("GET", "/referrals/S-101/appointments", "ops").status_code == 403
+    empty = env.call("GET", "/referrals/S-101/appointments")
+    assert empty.status_code == 200 and empty.json()["items"] == []
+    a = _booked(env)
+    body = env.call("GET", "/referrals/S-101/appointments").json()
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["id"] == a["id"] and item["state"] == "reservation_pending"
+    assert item["display_state"] == "reserved (pending source confirmation)"
+    assert "support_score" not in json.dumps(body)
+    env.confirm(a["id"])
+    confirmed = env.call("GET", "/referrals/S-101/appointments").json()["items"][0]
+    assert confirmed["display_state"] == "confirmed" and confirmed["state"] == "source_confirmed"
+
+
 def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):
     a = _booked(env)
     body = {"kind": "check_in", "occurred_at": NOW.isoformat()}

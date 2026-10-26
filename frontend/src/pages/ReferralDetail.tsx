@@ -84,6 +84,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
       <IssueProposals id={id} online={online} />
+      <ReferralAppointments id={id} online={online} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -162,6 +163,51 @@ function JobPanel({ id }: { id: string }) {
             </button>
           </p>
         </>
+      )}
+    </>
+  );
+}
+
+function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
+  const { client } = useSession();
+  const [asked, setAsked] = useState(false);
+  const [page, reload] = useLoad(async () => (asked ? client.referralAppointments(id) : null), asked ? `appts:${id}` : "");
+
+  return (
+    <>
+      <h2>{t("detail.appts")}</h2>
+      <p>{t("detail.appts.help")}</p>
+      {!online && <p role="status">{t("detail.appts.offline")}</p>}
+      <p>
+        <button type="button" disabled={!online} onClick={() => (asked ? reload() : setAsked(true))}>
+          {t("detail.appts.show")}
+        </button>
+      </p>
+      {page.status === "loading" && <Loading />}
+      {page.status === "error" && <ErrorNotice error={page.error} onRetry={reload} />}
+      {page.status === "ok" && page.data && page.data.items.length === 0 && <p>{t("detail.appts.none")}</p>}
+      {page.status === "ok" && page.data && page.data.items.length > 0 && (
+        <table>
+          <caption>{t("detail.appts")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("detail.appts.col.id")}</th>
+              <th scope="col">{t("detail.appts.col.time")}</th>
+              <th scope="col">{t("detail.appts.col.clinician")}</th>
+              <th scope="col">{t("detail.appts.col.state")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.data.items.map((a) => (
+              <tr key={a.id}>
+                <th scope="row">{a.id}</th>
+                <td>{formatDateTime(a.start)}</td>
+                <td>{a.clinician_id}</td>
+                <td>{a.display_state}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </>
   );

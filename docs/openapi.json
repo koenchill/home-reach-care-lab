@@ -3148,6 +3148,48 @@
         "summary": "Get Referral"
       }
     },
+    "/api/v1/referrals/{referral_id}/appointments": {
+      "get": {
+        "description": "Appointments stored for this referral. A pending reservation is not a confirmed visit. No score.",
+        "operationId": "list_referral_appointments_api_v1_referrals__referral_id__appointments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Referral Appointments Api V1 Referrals  Referral Id  Appointments Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Referral Appointments"
+      }
+    },
     "/api/v1/referrals/{referral_id}/clinical-clearance": {
       "post": {
         "operationId": "clinical_clear_api_v1_referrals__referral_id__clinical_clearance_post",

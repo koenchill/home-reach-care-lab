@@ -223,6 +223,10 @@ export interface AppointmentView {
   version: number;
 }
 
+export interface AppointmentList {
+  items: AppointmentView[];
+}
+
 /** What `POST /appointments/{id}/cancel` returns. `message` is the service's reply, including when capacity is released. */
 export interface CancelResult {
   appointment: AppointmentView;
