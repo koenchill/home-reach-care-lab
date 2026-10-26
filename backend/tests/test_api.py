@@ -340,6 +340,35 @@ def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):
     assert out.json()["state"] == "documentation_pending"
 
 
+def test_complete_visit_records_documentation_and_leaves_the_referral_open(env):
+    a = _booked(env)
+    env.confirm(a["id"])
+    confirmed = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    early = {
+        "encounter_reference": "enc-1", "authenticated_evidence": "sig-1",
+        "rationale": "authenticated note", "expected_version": confirmed["version"],
+    }
+    too_soon = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_in", "occurred_at": NOW.isoformat()})
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_out", "occurred_at": NOW.isoformat()})
+    pending = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    assert pending["state"] == "documentation_pending"
+    body = {**early, "expected_version": pending["version"]}
+    assert env.call("POST", f"/visits/{a['id']}/complete", "coord", json=body).status_code == 403
+    assert env.call("POST", f"/visits/{a['id']}/complete", "clin2", json=body).status_code == 403
+    stale = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json={**body, "expected_version": pending["version"] - 1})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    before = env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"]
+    ok = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "completed"
+    referral = env.call("GET", f"/referrals/{pending['referral_id']}").json()
+    assert referral["state"] == before
+    assert referral["state"] not in ("completed", "closed")
+    again = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json={**body, "expected_version": ok.json()["version"]})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "illegal_transition"
+
+
 # ---- offline sync -------------------------------------------------------------------------------------------------
 def _lease(env, who="clin1"):
     r = env.call("POST", "/offline/leases", who, json={"device_id": "device-001", "shift_end": (NOW + timedelta(hours=8)).isoformat()})

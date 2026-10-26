@@ -113,6 +113,7 @@ export type FlagReviewIn = components["schemas"]["FlagReviewIn"];
 export type ClinicalClearIn = components["schemas"]["ClinicalClearIn"];
 export type CloseIn = components["schemas"]["CloseIn"];
 export type CancelIn = components["schemas"]["CancelIn"];
+export type CompleteVisitIn = components["schemas"]["CompleteVisitIn"];
 
 /** One row of `GET /referrals`. The list view has no score. */
 export interface ReferralListItem {

@@ -262,6 +262,41 @@
         "title": "CloseIn",
         "type": "object"
       },
+      "CompleteVisitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticated_evidence": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Authenticated Evidence",
+            "type": "string"
+          },
+          "encounter_reference": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Encounter Reference",
+            "type": "string"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "encounter_reference",
+          "authenticated_evidence",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "CompleteVisitIn",
+        "type": "object"
+      },
       "CountersignIn": {
         "additionalProperties": false,
         "properties": {
@@ -3846,6 +3881,58 @@
           }
         },
         "summary": "Check In"
+      }
+    },
+    "/api/v1/visits/{appointment_id}/complete": {
+      "post": {
+        "description": "Records authenticated documentation for a visit. Does not close the referral. Only from documentation pending.",
+        "operationId": "complete_visit_api_v1_visits__appointment_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteVisitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Complete Visit Api V1 Visits  Appointment Id  Complete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Visit"
       }
     },
     "/api/v1/workspace": {

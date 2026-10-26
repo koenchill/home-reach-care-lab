@@ -104,6 +104,13 @@ class CheckInIn(Strict):
     location_ref: str = Field(default="gps-ref", max_length=64)
 
 
+class CompleteVisitIn(Strict):
+    encounter_reference: str = Field(min_length=1, max_length=128)
+    authenticated_evidence: str = Field(min_length=1, max_length=128)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
 class LeaseIn(Strict):
     device_id: str = Field(min_length=3, max_length=64)
     shift_end: AwareDatetime
@@ -520,6 +527,21 @@ def check_in(appointment_id: str, body: CheckInIn, ctx: CtxDep) -> dict:
                 else {"checkout_time": body.occurred_at.isoformat()})
     svc.apply_appointment_command(ctx.session, appt, body.kind, R.FIELD_CLINICIAN, ctx.actor, ctx.now,
                                   f"clinician {body.kind.replace('_', ' ')}", evidence, ctx.correlation_id)
+    return appointment_view(appt)
+
+
+@router.post("/visits/{appointment_id}/complete")
+def complete_visit(appointment_id: str, body: CompleteVisitIn, ctx: CtxDep) -> dict:
+    """Records authenticated documentation for a visit. Does not close the referral. Only from documentation pending."""
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("appointment.complete", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    if appt.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review",
+                          {"current_version": appt.version})
+    svc.apply_appointment_command(
+        ctx.session, appt, "complete", ctx.role_for({R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}), ctx.actor, ctx.now,
+        body.rationale, {"encounter_reference": body.encounter_reference, "authenticated_evidence": body.authenticated_evidence},
+        ctx.correlation_id)
     return appointment_view(appt)
 
 
