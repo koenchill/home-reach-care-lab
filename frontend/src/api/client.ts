@@ -6,6 +6,7 @@ import type {
   BreakGlassGrant,
   BreakGlassRequest,
   Downtime,
+  DisclosurePage,
   LeaseGrant,
   QueuedEvent,
   SafetyAlert,
@@ -53,6 +54,7 @@ export const ENDPOINTS = {
   legalHoldRelease: { method: "post", path: "/api/v1/legal-holds/{hold_id}/release" },
   identityReviews: { method: "get", path: "/api/v1/identity-reviews" },
   reconciliationReport: { method: "get", path: "/api/v1/reconciliation/report" },
+  disclosures: { method: "get", path: "/api/v1/patients/{patient_ref}/disclosures" },
   identityDecision: { method: "post", path: "/api/v1/identity-reviews/{review_id}/decision" },
   safetyAlerts: { method: "get", path: "/api/v1/safety/alerts" },
   safetyAcknowledge: { method: "post", path: "/api/v1/safety/alerts/{alert_id}/acknowledge" },
@@ -191,6 +193,11 @@ export function createClient(opts: ClientOptions) {
       request<{ id: string; status: string }>("post", fillWith(ENDPOINTS.identityDecision.path, "review_id", id), body),
     /** One snapshot of the daily counts. There is no next page. */
     reconciliationReport: () => request<ReconciliationReport>("get", ENDPOINTS.reconciliationReport.path),
+    /** One page of one patient's disclosure log, oldest first. Pass the previous page's `next_cursor` until it is null. */
+    disclosures: (patientRef: string, cursor?: string) => {
+      const path = fillWith(ENDPOINTS.disclosures.path, "patient_ref", patientRef);
+      return request<DisclosurePage>("get", cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
+    },
     safetyAlerts: () => request<SafetyAlerts>("get", ENDPOINTS.safetyAlerts.path),
     acknowledgeAlert: (id: string) => request<SafetyAlert>("post", fillWith(ENDPOINTS.safetyAcknowledge.path, "alert_id", id)),
     closeAlert: (id: string, body: SafetyClose) => request<SafetyAlert>("post", fillWith(ENDPOINTS.safetyClose.path, "alert_id", id), body),
