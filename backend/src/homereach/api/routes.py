@@ -111,6 +111,12 @@ class CompleteVisitIn(Strict):
     expected_version: int
 
 
+class NoShowIn(Strict):
+    attempt_log: str = Field(min_length=1, max_length=500)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
 class LeaseIn(Strict):
     device_id: str = Field(min_length=3, max_length=64)
     shift_end: AwareDatetime
@@ -554,6 +560,21 @@ def complete_visit(appointment_id: str, body: CompleteVisitIn, ctx: CtxDep) -> d
         ctx.session, appt, "complete", ctx.role_for({R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}), ctx.actor, ctx.now,
         body.rationale, {"encounter_reference": body.encounter_reference, "authenticated_evidence": body.authenticated_evidence},
         ctx.correlation_id)
+    return appointment_view(appt)
+
+
+@router.post("/visits/{appointment_id}/no-show")
+def mark_no_show(appointment_id: str, body: NoShowIn, ctx: CtxDep) -> dict:
+    """Records that the patient was not present. Does not close the referral and does not record completed care.
+    Only from a source-confirmed appointment."""
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("appointment.no_show", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    if appt.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review",
+                          {"current_version": appt.version})
+    svc.apply_appointment_command(
+        ctx.session, appt, "mark_no_show", ctx.role_for({R.FIELD_CLINICIAN, R.SCHEDULER}), ctx.actor, ctx.now,
+        body.rationale, {"attempt_log": body.attempt_log}, ctx.correlation_id)
     return appointment_view(appt)
 
 

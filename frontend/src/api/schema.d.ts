@@ -1163,6 +1163,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visits/{appointment_id}/no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark No Show
+         * @description Records that the patient was not present. Does not close the referral and does not record completed care.
+         *     Only from a source-confirmed appointment.
+         */
+        post: operations["mark_no_show_api_v1_visits__appointment_id__no_show_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace": {
         parameters: {
             query?: never;
@@ -1506,6 +1527,15 @@ export interface components {
             rationale: string;
             /** Release Ref */
             release_ref: string;
+        };
+        /** NoShowIn */
+        NoShowIn: {
+            /** Attempt Log */
+            attempt_log: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
         };
         /** PowerIn */
         PowerIn: {
@@ -3799,6 +3829,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CompleteVisitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_no_show_api_v1_visits__appointment_id__no_show_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoShowIn"];
             };
         };
         responses: {

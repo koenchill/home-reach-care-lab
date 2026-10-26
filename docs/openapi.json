@@ -627,6 +627,34 @@
         "title": "LegalHoldReleaseIn",
         "type": "object"
       },
+      "NoShowIn": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_log": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Attempt Log",
+            "type": "string"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_log",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "NoShowIn",
+        "type": "object"
+      },
       "PowerIn": {
         "additionalProperties": false,
         "properties": {
@@ -3975,6 +4003,58 @@
           }
         },
         "summary": "Complete Visit"
+      }
+    },
+    "/api/v1/visits/{appointment_id}/no-show": {
+      "post": {
+        "description": "Records that the patient was not present. Does not close the referral and does not record completed care.\nOnly from a source-confirmed appointment.",
+        "operationId": "mark_no_show_api_v1_visits__appointment_id__no_show_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoShowIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mark No Show Api V1 Visits  Appointment Id  No Show Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark No Show"
       }
     },
     "/api/v1/workspace": {

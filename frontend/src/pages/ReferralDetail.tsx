@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, FlagReviewIn, HoldIn, Proposals, ResumeIn, Slot, VerificationRecord } from "../api/types";
+import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, FlagReviewIn, HoldIn, NoShowIn, Proposals, ResumeIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -83,6 +83,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <ClinicalClearance id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
+      <NoShow id={id} online={online} />
       <IssueProposals id={id} online={online} />
       <ReferralAppointments id={id} online={online} />
 
@@ -800,6 +801,100 @@ function categoryText(category: string): string {
   if (category === "operational") return t("cancel.category.operational");
   if (category === "provider") return t("cancel.category.provider");
   return t("cancel.category.other", { category });
+}
+
+function NoShow({ id, online }: { id: string; online: boolean }) {
+  const { client } = useSession();
+  const [visitId, setVisitId] = useState("");
+  const [loaded, setLoaded] = useState<AppointmentView | null>(null);
+  const [otherReferral, setOtherReferral] = useState(false);
+  const [attempt, setAttempt] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = loaded !== null && loaded.referral_id === id && attempt.trim() !== "" && rationale.trim() !== "";
+
+  const lookup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || visitId.trim() === "") return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    setOtherReferral(false);
+    setLoaded(null);
+    try {
+      const appt = await client.appointment(visitId.trim());
+      if (appt.referral_id !== id) setOtherReferral(true);
+      else setLoaded(appt);
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("noshow.lookupFailed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || loaded === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: NoShowIn = { attempt_log: attempt.trim(), rationale: rationale.trim(), expected_version: loaded.version };
+    try {
+      await client.markNoShow(loaded.id, body);
+      setNotice(t("noshow.recorded"));
+      setLoaded(null);
+      setVisitId("");
+      setAttempt("");
+      setRationale("");
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("noshow.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("noshow.title")}</h2>
+      <p>{t("noshow.help")}</p>
+      {!online && <p role="status">{t("noshow.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {otherReferral && <p role="status">{t("noshow.otherReferral")}</p>}
+      <form onSubmit={(e) => void lookup(e)}>
+        <p>
+          <label>
+            {t("noshow.id")} <input value={visitId} onChange={(e) => setVisitId(e.target.value)} size={40} autoComplete="off" />
+          </label>
+        </p>
+        <button type="submit" disabled={!online || busy || visitId.trim() === ""}>
+          {t("noshow.lookup")}
+        </button>
+      </form>
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("noshow.title")}</legend>
+          <p>
+            <label>
+              {t("noshow.attempt")} <input value={attempt} onChange={(e) => setAttempt(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("noshow.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("noshow.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
 }
 
 function CancelAppointment({ id, online, onRecorded }: { id: string; online: boolean; onRecorded: () => void }) {
