@@ -58,6 +58,19 @@ export interface ReconciliationReport {
   note: string;
 }
 
+export interface DisclosureItem {
+  disclosed_to: string;
+  purpose: string;
+  at: string;
+  by: string;
+}
+
+export interface DisclosurePage {
+  patient_ref: string;
+  items: DisclosureItem[];
+  next_cursor: string | null;
+}
+
 export interface QueueItem {
   id: string;
   service: string;

@@ -7,7 +7,7 @@ H0.2 and H0.3 stay open: a state that requires longer than six years has not bee
 | --- | --- | --- | --- | --- |
 | Referral and scheduling records | database | 2192 days after close | compliance | Row-level security per tenant. Closed referrals (with their appointments, verifications, scores, state history, source events) are purged only by the retention job (class `closed_referral`) |
 | Audit chain | `audit_event` | at least 2192 days, kept in practice | privacy/security | Hash-chained; never edited or deleted by the app |
-| Access/disclosure log | `access_disclosure_log` | at least 2192 days, kept in practice | privacy | Viewable per patient. Append-only; workspace reset keeps it. Covers the six-year accounting in 45 CFR 164.528 |
+| Access/disclosure log | `access_disclosure_log` | at least 2192 days, kept in practice | privacy | Viewable per patient on `#/disclosures`. The accounting is complete only when `next_cursor` is null. There is no patient directory. Append-only; workspace reset keeps it. Covers the six-year accounting in 45 CFR 164.528 |
 | Idempotency receipts | database | 30 days after the receipt expires | platform | Keyed; replay returns the stored result. Purgeable by the retention job (class `idempotency_receipt`) |
 | Score instances, display log | database | instances with the referral; display log at least 2192 days | applied scientist | Immutable; invalidated, not deleted. Score instances go only with their closed referral; the display log is never purged by the job |
 | Experiment assignments and interventions | database | not set; ethics decision (H6.1) | statistician | Append-only. A referral with any experiment record is never purged by the job (`research_records`) |
