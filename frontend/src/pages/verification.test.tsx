@@ -81,7 +81,7 @@ describe("record a verification", () => {
     await signedInApp(m.fetch, HASH);
     await screen.findByRole("button", { name: "Record verification" });
     setOnline(false);
-    expect(await screen.findByText(/cannot be recorded/)).toBeInTheDocument();
+    expect(await screen.findByText(/A verification cannot be recorded/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record verification" })).toBeDisabled();
   });
 });
