@@ -238,7 +238,11 @@ export function createClient(opts: ClientOptions) {
       request<CancelResult>("post", fillWith(ENDPOINTS.appointmentCancel.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
-    accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),
+    accessReport: (sinceDays = 90) =>
+      request<AccessReport>(
+        "get",
+        sinceDays === 90 ? ENDPOINTS.accessReport.path : `${ENDPOINTS.accessReport.path}?since_days=${sinceDays}`,
+      ),
     /** First of two signatures: it counts as a sign-off only once someone in the other access role countersigns. */
     attest: (reportDigest: string, comment: string) =>
       request<Attestation>("post", ENDPOINTS.attest.path, { report_digest: reportDigest, comment }),

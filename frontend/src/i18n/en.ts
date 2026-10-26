@@ -424,6 +424,10 @@ export const en = {
 
   "access.title": "Access review",
   "access.help": "For tenant administrators, privacy officers and auditors. Roles are granted and removed in the identity provider; this page shows what was observed and can deny a person here at once.",
+  "access.windowHelp": "The window is 1 to 366 days. Changing it changes the report and its digest. The download is that report, the one on this page. It is not a notice.",
+  "access.days": "Days in this report (1 to 366)",
+  "access.showWindow": "Show this window",
+  "access.download": "Download this report",
   "access.offline": "Access changes are unavailable while offline.",
   "access.failed": "The change was not made: {message}",
   "access.totals": "Summary",
