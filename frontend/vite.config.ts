@@ -1,9 +1,9 @@
 /// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
-import { contentSecurityPolicy } from "./src/auth/csp.ts";
+import { PERMISSIONS_POLICY, contentSecurityPolicy } from "./src/auth/csp.ts";
 
-/** Applied to the production build and to `vite preview`. Not the dev server: Vite's client needs a websocket. */
+/** Content-Security-Policy applies to the production build and to `vite preview`, not the dev server (Vite's client needs a websocket). Permissions-Policy is sent on the dev server too. */
 function staffCsp(env: Record<string, string>): Plugin {
   const header = contentSecurityPolicy(env, "header");
   const meta = contentSecurityPolicy(env, "meta");
@@ -13,13 +13,23 @@ function staffCsp(env: Record<string, string>): Plugin {
       order: "pre",
       handler(html, ctx) {
         if (ctx.server) return html;
-        const tag = `    <meta http-equiv="Content-Security-Policy" content="${meta}" />`;
-        return html.replace("</head>", `${tag}\n  </head>`);
+        const tags = [
+          `    <meta http-equiv="Content-Security-Policy" content="${meta}" />`,
+          `    <meta http-equiv="Permissions-Policy" content="${PERMISSIONS_POLICY}" />`,
+        ];
+        return html.replace("</head>", `${tags.join("\n")}\n  </head>`);
       },
+    },
+    configureServer(server) {
+      server.middlewares.use((_req, res, next) => {
+        res.setHeader("Permissions-Policy", PERMISSIONS_POLICY);
+        next();
+      });
     },
     configurePreviewServer(server) {
       server.middlewares.use((_req, res, next) => {
         res.setHeader("Content-Security-Policy", header);
+        res.setHeader("Permissions-Policy", PERMISSIONS_POLICY);
         next();
       });
     },
