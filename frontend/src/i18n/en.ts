@@ -418,7 +418,7 @@ export const en = {
   "cancel.help": "A coordinator or a scheduler can cancel an appointment that belongs to this referral. Look it up by the appointment id the service already uses. An appointment for a different referral is not cancelled from this page. The category is patient, operational, or provider. The service's reply says when capacity is released.",
   "cancel.offline": "You are offline. An appointment cannot be cancelled until you are back online.",
   "noshow.title": "Record a no-show",
-  "noshow.help": "This records that the patient was not present. It does not close the referral and it does not record completed care. The service accepts it only from a confirmed appointment.",
+  "noshow.help": "This records that the patient was not present. The referral stays as it was, and completed care is not recorded. The service accepts it only from a confirmed appointment.",
   "noshow.offline": "A no-show cannot be recorded while this device is offline.",
   "noshow.id": "Visit that was missed",
   "noshow.lookup": "Find this visit",

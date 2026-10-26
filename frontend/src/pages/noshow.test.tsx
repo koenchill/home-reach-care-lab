@@ -36,7 +36,7 @@ describe("record a no-show", () => {
     const m = mockFetch({ ...routes(), [POST]: { body: { ...APPT, state: "no_show", display_state: "no_show", version: 8 } } });
     const user = await signedInApp(m.fetch, HASH);
     expect(await screen.findByText(/the patient was not present/)).toBeInTheDocument();
-    expect(screen.getByText(/does not record completed care/)).toBeInTheDocument();
+    expect(screen.getByText(/completed care is not recorded/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record a no-show" })).toBeDisabled();
     await user.type(screen.getByLabelText("Visit that was missed"), "appt-1");
     await user.click(screen.getByRole("button", { name: "Find this visit" }));
