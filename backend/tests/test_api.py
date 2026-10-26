@@ -344,6 +344,39 @@ def test_referral_appointments_list_pending_as_reserved_and_omit_a_score(env):
     assert confirmed["display_state"] == "confirmed" and confirmed["state"] == "source_confirmed"
 
 
+def test_referral_history_is_oldest_first_and_omits_the_rationale(env):
+    assert env.call("GET", "/referrals/S-101/history", "ops").status_code == 403
+    assert env.call("GET", "/referrals/S-101/history", "clin1").status_code == 200
+    before = env.call("GET", "/referrals/S-101").json()
+    assert env.call("GET", "/referrals/S-101/history").json()["items"] == []
+    with env.session() as s:
+        s.add(M.StateEventRow(
+            tenant_id="t1", machine="appointment", entity_id="S-101", seq=1, from_state="reservation_pending",
+            to_state="source_confirmed", command="decoy_command", actor="nope", at=NOW, rationale="secret-rationale",
+            evidence={"leak": "secret-evidence"}, correlation_id="decoy",
+        ))
+        s.commit()
+    held = env.call("POST", "/referrals/S-101/holds", json={
+        "hold_reason": "secret-evidence", "rationale": "secret-rationale", "expected_version": before["version"],
+    })
+    assert held.status_code == 201
+    resumed = env.call("POST", "/referrals/S-101/resume", json={
+        "resume_reason": "secret-evidence", "rationale": "secret-rationale", "expected_version": held.json()["version"],
+    })
+    assert resumed.status_code == 200
+    version = env.call("GET", "/referrals/S-101").json()["version"]
+    body = env.call("GET", "/referrals/S-101/history").json()
+    assert env.call("GET", "/referrals/S-101").json()["version"] == version
+    items = body["items"]
+    assert [i["command"] for i in items] == ["place_hold", "resume"]
+    assert [i["seq"] for i in items] == [1, 2]
+    assert items[0]["from_state"] == "ready" and items[0]["to_state"] == "on_hold"
+    assert items[1]["from_state"] == "on_hold" and items[1]["to_state"] == "validation_pending"
+    assert all(set(i) == {"seq", "at", "from_state", "to_state", "command", "actor"} for i in items)
+    dumped = json.dumps(body)
+    assert "secret-rationale" not in dumped and "secret-evidence" not in dumped and "decoy_command" not in dumped
+
+
 def test_no_show_records_absence_and_leaves_the_referral_unchanged(env):
     a = _booked(env)
     early = {"attempt_log": "called twice, no answer", "rationale": "patient was not present", "expected_version": a["version"]}

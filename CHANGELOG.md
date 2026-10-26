@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can read a referral's state history** (GOV-9). `GET /referrals/{id}/history` returns the changes oldest first: sequence, time, from, to, command and actor. The written reason and the evidence are not included. Reading it does not change the referral. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can record completed care on a scheduled referral** (GOV-9). `POST /referrals/{id}/completion` records an encounter reference and authenticated evidence. The referral becomes completed. That is not the closure used for a decline or a withdrawn order, and the service accepts it only from scheduled. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can record that a service was not completed** (GOV-9). `POST /visits/{id}/service-incomplete` records a reason when the appointment is documentation pending. It is not a no-show and it does not record completed care. The referral is left as it was. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can record a no-show** (GOV-9). `POST /visits/{id}/no-show` records that the patient was not present, with the attempt log, and only from a confirmed appointment. It does not close the referral and it does not record completed care. The actor must be the assigned clinician or an assigned scheduler. **No migration.** Accepting the clinical workflow is still open (H4.1).
