@@ -117,6 +117,12 @@ class NoShowIn(Strict):
     expected_version: int
 
 
+class IncompleteServiceIn(Strict):
+    reason: str = Field(min_length=1, max_length=500)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
 class LeaseIn(Strict):
     device_id: str = Field(min_length=3, max_length=64)
     shift_end: AwareDatetime
@@ -575,6 +581,24 @@ def mark_no_show(appointment_id: str, body: NoShowIn, ctx: CtxDep) -> dict:
     svc.apply_appointment_command(
         ctx.session, appt, "mark_no_show", ctx.role_for({R.FIELD_CLINICIAN, R.SCHEDULER}), ctx.actor, ctx.now,
         body.rationale, {"attempt_log": body.attempt_log}, ctx.correlation_id)
+    return appointment_view(appt)
+
+
+@router.post("/visits/{appointment_id}/service-incomplete")
+def mark_service_incomplete(appointment_id: str, body: IncompleteServiceIn, ctx: CtxDep) -> dict:
+    """Records that the visit happened and the service was not completed. Not a no-show and not completed care.
+    Only from documentation pending. Does not change the referral."""
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("appointment.service_incomplete", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    if appt.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review",
+                          {"current_version": appt.version})
+    if appt.state != "documentation_pending":
+        raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "the service accepts this only from documentation pending",
+                          {"state": appt.state})
+    svc.apply_appointment_command(
+        ctx.session, appt, "mark_service_incomplete", ctx.role_for({R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}), ctx.actor, ctx.now,
+        body.rationale, {"reason": body.reason}, ctx.correlation_id)
     return appointment_view(appt)
 
 

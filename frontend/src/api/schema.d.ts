@@ -1184,6 +1184,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visits/{appointment_id}/service-incomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Service Incomplete
+         * @description Records that the visit happened and the service was not completed. Not a no-show and not completed care.
+         *     Only from documentation pending. Does not change the referral.
+         */
+        post: operations["mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace": {
         parameters: {
             query?: never;
@@ -1487,6 +1508,15 @@ export interface components {
             decision: string;
             /** Rationale */
             rationale: string;
+        };
+        /** IncompleteServiceIn */
+        IncompleteServiceIn: {
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /** Reason */
+            reason: string;
         };
         /** InterventionIn */
         InterventionIn: {
@@ -3866,6 +3896,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NoShowIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncompleteServiceIn"];
             };
         };
         responses: {

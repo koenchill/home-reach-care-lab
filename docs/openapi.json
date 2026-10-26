@@ -513,6 +513,34 @@
         "title": "IdentityDecisionIn",
         "type": "object"
       },
+      "IncompleteServiceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "IncompleteServiceIn",
+        "type": "object"
+      },
       "InterventionIn": {
         "additionalProperties": false,
         "properties": {
@@ -4055,6 +4083,58 @@
           }
         },
         "summary": "Mark No Show"
+      }
+    },
+    "/api/v1/visits/{appointment_id}/service-incomplete": {
+      "post": {
+        "description": "Records that the visit happened and the service was not completed. Not a no-show and not completed care.\nOnly from documentation pending. Does not change the referral.",
+        "operationId": "mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncompleteServiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mark Service Incomplete Api V1 Visits  Appointment Id  Service Incomplete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Service Incomplete"
       }
     },
     "/api/v1/workspace": {
