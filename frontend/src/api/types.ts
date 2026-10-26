@@ -7,6 +7,26 @@ export type BookRequest = components["schemas"]["BookIn"];
 export type BreakGlassRequest = components["schemas"]["BreakGlassIn"];
 export type ReviewRequest = components["schemas"]["ReviewIn"];
 export type IdentityDecision = components["schemas"]["IdentityDecisionIn"];
+export type LegalHoldIn = components["schemas"]["LegalHoldIn"];
+export type LegalHoldReleaseIn = components["schemas"]["LegalHoldReleaseIn"];
+
+export interface LegalHold {
+  id: string;
+  scope_kind: string;
+  scope_ref: string | null;
+  matter_ref: string;
+  placed_by: string;
+  placed_at: string;
+  active: boolean;
+  released_by: string | null;
+  released_at: string | null;
+  release_ref: string | null;
+}
+
+export interface LegalHoldPage {
+  items: LegalHold[];
+  next_cursor: string | null;
+}
 
 export interface IdentityReviewItem {
   id: string;
