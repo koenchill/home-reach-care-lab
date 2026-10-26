@@ -230,6 +230,20 @@ export interface AppointmentList {
   items: AppointmentView[];
 }
 
+/** One referral state change. The written reason and the evidence are not in this response. */
+export interface StateChange {
+  seq: number;
+  at: string;
+  from_state: string | null;
+  to_state: string;
+  command: string;
+  actor: string;
+}
+
+export interface StateHistory {
+  items: StateChange[];
+}
+
 /** What `POST /appointments/{id}/cancel` returns. `message` is the service's reply, including when capacity is released. */
 export interface CancelResult {
   appointment: AppointmentView;

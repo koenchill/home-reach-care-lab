@@ -3,6 +3,7 @@ import type {
   Attestation,
   AppointmentView,
   AppointmentList,
+  StateHistory,
   BookRequest,
   BookResult,
   OutboxJob,
@@ -75,6 +76,7 @@ export const ENDPOINTS = {
   referralCompletion: { method: "post", path: "/api/v1/referrals/{referral_id}/completion" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   referralAppointments: { method: "get", path: "/api/v1/referrals/{referral_id}/appointments" },
+  referralHistory: { method: "get", path: "/api/v1/referrals/{referral_id}/history" },
   proposals: { method: "post", path: "/api/v1/schedule-proposals" },
   book: { method: "post", path: "/api/v1/appointments" },
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
@@ -235,6 +237,8 @@ export function createClient(opts: ClientOptions) {
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     /** Appointments stored for this referral. A pending reservation is not a confirmed visit. */
     referralAppointments: (id: string) => request<AppointmentList>("get", fill(ENDPOINTS.referralAppointments.path, id)),
+    /** State changes for this referral, oldest first. The written reason and the evidence are not in the response. */
+    referralHistory: (id: string) => request<StateHistory>("get", fill(ENDPOINTS.referralHistory.path, id)),
     /** Issues proposals for this referral. A proposal is not a reservation and not a confirmed visit. This does not book. */
     issueProposals: (referralId: string) => request<Proposals>("post", ENDPOINTS.proposals.path, { referral_id: referralId }),
     book: (body: BookRequest, idempotencyKey: string) =>

@@ -460,6 +460,22 @@ def list_referral_appointments(referral_id: str, ctx: CtxDep) -> dict:
     return {"items": [appointment_view(a) for a in rows]}
 
 
+@router.get("/referrals/{referral_id}/history")
+def referral_history(referral_id: str, ctx: CtxDep) -> dict:
+    """State changes for this referral, oldest first. The rationale and the evidence are not included."""
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.read", svc.referral_resource(ref), PM.TREATMENT)
+    rows = list(ctx.session.execute(
+        select(M.StateEventRow).where(
+            M.StateEventRow.tenant_id == ctx.tenant, M.StateEventRow.machine == "referral", M.StateEventRow.entity_id == ref.id,
+        ).order_by(M.StateEventRow.seq)
+    ).scalars())
+    return {"items": [
+        {"seq": e.seq, "at": e.at.isoformat(), "from_state": e.from_state, "to_state": e.to_state, "command": e.command, "actor": e.actor}
+        for e in rows
+    ]}
+
+
 @router.get("/referrals/{referral_id}/slots")
 def get_slots(referral_id: str, ctx: CtxDep) -> dict:
     ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)

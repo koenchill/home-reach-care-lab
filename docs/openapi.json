@@ -3486,6 +3486,48 @@
         "summary": "Record Completion"
       }
     },
+    "/api/v1/referrals/{referral_id}/history": {
+      "get": {
+        "description": "State changes for this referral, oldest first. The rationale and the evidence are not included.",
+        "operationId": "referral_history_api_v1_referrals__referral_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Referral History Api V1 Referrals  Referral Id  History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Referral History"
+      }
+    },
     "/api/v1/referrals/{referral_id}/holds": {
       "post": {
         "operationId": "place_hold_api_v1_referrals__referral_id__holds_post",

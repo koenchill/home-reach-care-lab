@@ -88,6 +88,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <RecordCompletion id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <IssueProposals id={id} online={online} />
       <ReferralAppointments id={id} online={online} />
+      <ReferralHistory id={id} online={online} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -207,6 +208,55 @@ function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
                 <td>{formatDateTime(a.start)}</td>
                 <td>{a.clinician_id}</td>
                 <td>{a.display_state}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function ReferralHistory({ id, online }: { id: string; online: boolean }) {
+  const { client } = useSession();
+  const [asked, setAsked] = useState(false);
+  const [page, reload] = useLoad(async () => (asked ? client.referralHistory(id) : null), asked ? `history:${id}` : "");
+
+  return (
+    <>
+      <h2>{t("detail.history")}</h2>
+      <p>{t("detail.history.help")}</p>
+      {!online && <p role="status">{t("detail.history.offline")}</p>}
+      <p>
+        <button type="button" disabled={!online} onClick={() => (asked ? reload() : setAsked(true))}>
+          {t("detail.history.show")}
+        </button>
+      </p>
+      {page.status === "loading" && <Loading />}
+      {page.status === "error" && <ErrorNotice error={page.error} onRetry={reload} />}
+      {page.status === "ok" && page.data && page.data.items.length === 0 && <p>{t("detail.history.none")}</p>}
+      {page.status === "ok" && page.data && page.data.items.length > 0 && (
+        <table>
+          <caption>{t("detail.history")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("detail.history.col.seq")}</th>
+              <th scope="col">{t("detail.history.col.when")}</th>
+              <th scope="col">{t("detail.history.col.from")}</th>
+              <th scope="col">{t("detail.history.col.to")}</th>
+              <th scope="col">{t("detail.history.col.command")}</th>
+              <th scope="col">{t("detail.history.col.actor")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.data.items.map((e) => (
+              <tr key={e.seq}>
+                <th scope="row">{e.seq}</th>
+                <td>{formatDateTime(e.at)}</td>
+                <td>{e.from_state ?? t("detail.history.fromEmpty")}</td>
+                <td>{e.to_state}</td>
+                <td>{e.command}</td>
+                <td>{e.actor}</td>
               </tr>
             ))}
           </tbody>
