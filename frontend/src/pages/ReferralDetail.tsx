@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, FlagReviewIn, HoldIn, ResumeIn, Slot, VerificationRecord } from "../api/types";
+import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, FlagReviewIn, HoldIn, Proposals, ResumeIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -83,6 +83,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <ClinicalClearance id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
+      <IssueProposals id={id} online={online} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -160,6 +161,68 @@ function JobPanel({ id }: { id: string }) {
               {t("job.refresh")}
             </button>
           </p>
+        </>
+      )}
+    </>
+  );
+}
+
+function IssueProposals({ id, online }: { id: string; online: boolean }) {
+  const { client } = useSession();
+  const [result, setResult] = useState<Proposals | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      setResult(await client.issueProposals(id));
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("propose.failed", { message: api.message }));
+      setResult(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("propose.title")}</h2>
+      <p>{t("propose.help")}</p>
+      {!online && <p role="status">{t("propose.offline")}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <form onSubmit={(e) => void submit(e)}>
+        <button type="submit" disabled={!online || busy}>
+          {t("propose.submit")}
+        </button>
+      </form>
+      {result && result.slots.length === 0 && <p>{t("propose.none", { reasons: list([...result.blocked_reasons, ...result.explanation]) })}</p>}
+      {result && result.slots.length > 0 && (
+        <>
+          <p>{t("propose.issued")}</p>
+          <table>
+            <caption>{t("propose.title")}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("propose.col.id")}</th>
+                <th scope="col">{t("propose.col.time")}</th>
+                <th scope="col">{t("propose.col.clinician")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.slots.map((s) => (
+                <tr key={s.proposal_id}>
+                  <th scope="row">{s.proposal_id}</th>
+                  <td>{formatDateTime(s.start)}</td>
+                  <td>{s.clinician_id}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </>
       )}
     </>
