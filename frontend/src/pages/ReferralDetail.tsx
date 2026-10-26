@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { BookResult, HoldIn, Slot, VerificationRecord } from "../api/types";
+import type { BookResult, ClinicalClearIn, HoldIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -76,6 +76,7 @@ export function ReferralDetail({ id }: { id: string }) {
       )}
       <Verifications id={id} items={ref.status === "ok" ? (ref.data.verifications ?? NO_VERIFICATIONS) : null} online={online} onRecorded={reloadRef} />
       <SchedulingHold id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
+      <ClinicalClearance id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -316,6 +317,103 @@ function SchedulingHold({ id, version, online, onRecorded }: { id: string; versi
           </p>
           <button type="submit" disabled={!online || busy || !ready}>
             {t("hold.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
+const DISPOSITIONS = ["cleared", "hold_continued", "return_to_source", "close_referral"] as const;
+
+function dispositionText(disposition: string): string {
+  if (disposition === "cleared") return t("clear.disposition.cleared");
+  if (disposition === "hold_continued") return t("clear.disposition.hold_continued");
+  if (disposition === "return_to_source") return t("clear.disposition.return_to_source");
+  if (disposition === "close_referral") return t("clear.disposition.close_referral");
+  return t("clear.disposition.other", { disposition });
+}
+
+function ClinicalClearance({ id, version, online, onRecorded }: { id: string; version: number | null; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const [disposition, setDisposition] = useState("");
+  const [reviewerId, setReviewerId] = useState("");
+  const [evidenceRef, setEvidenceRef] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = version !== null && disposition !== "" && reviewerId.trim() !== "" && evidenceRef.trim() !== "" && rationale.trim() !== "";
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || version === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: ClinicalClearIn = {
+      disposition,
+      reviewer_id: reviewerId.trim(),
+      evidence_ref: evidenceRef.trim(),
+      rationale: rationale.trim(),
+      expected_version: version,
+    };
+    try {
+      await client.recordClinicalClearance(id, body);
+      setNotice(t("clear.recorded", { disposition: dispositionText(disposition) }));
+      setDisposition("");
+      setReviewerId("");
+      setEvidenceRef("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("clear.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("clear.title")}</h2>
+      <p>{t("clear.help")}</p>
+      {!online && <p role="status">{t("clear.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("clear.legend")}</legend>
+          <p>
+            <label>
+              {t("clear.disposition")}{" "}
+              <select value={disposition} onChange={(e) => setDisposition(e.target.value)}>
+                <option value="">{t("clear.disposition.choose")}</option>
+                {DISPOSITIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {dispositionText(d)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("clear.reviewer")} <input value={reviewerId} onChange={(e) => setReviewerId(e.target.value)} maxLength={64} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("clear.evidence")} <input value={evidenceRef} onChange={(e) => setEvidenceRef(e.target.value)} maxLength={128} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("clear.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("clear.submit")}
           </button>
         </fieldset>
       </form>
