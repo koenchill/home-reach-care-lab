@@ -10,7 +10,7 @@ Status: **draft, unapproved.** Owner: reconciliation owner (named by operations;
 
 ## Daily
 
-1. `GET /api/v1/reconciliation/report`: compare counts with the source owner's counts. A mismatch is a finding, not a rounding issue.
+1. The staff page `#/reconciliation`, or `GET /api/v1/reconciliation/report`: compare counts with the source owner's counts. A mismatch is a finding, not a rounding issue. The page is read-only. It does not resolve an appointment or edit an event.
 2. Pending identity reviews: the staff page `#/identity-reviews`, or `GET /api/v1/identity-reviews`. Decide each one with a rationale
    (`POST /api/v1/identity-reviews/{id}/decision`, or the form on that page). Link only with evidence the records are the same person.
    An identifier conflict cannot be marked distinct. The page does not show identifiers.
