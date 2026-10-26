@@ -6,6 +6,21 @@ import type { components } from "./schema";
 export type BookRequest = components["schemas"]["BookIn"];
 export type BreakGlassRequest = components["schemas"]["BreakGlassIn"];
 export type ReviewRequest = components["schemas"]["ReviewIn"];
+export type IdentityDecision = components["schemas"]["IdentityDecisionIn"];
+
+export interface IdentityReviewItem {
+  id: string;
+  referral_id: string;
+  reason: string;
+  status: string;
+  created_at: string;
+  guidance: string;
+}
+
+export interface IdentityReviewPage {
+  items: IdentityReviewItem[];
+  next_cursor: string | null;
+}
 
 export interface QueueItem {
   id: string;
