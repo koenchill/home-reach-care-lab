@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from homereach.observability import measure
 from homereach.observability.logs import JsonFormatter, configure_logging
@@ -164,6 +164,7 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     assert measured["api_availability"] == measured["api_latency_p95"] == 1
     assert measured["queue_lag"] == measured["outbox_dead"] == measured["unreconciled_reservations"] == measured["identity_review_overdue"] == 1
     assert measured["inbound_quarantine_overdue"] == 1 and sample(text, "homereach_inbound_quarantined_overdue") == 0
+    assert measured["referral_past_sla"] == 1 and sample(text, "homereach_referrals_past_sla") == 0
     assert measured["countersign_lapsed"] == 1
     assert sample(text, "homereach_identity_reviews_overdue") == 0
     assert sample(text, "homereach_countersignatures_lapsed") == 0
@@ -243,6 +244,23 @@ def _inbound(id_: str, status: str, age: timedelta) -> M.InboundEvent:
                           status=status, reason="held", cursor="1", received_at=NOW - age)
 
 
+def test_a_referral_that_has_reached_its_state_timer_is_counted(env):
+    env.init()
+    with env.session() as s:
+        for referral in s.execute(select(M.Referral)).scalars():
+            referral.state_entered_at = NOW  # inside every timer, whatever the seed ages were
+        hold = s.get(M.Referral, "S-107")
+        hold.state, hold.state_entered_at = "on_hold", NOW - timedelta(days=7)  # the 7-day timer, reached: counted
+        inside = s.get(M.Referral, "S-101")
+        inside.state, inside.state_entered_at = "ready", NOW - timedelta(days=5) + timedelta(seconds=1)  # still inside 5 days
+        done = s.get(M.Referral, "S-102")
+        done.state, done.state_entered_at = "closed", NOW - timedelta(days=30)  # no timer
+        s.commit()
+    text = scrape(env)
+    assert sample(text, "homereach_referrals_past_sla") == 1
+    assert sample(text, "homereach_sli_measured", sli="referral_past_sla") == 1
+
+
 def test_a_quarantined_inbound_event_older_than_a_day_is_counted_and_a_fresh_one_is_not(env):
     booked_appointment(env)
     with env.session() as s:
@@ -305,6 +323,8 @@ def test_a_database_failure_leaves_gauges_absent_not_zero(env):
     assert sample(text, "homereach_identity_reviews_overdue") is None
     assert sample(text, "homereach_sli_measured", sli="inbound_quarantine_overdue") == 0
     assert sample(text, "homereach_inbound_quarantined_overdue") is None
+    assert sample(text, "homereach_sli_measured", sli="referral_past_sla") == 0
+    assert sample(text, "homereach_referrals_past_sla") is None
     assert sample(text, "homereach_sli_measured", sli="countersign_lapsed") == 0
     assert sample(text, "homereach_countersignatures_lapsed") is None
     assert sample(text, "homereach_outbox_events", status="dead") is None

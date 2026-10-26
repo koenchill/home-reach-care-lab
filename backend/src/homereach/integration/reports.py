@@ -6,9 +6,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from homereach.domain.readiness import STATE_SLA
 from homereach.persistence.models import (
     Appointment,
     IdentityReview,
@@ -30,6 +31,17 @@ def overdue_identity_reviews(session: Session, tenant_id: str, now: datetime) ->
     return int(session.execute(select(func.count()).select_from(IdentityReview).where(
         IdentityReview.tenant_id == tenant_id, IdentityReview.status == "pending",
         IdentityReview.created_at < now - IDENTITY_REVIEW_OVERDUE)).scalar_one())
+
+
+def referrals_past_sla(session: Session, tenant_id: str, now: datetime) -> int:
+    """Referrals whose state has a timer and have reached it.
+
+    The boundary matches the workspace summary field `stale_holds`: the moment the timer is reached counts. A state with no
+    timer, including closed and completed, is not counted. The timers are the existing ones in `STATE_SLA`, not a new rule.
+    """
+    due = or_(*(and_(Referral.state == state, Referral.state_entered_at <= now - limit) for state, limit in STATE_SLA.items()))
+    return int(session.execute(select(func.count()).select_from(Referral).where(
+        Referral.tenant_id == tenant_id, due)).scalar_one())
 
 
 def overdue_quarantined_events(session: Session, tenant_id: str, now: datetime) -> int:
