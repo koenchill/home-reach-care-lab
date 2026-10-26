@@ -7,6 +7,7 @@ import type {
   OutboxJob,
   CancelIn,
   CancelResult,
+  CompleteVisitIn,
   BreakGlassGrant,
   BreakGlassRequest,
   ClinicalClearIn,
@@ -77,6 +78,7 @@ export const ENDPOINTS = {
   modelMonitoring: { method: "get", path: "/api/v1/monitoring/model" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
+  visitComplete: { method: "post", path: "/api/v1/visits/{appointment_id}/complete" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
@@ -240,6 +242,9 @@ export function createClient(opts: ClientOptions) {
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */
     cancelAppointment: (id: string, body: CancelIn, idempotencyKey: string) =>
       request<CancelResult>("post", fillWith(ENDPOINTS.appointmentCancel.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
+    /** Records authenticated documentation. Does not close the referral. The service accepts this only from documentation pending. */
+    completeVisit: (id: string, body: CompleteVisitIn) =>
+      request<AppointmentView>("post", fillWith(ENDPOINTS.visitComplete.path, "appointment_id", id), body),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
     accessReport: (sinceDays = 90) =>

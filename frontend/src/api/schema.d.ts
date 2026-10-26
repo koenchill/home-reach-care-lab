@@ -1123,6 +1123,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visits/{appointment_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Visit
+         * @description Records authenticated documentation for a visit. Does not close the referral. Only from documentation pending.
+         */
+        post: operations["complete_visit_api_v1_visits__appointment_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace": {
         parameters: {
             query?: never;
@@ -1314,6 +1334,17 @@ export interface components {
         CloseIn: {
             /** Closure Reason */
             closure_reason: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+        };
+        /** CompleteVisitIn */
+        CompleteVisitIn: {
+            /** Authenticated Evidence */
+            authenticated_evidence: string;
+            /** Encounter Reference */
+            encounter_reference: string;
             /** Expected Version */
             expected_version: number;
             /** Rationale */
@@ -3683,6 +3714,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_visit_api_v1_visits__appointment_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteVisitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

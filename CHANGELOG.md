@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can record completed visit documentation** (GOV-9). `POST /visits/{id}/complete` records an encounter reference and authenticated evidence for an appointment that is documentation pending. The referral is left as it was. A coordinator cannot record it, and a clinician who is not assigned cannot record it. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can issue schedule proposals** (GOV-9). The referral page can ask for proposals. A proposal is not a reservation and not a confirmed visit, and issuing one does not book. **No API change, no migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can choose the access-review window and download that report** (ID-4). `#/access` asks for 1 to 366 days. The default stays 90 and does not add a query. A different window is the service's `since_days`, and it changes the digest. The download is the report on the page. It is not a notice. **No API change, no migration.** Who holds the privacy-officer role is still unnamed (H0.3).
 - **Staff can read the audit chain** (ID-4). `#/audit` shows this organization's chain, oldest first: sequence, time, kind, actor, action, object, purpose and result. A record's details are not shown. Reading does not change the chain. The list is complete only when there is no further page. **No migration.** Who holds the privacy-officer role is still unnamed (H0.3).
