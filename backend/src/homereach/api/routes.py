@@ -65,6 +65,12 @@ class ResumeIn(Strict):
     expected_version: int
 
 
+class FlagReviewIn(Strict):
+    trigger: str = Field(min_length=1, max_length=200)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
 class ClinicalClearIn(Strict):
     disposition: str
     reviewer_id: str = Field(min_length=1, max_length=64)
@@ -396,6 +402,18 @@ def resume_referral(referral_id: str, body: ResumeIn, ctx: CtxDep) -> dict:
         raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
     svc.transition_referral(ctx.session, ref, "resume", ctx.role_for({R.COORDINATOR, R.SCHEDULER, R.CLINICAL_REVIEWER}),
                             ctx.actor, ctx.now, body.rationale, {"resume_reason": body.resume_reason}, ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.post("/referrals/{referral_id}/clinical-review")
+def flag_clinical_review(referral_id: str, body: FlagReviewIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.flag_review", svc.referral_resource(ref), PM.TREATMENT)
+    if ref.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
+    svc.transition_referral(ctx.session, ref, "flag_clinical_review",
+                            ctx.role_for({R.COORDINATOR, R.SCHEDULER, R.CLINICAL_REVIEWER}),
+                            ctx.actor, ctx.now, body.rationale, {"trigger": body.trigger}, ctx.correlation_id)
     return referral_view(ref, ctx.now, detail=True)
 
 

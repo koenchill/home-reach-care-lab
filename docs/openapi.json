@@ -388,6 +388,34 @@
         "title": "ExperimentIn",
         "type": "object"
       },
+      "FlagReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "trigger": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "FlagReviewIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3049,6 +3077,57 @@
           }
         },
         "summary": "Clinical Clear"
+      }
+    },
+    "/api/v1/referrals/{referral_id}/clinical-review": {
+      "post": {
+        "operationId": "flag_clinical_review_api_v1_referrals__referral_id__clinical_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Flag Clinical Review Api V1 Referrals  Referral Id  Clinical Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flag Clinical Review"
       }
     },
     "/api/v1/referrals/{referral_id}/close": {

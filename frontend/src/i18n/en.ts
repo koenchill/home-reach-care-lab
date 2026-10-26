@@ -228,6 +228,16 @@ export const en = {
   "resume.recorded": "Scheduling hold lifted. The referral is in validation pending.",
   "resume.failed": "That was not recorded: {message}",
 
+  "flag.title": "Clinical review",
+  "flag.help": "This asks for a clinical review. It does not clear the review and it does not close the referral. A score cannot create this flag. A coordinator, a scheduler or a clinical reviewer can request it. The service accepts it only while the referral is validation pending or ready. The rationale is not shown again.",
+  "flag.offline": "You are offline. A clinical review cannot be requested until you are back online.",
+  "flag.legend": "Request a clinical review",
+  "flag.trigger": "What prompted the review (1 to 200 characters, not a patient name)",
+  "flag.rationale": "Why this request is recorded (1 to 500 characters, not shown again)",
+  "flag.submit": "Request clinical review",
+  "flag.recorded": "Clinical review requested. The referral now needs clinical review.",
+  "flag.failed": "That was not recorded: {message}",
+
   "clear.title": "Clinical clearance",
   "clear.help": "Only a clinical reviewer can record this, and only while the referral needs clinical review. A score cannot clear it. The reviewer id and the evidence reference are ones the service already uses, not names. The disposition is one of the four the service allows. Whether the referral changes state is the service's answer, shown on this page after it is recorded. The rationale is not shown again.",
   "clear.offline": "You are offline. A clinical clearance cannot be recorded until you are back online.",
