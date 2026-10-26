@@ -361,6 +361,26 @@ def test_no_show_records_absence_and_leaves_the_referral_unchanged(env):
     assert env.call("GET", f"/referrals/{view['referral_id']}").json()["state"] == before
 
 
+def test_incomplete_service_is_not_a_no_show_and_leaves_the_referral_unchanged(env):
+    a = _booked(env)
+    env.confirm(a["id"])
+    confirmed = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    early = {"reason": "care could not be finished", "rationale": "the visit happened", "expected_version": confirmed["version"]}
+    too_soon = env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin1", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_in", "occurred_at": NOW.isoformat()})
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_out", "occurred_at": NOW.isoformat()})
+    pending = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    assert pending["state"] == "documentation_pending"
+    before = env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"]
+    body = {**early, "expected_version": pending["version"]}
+    assert env.call("POST", f"/visits/{a['id']}/service-incomplete", "coord", json=body).status_code == 403
+    assert env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin2", json=body).status_code == 403
+    ok = env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin1", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "service_incomplete"
+    assert env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"] == before
+
+
 def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):
     a = _booked(env)
     body = {"kind": "check_in", "occurred_at": NOW.isoformat()}

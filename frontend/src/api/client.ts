@@ -10,6 +10,7 @@ import type {
   CancelResult,
   CompleteVisitIn,
   NoShowIn,
+  IncompleteServiceIn,
   BreakGlassGrant,
   BreakGlassRequest,
   ClinicalClearIn,
@@ -83,6 +84,7 @@ export const ENDPOINTS = {
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   visitComplete: { method: "post", path: "/api/v1/visits/{appointment_id}/complete" },
   visitNoShow: { method: "post", path: "/api/v1/visits/{appointment_id}/no-show" },
+  visitIncomplete: { method: "post", path: "/api/v1/visits/{appointment_id}/service-incomplete" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
@@ -254,6 +256,9 @@ export function createClient(opts: ClientOptions) {
     /** Records that the patient was not present. Does not close the referral and does not record completed care. */
     markNoShow: (id: string, body: NoShowIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitNoShow.path, "appointment_id", id), body),
+    /** Records that the visit happened and the service was not completed. Not a no-show. Does not change the referral. */
+    markServiceIncomplete: (id: string, body: IncompleteServiceIn) =>
+      request<AppointmentView>("post", fillWith(ENDPOINTS.visitIncomplete.path, "appointment_id", id), body),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
     accessReport: (sinceDays = 90) =>
