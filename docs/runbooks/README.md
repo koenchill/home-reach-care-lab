@@ -10,6 +10,7 @@ exercised against a real environment.
 | [downtime.md](downtime.md) | Application unavailable; paper/phone fallback and back-entry | #10, #22 |
 | [lone-worker.md](lone-worker.md) | Missed safety check-in escalation | #10, #39 |
 | [reconciliation.md](reconciliation.md) | Counts mismatch, pending bookings, identity reviews, quarantined inbound events. Alerts `IdentityReviewOverdue` and `InboundQuarantineOverdue` (each waiting more than 24 hours) | #24, #33 |
+| [referral-sla.md](referral-sla.md) | Alert `ReferralPastSla`: a referral has reached the existing timer for its state. The workspace lists the same referrals | OPS-5 (no Appendix A gap) |
 | [backup-restore.md](backup-restore.md) | Restore, recovery fencing, RPO/RTO | #22, #41 |
 | [key-rotation.md](key-rotation.md) | Planned and emergency rotation of signing keys | #43 |
 | [model-rollback.md](model-rollback.md) | Turn scoring off or back to shadow | #18, #37 |
