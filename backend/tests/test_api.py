@@ -514,3 +514,15 @@ def test_openapi_documents_error_envelope_and_paths(env):
     spec = env.app.openapi()
     assert "/api/v1/appointments" in spec["paths"] and spec["info"]["version"]
     assert uuid.UUID(int=0)  # keep uuid import used
+
+
+def test_audit_chain_read_omits_details_and_pages_by_sequence(env):
+    assert env.call("GET", "/audit", "coord").status_code == 403
+    first = env.call("GET", "/audit?limit=1", "audit")
+    assert first.status_code == 200
+    body = first.json()
+    assert body["next_cursor"]
+    assert set(body["items"][0]) == {"seq", "ts", "kind", "actor", "action", "object", "purpose", "result"}
+    nxt = env.call("GET", f"/audit?limit=1&cursor={body['next_cursor']}", "audit")
+    assert nxt.status_code == 200 and nxt.json()["items"][0]["seq"] > body["items"][0]["seq"]
+    assert env.call("GET", "/audit", "priv").status_code == 200

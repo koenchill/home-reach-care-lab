@@ -741,6 +741,24 @@ def evaluation(ctx: CtxDep) -> dict:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def _audit_view(row: M.AuditEventRow) -> dict:
+    """The chain facts a reviewer can read. Details, hashes and key ids stay off this response."""
+    return {"seq": row.seq, "ts": row.ts, "kind": row.kind, "actor": row.actor, "action": row.action,
+            "object": row.object, "purpose": row.purpose, "result": row.result}
+
+
+@router.get("/audit")
+def list_audit(ctx: CtxDep, cursor: int | None = None, limit: int = Query(50, ge=1, le=100)) -> dict:
+    """This organization's audit chain, oldest first. Details are not included. Reading does not change the chain."""
+    ctx.authorize("audit.read", None, PM.AUDIT)
+    q = select(M.AuditEventRow).where(M.AuditEventRow.tenant == ctx.tenant).order_by(M.AuditEventRow.seq)
+    if cursor is not None:
+        q = q.where(M.AuditEventRow.seq > cursor)
+    rows = list(ctx.session.execute(q.limit(limit + 1)).scalars())
+    page = rows[:limit]
+    return {"items": [_audit_view(r) for r in page], "next_cursor": str(page[-1].seq) if len(rows) > limit else None}
+
+
 @router.get("/meta/problem-codes")
 def problem_codes() -> dict:
     from homereach.domain.errors import HTTP_STATUS

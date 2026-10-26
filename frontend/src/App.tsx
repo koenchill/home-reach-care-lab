@@ -6,6 +6,7 @@ import { SessionStrip } from "./components/SessionStrip";
 import { t } from "./i18n";
 import { AccessReview } from "./pages/AccessReview";
 import { AccessMatrixPage } from "./pages/AccessMatrix";
+import { AuditChain } from "./pages/AuditChain";
 import { Disclosures } from "./pages/Disclosures";
 import { DegradedModes } from "./pages/DegradedModes";
 import { RecoveryEpoch } from "./pages/RecoveryEpoch";
@@ -50,6 +51,7 @@ export function App() {
   else if (hash === "#/downtime") page = <Downtime />;
   else if (hash === "#/access") page = <AccessReview />;
   else if (hash === "#/access-matrix") page = <AccessMatrixPage />;
+  else if (hash === "#/audit") page = <AuditChain />;
   else if (hash === "#/emergency-access") page = <EmergencyAccess />;
   else if (hash === "#/visits") page = <MyVisits />;
   else if (hash === "#/safety") page = <SafetyAlerts />;
@@ -80,7 +82,7 @@ export function App() {
           <span className="brand">{t("app.title")}</span>
           {signedIn && (
             <nav aria-label={t("app.nav.label")}>
-              <a href="#/">{t("nav.workspace")}</a> <a href="#/referrals">{t("nav.referrals")}</a> <a href="#/identity-reviews">{t("nav.identity")}</a> <a href="#/legal-holds">{t("nav.legalHolds")}</a> <a href="#/disclosures">{t("nav.disclosures")}</a> <a href="#/reconciliation">{t("nav.reconciliation")}</a> <a href="#/degraded">{t("nav.degraded")}</a> <a href="#/recovery-epoch">{t("nav.epoch")}</a> <a href="#/evaluation">{t("nav.evaluation")}</a> <a href="#/monitoring">{t("nav.monitoring")}</a> <a href="#/power">{t("nav.power")}</a> <a href="#/experiment">{t("nav.experiment")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/safety">{t("nav.safety")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a> <a href="#/access-matrix">{t("nav.matrix")}</a>{" "}
+              <a href="#/">{t("nav.workspace")}</a> <a href="#/referrals">{t("nav.referrals")}</a> <a href="#/identity-reviews">{t("nav.identity")}</a> <a href="#/legal-holds">{t("nav.legalHolds")}</a> <a href="#/disclosures">{t("nav.disclosures")}</a> <a href="#/reconciliation">{t("nav.reconciliation")}</a> <a href="#/degraded">{t("nav.degraded")}</a> <a href="#/recovery-epoch">{t("nav.epoch")}</a> <a href="#/evaluation">{t("nav.evaluation")}</a> <a href="#/monitoring">{t("nav.monitoring")}</a> <a href="#/power">{t("nav.power")}</a> <a href="#/experiment">{t("nav.experiment")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/safety">{t("nav.safety")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a> <a href="#/access-matrix">{t("nav.matrix")}</a> <a href="#/audit">{t("nav.audit")}</a>{" "}
               <a href="#/emergency-access">{t("nav.emergency")}</a>{" "}
               <button type="button" onClick={signOut}>
                 {t("nav.signOut")}
