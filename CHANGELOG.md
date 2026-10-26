@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can read the evaluation report's summary and limitations** (GOV-7). `#/evaluation` shows the plain-language summary and the limitations the file already states, and whether the file marks itself synthetic. Subgroup numbers are not shown. The page does not approve a model. **No API change, no migration.** Independent review is still open (H5.1).
 - **Staff can read the recovery epoch** (OPS-9). `#/recovery-epoch` shows the effective epoch, the stored value, the configured floor, and whether this server is behind. The page does not advance the epoch. **No API change, no migration.** The restore drill in the target environment has not been run (H2.2).
 - **Staff can read the degraded-mode catalog** (gap #22, `runbooks/degraded-modes.md`). `#/degraded` shows the scoring state this server reports now, and for each dependency what would keep working, what would stop, and what must not happen if it failed. The other rows are not a report that those dependencies have failed. The page does not change anything. **No API change, no migration.** No drill has met the recovery targets (H0.8, H2.2).
 - **A coordinator can check a booking job on the referral page** (GOV-9). The page reads the job the booking created, or a job id the service already uses. The statuses are waiting, in progress, finished, or stopped after retries. A finished job does not confirm the visit. **No API change, no migration.** Accepting the clinical workflow is still open (H4.1).

@@ -33,6 +33,7 @@ import type {
   VerificationIn,
   DegradedModes,
   RecoveryEpochView,
+  EvaluationReport,
   Slots,
   SubjectState,
   SupportScore,
@@ -52,6 +53,7 @@ export const ENDPOINTS = {
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
   degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
   recoveryEpoch: { method: "get", path: "/api/v1/system/recovery-epoch" },
+  evaluation: { method: "get", path: "/api/v1/evaluation" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -179,6 +181,8 @@ export function createClient(opts: ClientOptions) {
     degradedModes: () => request<DegradedModes>("get", ENDPOINTS.degradedModes.path),
     /** The fencing epoch this server reports. The page does not advance it. */
     recoveryEpoch: () => request<RecoveryEpochView>("get", ENDPOINTS.recoveryEpoch.path),
+    /** The generated evaluation file. Missing means it has not been generated. This does not approve a model. */
+    evaluation: () => request<EvaluationReport>("get", ENDPOINTS.evaluation.path),
     /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
     appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */
