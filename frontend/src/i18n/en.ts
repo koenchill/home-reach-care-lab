@@ -18,6 +18,7 @@ export const en = {
   "nav.reconciliation": "Reconciliation",
   "nav.degraded": "Degraded modes",
   "nav.epoch": "Recovery epoch",
+  "nav.evaluation": "Evaluation",
 
   "banner.synthetic": "Synthetic data only. Do not enter real patient information.",
   "banner.offline.title": "You are offline.",
@@ -139,6 +140,18 @@ export const en = {
   "epoch.effective": "Effective epoch",
   "epoch.stored": "Stored epoch",
   "epoch.floor": "Configured floor",
+
+  "eval.title": "Evaluation report",
+  "eval.help": "This page reads the evaluation file's plain-language summary and the limitations it already states. It does not show subgroup numbers, and it does not approve a model. Independent review is still open (H5.1).",
+  "eval.offline": "You are offline. The evaluation report cannot be loaded until you are back online.",
+  "eval.refresh": "Load again",
+  "eval.synthetic": "The report says it is on synthetic data.",
+  "eval.notSynthetic": "The report does not mark itself as synthetic.",
+  "eval.summary": "Plain-language summary",
+  "eval.noSummary": "The report has no plain-language summary.",
+  "eval.limitations": "Limitations the report states",
+  "eval.noLimitations": "The report lists no limitations.",
+  "eval.schema": "Schema",
 
   "verify.title": "Verifications",
   "verify.help": "A coordinator records an order, eligibility, agreement, supporting data or an authorization. The source reference is one the service already uses, not a name. Times are this device's local time. The list shows what the service returned and does not show the rationale again. The service refuses an unknown kind and a closed referral.",

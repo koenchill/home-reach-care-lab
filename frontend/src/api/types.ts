@@ -183,6 +183,14 @@ export interface RecoveryEpochView {
   behind: boolean;
 }
 
+/** The fields the staff page shows. The file has more; subgroup tables are not rendered. */
+export interface EvaluationReport {
+  synthetic?: boolean;
+  plain_language?: string;
+  limitations?: string[];
+  schema?: string;
+}
+
 export interface SupportScore {
   score_id: string;
   probability: number;
