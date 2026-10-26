@@ -71,6 +71,15 @@ groups:
           summary: "An identity review has been pending for more than 24 hours"
           runbook: docs/runbooks/reconciliation.md
 
+      - alert: InboundQuarantineOverdue
+        # 24 hours is the working reading of the daily look at quarantined events, not a legal deadline.
+        expr: homereach_inbound_quarantined_overdue > 0
+        for: 1h
+        labels: {severity: ticket, sli: inbound_quarantine_overdue}
+        annotations:
+          summary: "A quarantined inbound event has been waiting for more than 24 hours"
+          runbook: docs/runbooks/reconciliation.md
+
       - alert: ModelAbstentionHigh
         expr: sum(increase(homereach_score_requests_total{outcome="abstained"}[1d])) / sum(increase(homereach_score_requests_total[1d])) > 0.15
         for: 1h
@@ -173,7 +182,7 @@ groups:
       # An SLI that cannot be measured is a gap, not a pass. Model SLIs are excluded because scoring is off by default, and source
       # freshness because a deployment may have no ingest source yet.
       - alert: SliUnmeasured
-        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|outbox_dead|unreconciled_reservations|identity_review_overdue|audit_chain_integrity|missed_checkout_alerts|retention_run_failed"} == 0
+        expr: homereach_sli_measured{sli=~"api_availability|api_latency_p95|queue_lag|outbox_dead|unreconciled_reservations|identity_review_overdue|inbound_quarantine_overdue|audit_chain_integrity|missed_checkout_alerts|retention_run_failed"} == 0
         for: 1h
         labels: {severity: ticket, sli: all}
         annotations:

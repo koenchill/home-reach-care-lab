@@ -163,6 +163,7 @@ def test_a_fresh_system_is_measured_where_it_can_be_and_a_gap_elsewhere(env):
     assert set(measured) == {s.name for s in SLIS}
     assert measured["api_availability"] == measured["api_latency_p95"] == 1
     assert measured["queue_lag"] == measured["outbox_dead"] == measured["unreconciled_reservations"] == measured["identity_review_overdue"] == 1
+    assert measured["inbound_quarantine_overdue"] == 1 and sample(text, "homereach_inbound_quarantined_overdue") == 0
     assert measured["countersign_lapsed"] == 1
     assert sample(text, "homereach_identity_reviews_overdue") == 0
     assert sample(text, "homereach_countersignatures_lapsed") == 0
@@ -236,6 +237,25 @@ def test_a_pending_identity_review_older_than_a_day_is_counted_and_a_decided_one
     assert sample(text, "homereach_sli_measured", sli="identity_review_overdue") == 1
 
 
+def _inbound(id_: str, status: str, age: timedelta) -> M.InboundEvent:
+    return M.InboundEvent(id=id_, tenant_id="t1", source_system="src", source_ref=id_, source_version=1,
+                          event_type="referral.created", payload_hash="ab" * 32, payload={"rejected_keys": ["x"]},
+                          status=status, reason="held", cursor="1", received_at=NOW - age)
+
+
+def test_a_quarantined_inbound_event_older_than_a_day_is_counted_and_a_fresh_one_is_not(env):
+    booked_appointment(env)
+    with env.session() as s:
+        s.add(_inbound("in-old", "quarantined", timedelta(hours=25)))
+        s.add(_inbound("in-day", "quarantined", timedelta(hours=24)))  # exactly a day is still inside the step
+        s.add(_inbound("in-new", "quarantined", timedelta(hours=2)))
+        s.add(_inbound("in-applied", "applied", timedelta(days=3)))
+        s.commit()
+    text = scrape(env)
+    assert sample(text, "homereach_inbound_quarantined_overdue") == 1
+    assert sample(text, "homereach_sli_measured", sli="inbound_quarantine_overdue") == 1
+
+
 def test_a_sign_off_that_lapses_without_a_countersignature_is_counted(env):
     booked_appointment(env)
     digest = "a" * 64
@@ -283,6 +303,8 @@ def test_a_database_failure_leaves_gauges_absent_not_zero(env):
     assert sample(text, "homereach_sli_measured", sli="outbox_dead") == 0
     assert sample(text, "homereach_sli_measured", sli="identity_review_overdue") == 0
     assert sample(text, "homereach_identity_reviews_overdue") is None
+    assert sample(text, "homereach_sli_measured", sli="inbound_quarantine_overdue") == 0
+    assert sample(text, "homereach_inbound_quarantined_overdue") is None
     assert sample(text, "homereach_sli_measured", sli="countersign_lapsed") == 0
     assert sample(text, "homereach_countersignatures_lapsed") is None
     assert sample(text, "homereach_outbox_events", status="dead") is None
