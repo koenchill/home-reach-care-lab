@@ -45,6 +45,7 @@ import type {
   AccessMatrix,
   AuditPage,
   Slots,
+  Proposals,
   SubjectState,
   SupportScore,
   Workspace,
@@ -67,6 +68,7 @@ export const ENDPOINTS = {
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
+  proposals: { method: "post", path: "/api/v1/schedule-proposals" },
   book: { method: "post", path: "/api/v1/appointments" },
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
   degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
@@ -219,6 +221,8 @@ export function createClient(opts: ClientOptions) {
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
     closeReferral: (id: string, body: CloseIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralClose.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
+    /** Issues proposals for this referral. A proposal is not a reservation and not a confirmed visit. This does not book. */
+    issueProposals: (referralId: string) => request<Proposals>("post", ENDPOINTS.proposals.path, { referral_id: referralId }),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
     /** The outbox job created for a booking. `done` means the job finished, not that the visit is confirmed. */

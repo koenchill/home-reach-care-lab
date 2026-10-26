@@ -244,6 +244,22 @@ export interface Slots {
   explanation: string[];
 }
 
+/** What `POST /schedule-proposals` returns. A proposal is not a reservation and booking does not use `proposal_id`. */
+export interface ProposalSlot extends Slot {
+  proposal_id: string;
+  expected_referral_version: number;
+}
+
+export interface Proposals {
+  referral_id: string;
+  referral_version: number;
+  label: string;
+  ready: boolean;
+  slots: ProposalSlot[];
+  blocked_reasons: string[];
+  explanation: string[];
+}
+
 export interface BookResult {
   appointment: { id: string; state: string; display_state: string };
   message: string;
