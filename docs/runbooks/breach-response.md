@@ -7,7 +7,7 @@ This runbook does not decide that any event is a breach, and the service does no
 ## Detect
 
 Signals available in this repo: audit chain verification failure, unexpected rows in `access_disclosure_log`
-(`GET /api/v1/patients/{patient_ref}/disclosures`), repeated `authorization_denied` or `forbidden_field` problem codes,
+(`GET /api/v1/patients/{patient_ref}/disclosures`, or the staff page `#/disclosures`), repeated `authorization_denied` or `forbidden_field` problem codes,
 redaction-test failures in CI, secrets scan failure in `repo-hygiene`.
 
 ## Contain (first hour)

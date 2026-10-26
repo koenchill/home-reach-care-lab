@@ -21,7 +21,11 @@ from sqlalchemy import func, select
 
 from homereach.audit import fullpass
 from homereach.audit.chain import Checkpoint
-from homereach.integration.reports import overdue_identity_reviews
+from homereach.integration.reports import (
+    overdue_identity_reviews,
+    overdue_quarantined_events,
+    referrals_past_sla,
+)
 from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence.access import lapsed_countersignatures, overdue_confirmations, overdue_reviews
@@ -95,7 +99,10 @@ class Measurements:
         m.suspension_unconfirmed.clear()
         m.countersign_lapsed.clear()
         m.identity_reviews_overdue.clear()
+        m.quarantine_overdue.clear()
+        m.referrals_past_sla.clear()
         out = {"queue_lag": False, "outbox_dead": False, "unreconciled_reservations": False, "identity_review_overdue": False,
+               "inbound_quarantine_overdue": False, "referral_past_sla": False,
                "source_freshness_p95": False, "break_glass_review_overdue": False, "missed_checkout_alerts": False,
                "suspension_unconfirmed_overdue": False, "countersign_lapsed": False}
         try:
@@ -106,6 +113,8 @@ class Measurements:
             unreconciled = 0
             reviews_overdue = 0
             identity_overdue = 0
+            quarantine_overdue = 0
+            past_sla = 0
             unconfirmed = 0
             lapsed = 0
             safety_overdue = 0
@@ -124,6 +133,8 @@ class Measurements:
                         M.Appointment.updated_at < now - UNRECONCILED_AFTER)).scalar_one()
                     reviews_overdue += overdue_reviews(s, tenant, now)
                     identity_overdue += overdue_identity_reviews(s, tenant, now)
+                    quarantine_overdue += overdue_quarantined_events(s, tenant, now)
+                    past_sla += referrals_past_sla(s, tenant, now)
                     unconfirmed += overdue_confirmations(s, tenant, now)
                     lapsed += lapsed_countersignatures(s, tenant, now)
                     safety_overdue += overdue_alerts(s, tenant, now)
@@ -138,11 +149,14 @@ class Measurements:
         m.unreconciled.set(unreconciled)
         m.break_glass_overdue.set(reviews_overdue)
         m.identity_reviews_overdue.set(identity_overdue)
+        m.quarantine_overdue.set(quarantine_overdue)
+        m.referrals_past_sla.set(past_sla)
         m.suspension_unconfirmed.set(unconfirmed)
         m.countersign_lapsed.set(lapsed)
         m.safety_overdue.set(safety_overdue)
         out["queue_lag"] = out["outbox_dead"] = out["unreconciled_reservations"] = out["break_glass_review_overdue"] = out["missed_checkout_alerts"] = True
-        out["identity_review_overdue"] = out["suspension_unconfirmed_overdue"] = out["countersign_lapsed"] = True
+        out["identity_review_overdue"] = out["inbound_quarantine_overdue"] = out["referral_past_sla"] = True
+        out["suspension_unconfirmed_overdue"] = out["countersign_lapsed"] = True
         if stalest is not None:  # with no ingest source configured there is nothing to be fresh or stale
             m.source_age.set(max(0.0, (now - _aware(stalest)).total_seconds()))
             out["source_freshness_p95"] = True

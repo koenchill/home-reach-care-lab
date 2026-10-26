@@ -240,6 +240,12 @@ class AppMetrics:
         self.identity_reviews_overdue = r.gauge(
             "homereach_identity_reviews_overdue",
             "Identity reviews still pending more than 24 hours after they opened (all tenants). A working reading of the daily step, not a legal deadline.")
+        self.referrals_past_sla = r.gauge(
+            "homereach_referrals_past_sla",
+            "Referrals that have reached the timer for their current state (all tenants). The same set the workspace lists as stale_holds. The timers already exist; this does not add one.")
+        self.quarantine_overdue = r.gauge(
+            "homereach_inbound_quarantined_overdue",
+            "Quarantined inbound events older than 24 hours (all tenants). A working reading of the daily step, not a legal deadline. Nothing is retried or edited.")
         self.source_age = r.gauge("homereach_source_age_seconds",
                                   "Age of the least recently updated ingest cursor (all tenants and sources); the worst case, stricter than p95.")
         self.psi_max = r.gauge("homereach_model_input_psi_max", "Largest PSI over the model's input features and score, recent vs baseline.")

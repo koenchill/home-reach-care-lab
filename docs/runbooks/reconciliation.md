@@ -10,14 +10,18 @@ Status: **draft, unapproved.** Owner: reconciliation owner (named by operations;
 
 ## Daily
 
-1. `GET /api/v1/reconciliation/report`: compare counts with the source owner's counts. A mismatch is a finding, not a rounding issue.
-2. `GET /api/v1/identity-reviews`: decide each pending review with a rationale (`POST /api/v1/identity-reviews/{id}/decision`).
+1. The staff page `#/reconciliation`, or `GET /api/v1/reconciliation/report`: compare counts with the source owner's counts. A mismatch is a finding, not a rounding issue. The page is read-only. It does not resolve an appointment or edit an event.
+2. Pending identity reviews: the staff page `#/identity-reviews`, or `GET /api/v1/identity-reviews`. Decide each one with a rationale
+   (`POST /api/v1/identity-reviews/{id}/decision`, or the form on that page). Link only with evidence the records are the same person.
+   An identifier conflict cannot be marked distinct. The page does not show identifiers.
    A review still pending 24 hours after it opened raises `IdentityReviewOverdue` (a ticket). Twenty-four hours is the working
-   reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it. There is no screen for the
-   queue yet; this is the API.
+   reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it.
 3. List appointments in `pending` or `unresolved`. For each, ask the source system and record the outcome
    (`POST /api/v1/appointments/{id}/resolve`). Never retry a timed-out write without its original idempotency key.
 4. Quarantined inbound events (same version, different content): the source owner explains; do not edit stored events.
+   An event still quarantined 24 hours after it arrived raises `InboundQuarantineOverdue` (a ticket). Twenty-four hours is the working
+   reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it. The ticket does not retry the
+   event and does not change the stored row. An event still inside the day is not counted.
 
 ## When counts still do not match
 

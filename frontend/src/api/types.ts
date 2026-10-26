@@ -6,6 +6,70 @@ import type { components } from "./schema";
 export type BookRequest = components["schemas"]["BookIn"];
 export type BreakGlassRequest = components["schemas"]["BreakGlassIn"];
 export type ReviewRequest = components["schemas"]["ReviewIn"];
+export type IdentityDecision = components["schemas"]["IdentityDecisionIn"];
+export type LegalHoldIn = components["schemas"]["LegalHoldIn"];
+export type LegalHoldReleaseIn = components["schemas"]["LegalHoldReleaseIn"];
+
+export interface LegalHold {
+  id: string;
+  scope_kind: string;
+  scope_ref: string | null;
+  matter_ref: string;
+  placed_by: string;
+  placed_at: string;
+  active: boolean;
+  released_by: string | null;
+  released_at: string | null;
+  release_ref: string | null;
+}
+
+export interface LegalHoldPage {
+  items: LegalHold[];
+  next_cursor: string | null;
+}
+
+export interface IdentityReviewItem {
+  id: string;
+  referral_id: string;
+  reason: string;
+  status: string;
+  created_at: string;
+  guidance: string;
+}
+
+export interface IdentityReviewPage {
+  items: IdentityReviewItem[];
+  next_cursor: string | null;
+}
+
+export interface ReconciliationReport {
+  as_of: string;
+  inbound_events_by_status: Record<string, number>;
+  inbound_denominator: number;
+  referral_discrepancies: {
+    created_at_source_missing_locally: string[];
+    local_without_source_event: string[];
+  };
+  outbox_by_status: Record<string, number>;
+  dead_letter_count: number;
+  appointments_by_state: Record<string, number>;
+  unresolved: { appointment_id: string; age_hours: number; sla_breached: boolean; latest_finding: string | null }[];
+  identity_reviews_pending: number;
+  note: string;
+}
+
+export interface DisclosureItem {
+  disclosed_to: string;
+  purpose: string;
+  at: string;
+  by: string;
+}
+
+export interface DisclosurePage {
+  patient_ref: string;
+  items: DisclosureItem[];
+  next_cursor: string | null;
+}
 
 export interface QueueItem {
   id: string;

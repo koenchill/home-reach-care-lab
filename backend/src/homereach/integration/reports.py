@@ -6,9 +6,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from homereach.domain.readiness import STATE_SLA
 from homereach.persistence.models import (
     Appointment,
     IdentityReview,
@@ -21,6 +22,8 @@ from homereach.persistence.models import (
 UNRESOLVED_SLA = timedelta(days=2)  # matches the appointment `raise_exception` SLA in the transition matrix
 # Working reading of "decide each pending review" in the daily reconciliation runbook. Not a legal deadline, and not reviewed.
 IDENTITY_REVIEW_OVERDUE = timedelta(hours=24)
+# Working reading of the daily look at quarantined inbound events. Not a legal deadline, and not reviewed.
+QUARANTINE_OVERDUE = timedelta(hours=24)
 
 
 def overdue_identity_reviews(session: Session, tenant_id: str, now: datetime) -> int:
@@ -28,6 +31,28 @@ def overdue_identity_reviews(session: Session, tenant_id: str, now: datetime) ->
     return int(session.execute(select(func.count()).select_from(IdentityReview).where(
         IdentityReview.tenant_id == tenant_id, IdentityReview.status == "pending",
         IdentityReview.created_at < now - IDENTITY_REVIEW_OVERDUE)).scalar_one())
+
+
+def referrals_past_sla(session: Session, tenant_id: str, now: datetime) -> int:
+    """Referrals whose state has a timer and have reached it.
+
+    The boundary matches the workspace summary field `stale_holds`: the moment the timer is reached counts. A state with no
+    timer, including closed and completed, is not counted. The timers are the existing ones in `STATE_SLA`, not a new rule.
+    """
+    due = or_(*(and_(Referral.state == state, Referral.state_entered_at <= now - limit) for state, limit in STATE_SLA.items()))
+    return int(session.execute(select(func.count()).select_from(Referral).where(
+        Referral.tenant_id == tenant_id, due)).scalar_one())
+
+
+def overdue_quarantined_events(session: Session, tenant_id: str, now: datetime) -> int:
+    """Quarantined inbound events older than the working daily step.
+
+    An event that was applied, superseded or a duplicate is not counted. One still inside the day is not counted: the source
+    owner may still be looking. Nothing here retries the event or edits the stored row.
+    """
+    return int(session.execute(select(func.count()).select_from(InboundEvent).where(
+        InboundEvent.tenant_id == tenant_id, InboundEvent.status == "quarantined",
+        InboundEvent.received_at < now - QUARANTINE_OVERDUE)).scalar_one())
 
 
 def _counts(session: Session, col, *where) -> dict[str, int]:
