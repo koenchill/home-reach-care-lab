@@ -30,6 +30,7 @@ import type {
   ReferralDetail,
   HoldIn,
   ResumeIn,
+  FlagReviewIn,
   ReviewRequest,
   VerificationIn,
   DegradedModes,
@@ -49,6 +50,7 @@ export const ENDPOINTS = {
   verification: { method: "post", path: "/api/v1/referrals/{referral_id}/verifications" },
   referralHold: { method: "post", path: "/api/v1/referrals/{referral_id}/holds" },
   referralResume: { method: "post", path: "/api/v1/referrals/{referral_id}/resume" },
+  clinicalReview: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-review" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
@@ -174,6 +176,8 @@ export function createClient(opts: ClientOptions) {
     placeReferralHold: (id: string, body: HoldIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralHold.path, id), body),
     /** Lifts a scheduling hold. The service returns the referral to validation pending, not to ready. */
     resumeReferral: (id: string, body: ResumeIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralResume.path, id), body),
+    /** Asks for clinical review. The service accepts this only from validation pending or ready. */
+    flagClinicalReview: (id: string, body: FlagReviewIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalReview.path, id), body),
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */

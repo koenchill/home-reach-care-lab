@@ -61,6 +61,8 @@ RULES: dict[str, Rule] = {
         _r("referral.hold", _STAFF | {R.CLINICAL_REVIEWER}, _TC, "phi"),
         _r("referral.resume", _STAFF | {R.CLINICAL_REVIEWER}, _TC, "phi",
            description="lifts a scheduling hold; the referral returns to validation pending, not to ready"),
+        _r("referral.flag_review", _STAFF | {R.CLINICAL_REVIEWER}, _TC, "phi",
+           description="asks for clinical review from validation pending or ready; a score cannot create the flag"),
         _r("referral.clinical_clear", {R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True),
         _r("slots.read", _STAFF, _TC, "phi"),
         _r("proposal.create", _STAFF, _TC, "phi"),

@@ -780,6 +780,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/referrals/{referral_id}/clinical-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Flag Clinical Review */
+        post: operations["flag_clinical_review_api_v1_referrals__referral_id__clinical_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/referrals/{referral_id}/close": {
         parameters: {
             query?: never;
@@ -1328,6 +1345,15 @@ export interface components {
             primary_metric: string;
             /** Title */
             title: string;
+        };
+        /** FlagReviewIn */
+        FlagReviewIn: {
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /** Trigger */
+            trigger: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3019,6 +3045,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ClinicalClearIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    flag_clinical_review_api_v1_referrals__referral_id__clinical_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagReviewIn"];
             };
         };
         responses: {

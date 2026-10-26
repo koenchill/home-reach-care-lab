@@ -136,6 +136,17 @@ def test_resume_lifts_a_scheduling_hold_back_to_validation_pending(env):
     assert r.json()["hold_reason"] is None
 
 
+def test_flag_clinical_review_from_ready(env):
+    body = {"trigger": "order needs a clinician", "rationale": "the order is outside the usual service", "expected_version": 1}
+    held = env.call("POST", "/referrals/S-107/clinical-review", json=body)
+    assert held.status_code == 409 and held.json()["error"]["code"] == "illegal_transition"
+    assert env.call("POST", "/referrals/S-101/clinical-review", "ops", json=body).status_code == 403
+    stale = env.call("POST", "/referrals/S-101/clinical-review", json={**body, "expected_version": 9})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    r = env.call("POST", "/referrals/S-101/clinical-review", json=body)
+    assert r.status_code == 200 and r.json()["state"] == "needs_clinical_review"
+
+
 def test_clinical_clearance_only_by_clinical_reviewer(env):
     body = {"disposition": "cleared", "reviewer_id": "rev-1", "evidence_ref": "doc-1", "rationale": "reviewed order",
             "expected_version": 1}
