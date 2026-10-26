@@ -194,6 +194,23 @@ export interface AccessMatrix {
   rules: AccessRule[];
 }
 
+/** One row of `GET /audit`. Details, hashes and key ids are not on this response. */
+export interface AuditRow {
+  seq: number;
+  ts: string;
+  kind: string;
+  actor: string;
+  action: string;
+  object: string | null;
+  purpose: string;
+  result: string;
+}
+
+export interface AuditPage {
+  items: AuditRow[];
+  next_cursor: string | null;
+}
+
 /** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
 export interface AppointmentView {
   id: string;

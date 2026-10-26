@@ -43,6 +43,7 @@ import type {
   ExperimentView,
   ExperimentReport,
   AccessMatrix,
+  AuditPage,
   Slots,
   SubjectState,
   SupportScore,
@@ -62,6 +63,7 @@ export const ENDPOINTS = {
   experiment: { method: "get", path: "/api/v1/experiments/{experiment_id}" },
   experimentReport: { method: "get", path: "/api/v1/experiments/{experiment_id}/report" },
   accessMatrix: { method: "get", path: "/api/v1/access/matrix" },
+  audit: { method: "get", path: "/api/v1/audit" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
@@ -205,6 +207,13 @@ export function createClient(opts: ClientOptions) {
     experimentReport: (id: string) => request<ExperimentReport>("get", fillWith(ENDPOINTS.experimentReport.path, "experiment_id", id)),
     /** The authorization rules. This does not change anyone's access. */
     accessMatrix: () => request<AccessMatrix>("get", ENDPOINTS.accessMatrix.path),
+    /** One page of the audit chain, oldest first. Details are not in the response. */
+    audit: (cursor?: string) => {
+      const q = new URLSearchParams();
+      if (cursor) q.set("cursor", cursor);
+      const qs = q.toString();
+      return request<AuditPage>("get", qs ? `${ENDPOINTS.audit.path}?${qs}` : ENDPOINTS.audit.path);
+    },
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */

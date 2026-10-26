@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can read the audit chain** (ID-4). `#/audit` shows this organization's chain, oldest first: sequence, time, kind, actor, action, object, purpose and result. A record's details are not shown. Reading does not change the chain. The list is complete only when there is no further page. **No migration.** Who holds the privacy-officer role is still unnamed (H0.3).
 - **Staff can read the access matrix** (ID-4). `#/access-matrix` shows the rules the service uses, including that the default is to refuse. The page does not change anyone's access. **No migration.** Who holds the privacy-officer role is still unnamed (H0.3).
 - **Staff can read one experiment and its assignment counts** (GOV-8). `#/experiment` looks up an id the service already uses and can show the assignment and delivery counts. It does not start or stop the experiment, assign anyone, or record an intervention. Outcomes are not in the report. An approval reference on the record is not an ethics determination by this page. **No API change, no migration.** H6.1 and H6.2 stay open.
 - **Staff can calculate a sample size per arm** (GOV-8). `#/power` sends a baseline rate, a smallest change, an alpha and a power to the existing calculation. It does not create an experiment and it does not start one. It is not an ethics determination. **No API change, no migration.** H6.1 and H6.2 stay open.
