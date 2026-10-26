@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicy } from "./csp";
+import { PERMISSIONS_POLICY, contentSecurityPolicy } from "./csp";
 
 const IDP = {
   VITE_OIDC_TOKEN_URL: "https://login.example.org/oauth/token",
@@ -28,6 +28,12 @@ describe("staff page content security policy", () => {
     expect(policy).not.toContain("http://idp.example.org");
     expect(policy).not.toContain("authorize");
     expect(policy).not.toContain("frame-ancestors");
+  });
+
+  it("disables camera, microphone and location, matching the API header", () => {
+    expect(PERMISSIONS_POLICY).toBe("geolocation=(), camera=(), microphone=()");
+    expect(PERMISSIONS_POLICY).not.toContain('"');
+    expect(PERMISSIONS_POLICY).not.toContain("*");
   });
 
   it("allows a localhost provider for a local drill, once", () => {
