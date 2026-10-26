@@ -38,6 +38,8 @@ import type {
   EvaluationReport,
   ModelMonitoring,
   ReferralList,
+  PowerIn,
+  PowerResult,
   Slots,
   SubjectState,
   SupportScore,
@@ -53,6 +55,7 @@ export const ENDPOINTS = {
   referralResume: { method: "post", path: "/api/v1/referrals/{referral_id}/resume" },
   clinicalReview: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-review" },
   referrals: { method: "get", path: "/api/v1/referrals" },
+  power: { method: "post", path: "/api/v1/experiments/power-calculation" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
@@ -188,6 +191,8 @@ export function createClient(opts: ClientOptions) {
       const qs = q.toString();
       return request<ReferralList>("get", qs ? `${ENDPOINTS.referrals.path}?${qs}` : ENDPOINTS.referrals.path);
     },
+    /** Sample size per arm. This does not create an experiment and it does not start one. */
+    powerCalculation: (body: PowerIn) => request<PowerResult>("post", ENDPOINTS.power.path, body),
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */

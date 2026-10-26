@@ -130,6 +130,21 @@ export interface ReferralList {
   next_cursor: string | null;
 }
 
+export type PowerIn = components["schemas"]["PowerIn"];
+
+/** What `POST /experiments/power-calculation` returns. It does not create an experiment. */
+export interface PowerResult {
+  required_per_arm: number;
+  assumptions: {
+    baseline_rate: number;
+    min_detectable_effect: number;
+    alpha: number;
+    power: number;
+    test: string;
+    equal_allocation: boolean;
+  };
+}
+
 /** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
 export interface AppointmentView {
   id: string;
