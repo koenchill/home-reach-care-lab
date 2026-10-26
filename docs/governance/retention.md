@@ -40,9 +40,9 @@ Built and tested, with a command line entry (`python -m homereach.retention`; dr
   carries counts and reasons only, never identifiers.
 - **Never purged by the job:** the audit chain, the access/disclosure log, the score display log, and referrals that have
   experiment assignments or interventions.
-- **Legal holds** (privacy officer only): `POST /api/v1/legal-holds` places a hold for the whole tenant, one patient, or one
-  referral, with an opaque matter reference (no free text or identifiers). `POST /api/v1/legal-holds/{id}/release` needs a release
-  reference. Holds are never deleted. An active hold always wins, and the job reports how many records it kept and why.
+- **Legal holds** (privacy officer only): the staff page `#/legal-holds`, or `POST /api/v1/legal-holds`, places a hold for the whole tenant, one patient, or one
+  referral, with an opaque matter reference (no free text or identifiers). Releasing it (`POST /api/v1/legal-holds/{id}/release`, or the form on that page) needs a release
+  reference. Holds are never deleted. An active hold always wins, and the job reports how many records it kept and why. The page shows what the API returns and does not show the rationale again.
 - **Closed referral purge** removes the referral, its appointments, verifications, identity reviews, reconciliation findings,
   score instances, state history, and the source events for its source reference. Patient identity tokens are removed only if the
   patient has no other referral and no hold. A referral with an active appointment is kept.

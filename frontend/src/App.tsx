@@ -8,6 +8,7 @@ import { AccessReview } from "./pages/AccessReview";
 import { Downtime } from "./pages/Downtime";
 import { EmergencyAccess } from "./pages/EmergencyAccess";
 import { IdentityReviews } from "./pages/IdentityReviews";
+import { LegalHolds } from "./pages/LegalHolds";
 import { MyVisits } from "./pages/MyVisits";
 import { ReferralDetail } from "./pages/ReferralDetail";
 import { SafetyAlerts } from "./pages/SafetyAlerts";
@@ -41,6 +42,7 @@ export function App() {
   else if (hash === "#/visits") page = <MyVisits />;
   else if (hash === "#/safety") page = <SafetyAlerts />;
   else if (hash === "#/identity-reviews") page = <IdentityReviews />;
+  else if (hash === "#/legal-holds") page = <LegalHolds />;
   else page = <Workspace />;
 
   return (
@@ -58,7 +60,7 @@ export function App() {
           <span className="brand">{t("app.title")}</span>
           {signedIn && (
             <nav aria-label={t("app.nav.label")}>
-              <a href="#/">{t("nav.workspace")}</a> <a href="#/identity-reviews">{t("nav.identity")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/safety">{t("nav.safety")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a>{" "}
+              <a href="#/">{t("nav.workspace")}</a> <a href="#/identity-reviews">{t("nav.identity")}</a> <a href="#/legal-holds">{t("nav.legalHolds")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/safety">{t("nav.safety")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a>{" "}
               <a href="#/emergency-access">{t("nav.emergency")}</a>{" "}
               <button type="button" onClick={signOut}>
                 {t("nav.signOut")}

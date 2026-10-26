@@ -15,6 +15,10 @@ import type {
   SyncResponse,
   IdentityDecision,
   IdentityReviewPage,
+  LegalHold,
+  LegalHoldIn,
+  LegalHoldPage,
+  LegalHoldReleaseIn,
   ReferralDetail,
   ReviewRequest,
   Slots,
@@ -43,6 +47,9 @@ export const ENDPOINTS = {
   breakGlass: { method: "post", path: "/api/v1/access/break-glass" },
   endBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/end" },
   reviewBreakGlass: { method: "post", path: "/api/v1/access/break-glass/{grant_id}/review" },
+  legalHolds: { method: "get", path: "/api/v1/legal-holds" },
+  legalHoldPlace: { method: "post", path: "/api/v1/legal-holds" },
+  legalHoldRelease: { method: "post", path: "/api/v1/legal-holds/{hold_id}/release" },
   identityReviews: { method: "get", path: "/api/v1/identity-reviews" },
   identityDecision: { method: "post", path: "/api/v1/identity-reviews/{review_id}/decision" },
   safetyAlerts: { method: "get", path: "/api/v1/safety/alerts" },
@@ -163,6 +170,17 @@ export function createClient(opts: ClientOptions) {
     endBreakGlass: (grantId: string) => request<BreakGlassGrant>("post", fillWith(ENDPOINTS.endBreakGlass.path, "grant_id", grantId)),
     reviewBreakGlass: (grantId: string, body: ReviewRequest) =>
       request<BreakGlassGrant>("post", fillWith(ENDPOINTS.reviewBreakGlass.path, "grant_id", grantId), body),
+    /** Active holds by default. Pass `activeOnly` false to include released ones, which are never deleted. */
+    legalHolds: (cursor?: string, activeOnly = true) => {
+      const q = new URLSearchParams();
+      if (!activeOnly) q.set("active_only", "false");
+      if (cursor) q.set("cursor", cursor);
+      const qs = q.toString();
+      return request<LegalHoldPage>("get", qs ? `${ENDPOINTS.legalHolds.path}?${qs}` : ENDPOINTS.legalHolds.path);
+    },
+    placeLegalHold: (body: LegalHoldIn) => request<LegalHold>("post", ENDPOINTS.legalHoldPlace.path, body),
+    releaseLegalHold: (id: string, body: LegalHoldReleaseIn) =>
+      request<LegalHold>("post", fillWith(ENDPOINTS.legalHoldRelease.path, "hold_id", id), body),
     /** One page of pending identity reviews, oldest first. Pass the previous page's `next_cursor` for the next one. */
     identityReviews: (cursor?: string) =>
       request<IdentityReviewPage>("get", cursor ? `${ENDPOINTS.identityReviews.path}?cursor=${encodeURIComponent(cursor)}` : ENDPOINTS.identityReviews.path),
