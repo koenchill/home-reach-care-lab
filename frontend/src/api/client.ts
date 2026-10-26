@@ -1,8 +1,11 @@
 import type {
   AccessReport,
   Attestation,
+  AppointmentView,
   BookRequest,
   BookResult,
+  CancelIn,
+  CancelResult,
   BreakGlassGrant,
   BreakGlassRequest,
   ClinicalClearIn,
@@ -43,6 +46,8 @@ export const ENDPOINTS = {
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   book: { method: "post", path: "/api/v1/appointments" },
+  appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
+  appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
@@ -162,6 +167,11 @@ export function createClient(opts: ClientOptions) {
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
+    /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
+    appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
+    /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */
+    cancelAppointment: (id: string, body: CancelIn, idempotencyKey: string) =>
+      request<CancelResult>("post", fillWith(ENDPOINTS.appointmentCancel.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
     accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),

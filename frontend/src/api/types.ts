@@ -110,6 +110,24 @@ export type VerificationIn = components["schemas"]["VerificationIn"];
 export type HoldIn = components["schemas"]["HoldIn"];
 export type ClinicalClearIn = components["schemas"]["ClinicalClearIn"];
 export type CloseIn = components["schemas"]["CloseIn"];
+export type CancelIn = components["schemas"]["CancelIn"];
+
+/** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
+export interface AppointmentView {
+  id: string;
+  referral_id: string;
+  clinician_id: string;
+  start: string;
+  state: string;
+  display_state: string;
+  version: number;
+}
+
+/** What `POST /appointments/{id}/cancel` returns. `message` is the service's reply, including when capacity is released. */
+export interface CancelResult {
+  appointment: AppointmentView;
+  message: string;
+}
 
 export interface Slot {
   clinician_id: string;
