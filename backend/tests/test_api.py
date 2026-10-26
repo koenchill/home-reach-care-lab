@@ -123,6 +123,19 @@ def test_expiring_input_blocks_booking_and_returns_to_validation(env):
     assert env.call("GET", "/referrals/S-101").json()["state"] == "validation_pending"
 
 
+def test_resume_lifts_a_scheduling_hold_back_to_validation_pending(env):
+    body = {"resume_reason": "callback received", "rationale": "the household is ready to schedule", "expected_version": 1}
+    wrong_state = env.call("POST", "/referrals/S-101/resume", json=body)
+    assert wrong_state.status_code == 409 and wrong_state.json()["error"]["code"] == "illegal_transition"
+    assert env.call("POST", "/referrals/S-107/resume", "ops", json=body).status_code == 403
+    stale = env.call("POST", "/referrals/S-107/resume", json={**body, "expected_version": 9})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    r = env.call("POST", "/referrals/S-107/resume", json=body)
+    assert r.status_code == 200
+    assert r.json()["state"] == "validation_pending"
+    assert r.json()["hold_reason"] is None
+
+
 def test_clinical_clearance_only_by_clinical_reviewer(env):
     body = {"disposition": "cleared", "reviewer_id": "rev-1", "evidence_ref": "doc-1", "rationale": "reviewed order",
             "expected_version": 1}
