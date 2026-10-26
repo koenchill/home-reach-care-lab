@@ -114,6 +114,22 @@ export type ClinicalClearIn = components["schemas"]["ClinicalClearIn"];
 export type CloseIn = components["schemas"]["CloseIn"];
 export type CancelIn = components["schemas"]["CancelIn"];
 
+/** One row of `GET /referrals`. The list view has no score. */
+export interface ReferralListItem {
+  id: string;
+  service: string;
+  state: string;
+  service_priority: number;
+  waiting_days: number;
+  next_action: string;
+  hold_reason: string | null;
+}
+
+export interface ReferralList {
+  items: ReferralListItem[];
+  next_cursor: string | null;
+}
+
 /** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
 export interface AppointmentView {
   id: string;

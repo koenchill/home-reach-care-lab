@@ -37,6 +37,7 @@ import type {
   RecoveryEpochView,
   EvaluationReport,
   ModelMonitoring,
+  ReferralList,
   Slots,
   SubjectState,
   SupportScore,
@@ -51,6 +52,7 @@ export const ENDPOINTS = {
   referralHold: { method: "post", path: "/api/v1/referrals/{referral_id}/holds" },
   referralResume: { method: "post", path: "/api/v1/referrals/{referral_id}/resume" },
   clinicalReview: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-review" },
+  referrals: { method: "get", path: "/api/v1/referrals" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
@@ -178,6 +180,14 @@ export function createClient(opts: ClientOptions) {
     resumeReferral: (id: string, body: ResumeIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralResume.path, id), body),
     /** Asks for clinical review. The service accepts this only from validation pending or ready. */
     flagClinicalReview: (id: string, body: FlagReviewIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalReview.path, id), body),
+    /** One page of referrals. Omit `state` for every state. The list never includes a score. */
+    referrals: (state?: string, cursor?: string) => {
+      const q = new URLSearchParams();
+      if (state) q.set("state", state);
+      if (cursor) q.set("cursor", cursor);
+      const qs = q.toString();
+      return request<ReferralList>("get", qs ? `${ENDPOINTS.referrals.path}?${qs}` : ENDPOINTS.referrals.path);
+    },
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
