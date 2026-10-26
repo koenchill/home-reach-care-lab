@@ -78,7 +78,9 @@ describe("access review", () => {
     expect(await screen.findByText(/The window is 1 to 366 days/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Download this report" }));
     expect(created).toHaveLength(1);
-    expect(JSON.parse(await created[0].text()).digest).toBe(DIGEST);
+    const file = created[0];
+    if (!file) throw new Error("no download");
+    expect(JSON.parse(await file.text()).digest).toBe(DIGEST);
     await user.clear(screen.getByLabelText(/Days in this report/));
     await user.type(screen.getByLabelText(/Days in this report/), "30");
     await user.click(screen.getByRole("button", { name: "Show this window" }));
