@@ -36,7 +36,9 @@ function reviewText(g: BreakGlassGrant): string {
 export function AccessReview() {
   const { client } = useSession();
   const online = useOnline();
-  const [report, reload] = useLoad(() => client.accessReport(), "access-report");
+  const [draftDays, setDraftDays] = useState("90");
+  const [days, setDays] = useState(90);
+  const [report, reload] = useLoad(() => client.accessReport(days), `access-report:${days}`);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [suspending, setSuspending] = useState<string | null>(null);
@@ -72,7 +74,45 @@ export function AccessReview() {
       </p>
       <h1 id="access-h">{t("access.title")}</h1>
       <p>{t("access.help")}</p>
+      <p>{t("access.windowHelp")}</p>
       {!online && <p role="status">{t("access.offline")}</p>}
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          const n = /^\d+$/.test(draftDays.trim()) ? Number(draftDays) : NaN;
+          if (!online || !Number.isInteger(n) || n < 1 || n > 366) return;
+          if (n === days) reload();
+          else setDays(n);
+        }}
+      >
+        <p>
+          <label>
+            {t("access.days")}{" "}
+            <input value={draftDays} onChange={(e) => setDraftDays(e.target.value)} inputMode="numeric" size={6} />
+          </label>
+        </p>
+        <button type="submit" disabled={!online || !/^\d+$/.test(draftDays.trim()) || Number(draftDays) < 1 || Number(draftDays) > 366}>
+          {t("access.showWindow")}
+        </button>
+      </form>
+      {report.status === "ok" && (
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              const blob = new Blob([JSON.stringify(report.data, null, 2)], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `access-review-${report.data.window_days}d.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            {t("access.download")}
+          </button>
+        </p>
+      )}
       {notice && <p role="status">{notice}</p>}
       {failure && <p role="alert">{failure}</p>}
       {report.status === "loading" && <Loading />}

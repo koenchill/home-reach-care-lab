@@ -63,6 +63,29 @@ describe("access review", () => {
     await expectNoA11yViolations();
   });
 
+  it("changes the window and downloads the report on the page", async () => {
+    const created: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
+      created.push(b as Blob);
+      return "blob:report";
+    });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const m = mockFetch({
+      [REPORT_URL]: { body: report() },
+      "GET /api/v1/access/review-report?since_days=30": { body: report({ window_days: 30, digest: "cd".repeat(32) }) },
+    });
+    const user = await signedInApp(m.fetch, "#/access");
+    expect(await screen.findByText(/The window is 1 to 366 days/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Download this report" }));
+    expect(created).toHaveLength(1);
+    expect(JSON.parse(await created[0].text()).digest).toBe(DIGEST);
+    await user.clear(screen.getByLabelText(/Days in this report/));
+    await user.type(screen.getByLabelText(/Days in this report/), "30");
+    await user.click(screen.getByRole("button", { name: "Show this window" }));
+    expect(await screen.findByText(/cdcdcdcdcdcd/)).toBeInTheDocument();
+    expect(m.calls.some((c) => c.url === "/api/v1/access/review-report?since_days=30")).toBe(true);
+  });
+
   it("only offers End on a running grant and Review on one that is over and unreviewed", async () => {
     const m = mockFetch({ [REPORT_URL]: { body: report() } });
     await signedInApp(m.fetch, "#/access");
