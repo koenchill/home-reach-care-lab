@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { BookResult, Slot } from "../api/types";
+import type { BookResult, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -74,6 +74,7 @@ export function ReferralDetail({ id }: { id: string }) {
           {ref.data.readiness.expired.length > 0 && <p>{t("detail.expired", { items: list(ref.data.readiness.expired) })}</p>}
         </>
       )}
+      <Verifications id={id} items={ref.status === "ok" ? (ref.data.verifications ?? NO_VERIFICATIONS) : null} online={online} onRecorded={reloadRef} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -117,5 +118,147 @@ export function ReferralDetail({ id }: { id: string }) {
 
       <SupportScorePanel referralId={id} online={online} />
     </section>
+  );
+}
+
+const VERIFICATION_KINDS = ["order", "eligibility", "agreement", "supporting_data", "authorization"] as const;
+const NO_VERIFICATIONS: VerificationRecord[] = [];
+
+function kindText(kind: string): string {
+  if (kind === "order") return t("verify.kind.order");
+  if (kind === "eligibility") return t("verify.kind.eligibility");
+  if (kind === "agreement") return t("verify.kind.agreement");
+  if (kind === "supporting_data") return t("verify.kind.supporting_data");
+  if (kind === "authorization") return t("verify.kind.authorization");
+  return t("verify.kind.other", { kind });
+}
+
+/** The value of a datetime-local control is this device's local time. Send it with a timezone so the API can store an instant. */
+function deviceIso(local: string): string | null {
+  if (!local) return null;
+  const parsed = new Date(local);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function Verifications({ id, items, online, onRecorded }: { id: string; items: VerificationRecord[] | null; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const [shown, setShown] = useState<VerificationRecord[]>([]);
+  const [kind, setKind] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [sourceRef, setSourceRef] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (items && items !== shown) setShown(items);
+
+  const from = deviceIso(effectiveFrom);
+  const expires = expiresAt === "" ? null : deviceIso(expiresAt);
+  const ready = kind !== "" && from !== null && sourceRef.trim() !== "" && rationale.trim() !== "" && (expiresAt === "" || expires !== null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || from === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    try {
+      await client.addVerification(id, {
+        kind,
+        effective_from: from,
+        ...(expires ? { expires_at: expires } : {}),
+        source_ref: sourceRef.trim(),
+        rationale: rationale.trim(),
+      });
+      setNotice(t("verify.recorded", { kind: kindText(kind) }));
+      setKind("");
+      setEffectiveFrom("");
+      setExpiresAt("");
+      setSourceRef("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("verify.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("verify.title")}</h2>
+      <p>{t("verify.help")}</p>
+      {!online && <p role="status">{t("verify.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {shown.length === 0 ? (
+        <p>{t("verify.none")}</p>
+      ) : (
+        <table>
+          <caption>{t("verify.caption")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("verify.col.kind")}</th>
+              <th scope="col">{t("verify.col.from")}</th>
+              <th scope="col">{t("verify.col.expires")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((v, i) => (
+              <tr key={`${v.kind}|${v.effective_from}|${i}`}>
+                <th scope="row">{kindText(v.kind)}</th>
+                <td>{formatDateTime(v.effective_from)}</td>
+                <td>{v.expires_at ? formatDateTime(v.expires_at) : t("verify.noExpiry")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("verify.legend")}</legend>
+          <p>
+            <label>
+              {t("verify.kind")}{" "}
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="">{t("verify.kind.choose")}</option>
+                {VERIFICATION_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {kindText(k)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("verify.from")} <input type="datetime-local" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("verify.expires")} <input type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("verify.source")}{" "}
+              <input value={sourceRef} onChange={(e) => setSourceRef(e.target.value)} maxLength={128} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("verify.rationale")}{" "}
+              <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("verify.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
   );
 }

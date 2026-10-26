@@ -91,12 +91,22 @@ export interface Workspace {
   as_of: string;
 }
 
+export interface VerificationRecord {
+  kind: string;
+  effective_from: string;
+  expires_at: string | null;
+}
+
 export interface ReferralDetail extends QueueItem {
   region: string;
   language: string;
   version: number;
   readiness: { ready: boolean; missing: string[]; expired: string[]; next_expiry: string | null };
+  /** Present on the detail read. Older fixtures omit it; the page treats that as none recorded. */
+  verifications?: VerificationRecord[];
 }
+
+export type VerificationIn = components["schemas"]["VerificationIn"];
 
 export interface Slot {
   clinician_id: string;
