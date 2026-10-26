@@ -176,6 +176,13 @@ export interface DegradedModes {
   modes: DegradedMode[];
 }
 
+export interface RecoveryEpochView {
+  epoch: number;
+  stored: number;
+  configured_floor: number;
+  behind: boolean;
+}
+
 export interface SupportScore {
   score_id: string;
   probability: number;
