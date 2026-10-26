@@ -91,11 +91,42 @@ export interface Workspace {
   as_of: string;
 }
 
+export interface VerificationRecord {
+  kind: string;
+  effective_from: string;
+  expires_at: string | null;
+}
+
 export interface ReferralDetail extends QueueItem {
   region: string;
   language: string;
   version: number;
   readiness: { ready: boolean; missing: string[]; expired: string[]; next_expiry: string | null };
+  /** Present on the detail read. Older fixtures omit it; the page treats that as none recorded. */
+  verifications?: VerificationRecord[];
+}
+
+export type VerificationIn = components["schemas"]["VerificationIn"];
+export type HoldIn = components["schemas"]["HoldIn"];
+export type ClinicalClearIn = components["schemas"]["ClinicalClearIn"];
+export type CloseIn = components["schemas"]["CloseIn"];
+export type CancelIn = components["schemas"]["CancelIn"];
+
+/** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
+export interface AppointmentView {
+  id: string;
+  referral_id: string;
+  clinician_id: string;
+  start: string;
+  state: string;
+  display_state: string;
+  version: number;
+}
+
+/** What `POST /appointments/{id}/cancel` returns. `message` is the service's reply, including when capacity is released. */
+export interface CancelResult {
+  appointment: AppointmentView;
+  message: string;
 }
 
 export interface Slot {

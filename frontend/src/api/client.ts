@@ -1,10 +1,15 @@
 import type {
   AccessReport,
   Attestation,
+  AppointmentView,
   BookRequest,
   BookResult,
+  CancelIn,
+  CancelResult,
   BreakGlassGrant,
   BreakGlassRequest,
+  ClinicalClearIn,
+  CloseIn,
   Downtime,
   DisclosurePage,
   LeaseGrant,
@@ -22,7 +27,9 @@ import type {
   LegalHoldReleaseIn,
   ReconciliationReport,
   ReferralDetail,
+  HoldIn,
   ReviewRequest,
+  VerificationIn,
   Slots,
   SubjectState,
   SupportScore,
@@ -33,8 +40,14 @@ import type {
 export const ENDPOINTS = {
   workspace: { method: "get", path: "/api/v1/workspace" },
   referral: { method: "get", path: "/api/v1/referrals/{referral_id}" },
+  verification: { method: "post", path: "/api/v1/referrals/{referral_id}/verifications" },
+  referralHold: { method: "post", path: "/api/v1/referrals/{referral_id}/holds" },
+  clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
+  referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   book: { method: "post", path: "/api/v1/appointments" },
+  appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
+  appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
@@ -143,9 +156,22 @@ export function createClient(opts: ClientOptions) {
     workspace: (cursor?: string) =>
       request<Workspace>("get", cursor ? `${ENDPOINTS.workspace.path}?cursor=${encodeURIComponent(cursor)}` : ENDPOINTS.workspace.path),
     referral: (id: string) => request<ReferralDetail>("get", fill(ENDPOINTS.referral.path, id)),
+    /** Records one verification. The service refuses an unknown kind and a closed referral. */
+    addVerification: (id: string, body: VerificationIn) => request<ReferralDetail>("post", fill(ENDPOINTS.verification.path, id), body),
+    /** A scheduling hold, not a legal hold. The service refuses a state that cannot be held. */
+    placeReferralHold: (id: string, body: HoldIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralHold.path, id), body),
+    /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
+    recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
+    /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
+    closeReferral: (id: string, body: CloseIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralClose.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
+    /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
+    appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
+    /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */
+    cancelAppointment: (id: string, body: CancelIn, idempotencyKey: string) =>
+      request<CancelResult>("post", fillWith(ENDPOINTS.appointmentCancel.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
     accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),
