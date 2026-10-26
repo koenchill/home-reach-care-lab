@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can list the appointments stored for a referral** (GOV-9). `GET /referrals/{id}/appointments` returns them in start order. A pending reservation is shown as reserved, not as a confirmed visit. The list does not show a score. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can record completed visit documentation** (GOV-9). `POST /visits/{id}/complete` records an encounter reference and authenticated evidence for an appointment that is documentation pending. The referral is left as it was. A coordinator cannot record it, and a clinician who is not assigned cannot record it. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can issue schedule proposals** (GOV-9). The referral page can ask for proposals. A proposal is not a reservation and not a confirmed visit, and issuing one does not book. **No API change, no migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can choose the access-review window and download that report** (ID-4). `#/access` asks for 1 to 366 days. The default stays 90 and does not add a query. A different window is the service's `since_days`, and it changes the digest. The download is the report on the page. It is not a notice. **No API change, no migration.** Who holds the privacy-officer role is still unnamed (H0.3).

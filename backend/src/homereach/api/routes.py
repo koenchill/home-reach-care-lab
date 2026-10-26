@@ -436,6 +436,18 @@ def clinical_clear(referral_id: str, body: ClinicalClearIn, ctx: CtxDep) -> dict
     return referral_view(ref, ctx.now, detail=True)
 
 
+@router.get("/referrals/{referral_id}/appointments")
+def list_referral_appointments(referral_id: str, ctx: CtxDep) -> dict:
+    """Appointments stored for this referral. A pending reservation is not a confirmed visit. No score."""
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.read", svc.referral_resource(ref), PM.TREATMENT)
+    rows = list(ctx.session.execute(
+        select(M.Appointment).where(M.Appointment.tenant_id == ctx.tenant, M.Appointment.referral_id == ref.id)
+        .order_by(M.Appointment.start, M.Appointment.id)
+    ).scalars())
+    return {"items": [appointment_view(a) for a in rows]}
+
+
 @router.get("/referrals/{referral_id}/slots")
 def get_slots(referral_id: str, ctx: CtxDep) -> dict:
     ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
