@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { BookResult, ClinicalClearIn, HoldIn, Slot, VerificationRecord } from "../api/types";
+import type { BookResult, ClinicalClearIn, CloseIn, HoldIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -77,6 +77,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <Verifications id={id} items={ref.status === "ok" ? (ref.data.verifications ?? NO_VERIFICATIONS) : null} online={online} onRecorded={reloadRef} />
       <SchedulingHold id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <ClinicalClearance id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
+      <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -414,6 +415,65 @@ function ClinicalClearance({ id, version, online, onRecorded }: { id: string; ve
           </p>
           <button type="submit" disabled={!online || busy || !ready}>
             {t("clear.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
+function CloseReferral({ id, version, online, onRecorded }: { id: string; version: number | null; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const [reason, setReason] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = version !== null && reason.trim() !== "" && rationale.trim() !== "";
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || version === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: CloseIn = { closure_reason: reason.trim(), rationale: rationale.trim(), expected_version: version };
+    try {
+      await client.closeReferral(id, body);
+      setNotice(t("close.recorded"));
+      setReason("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("close.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("close.title")}</h2>
+      <p>{t("close.help")}</p>
+      {!online && <p role="status">{t("close.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("close.legend")}</legend>
+          <p>
+            <label>
+              {t("close.reason")} <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} size={50} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("close.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("close.submit")}
           </button>
         </fieldset>
       </form>

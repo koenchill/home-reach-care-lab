@@ -6,6 +6,7 @@ import type {
   BreakGlassGrant,
   BreakGlassRequest,
   ClinicalClearIn,
+  CloseIn,
   Downtime,
   DisclosurePage,
   LeaseGrant,
@@ -39,6 +40,7 @@ export const ENDPOINTS = {
   verification: { method: "post", path: "/api/v1/referrals/{referral_id}/verifications" },
   referralHold: { method: "post", path: "/api/v1/referrals/{referral_id}/holds" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
+  referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   book: { method: "post", path: "/api/v1/appointments" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -155,6 +157,8 @@ export function createClient(opts: ClientOptions) {
     placeReferralHold: (id: string, body: HoldIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralHold.path, id), body),
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
+    /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
+    closeReferral: (id: string, body: CloseIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralClose.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),

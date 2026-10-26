@@ -145,6 +145,16 @@ export const en = {
   "clear.recorded": "Clinical clearance recorded: {disposition}.",
   "clear.failed": "That was not recorded: {message}",
 
+  "close.title": "Close referral",
+  "close.help": "A coordinator or a scheduler records a documented closure. A score cannot close a referral. The service allows a close from received, validation pending, ready, on hold, scheduled, or needs clinical review. It refuses the close while an active or unresolved appointment exists. Do not paste a patient identifier. The rationale is not shown again.",
+  "close.offline": "You are offline. A referral cannot be closed until you are back online.",
+  "close.legend": "Close this referral",
+  "close.reason": "Reason the referral is closed (1 to 200 characters, not a patient identifier)",
+  "close.rationale": "Why it is closed (1 to 500 characters, not shown again)",
+  "close.submit": "Close referral",
+  "close.recorded": "Referral closed.",
+  "close.failed": "That was not recorded: {message}",
+
   "score.title": "Support-planning score (pilot)",
   "score.demo": "Demonstration model trained on synthetic data. It has not been validated on real patients.",
   "score.value": "Estimated chance the patient will need extra help to complete this visit: {percent}%",
