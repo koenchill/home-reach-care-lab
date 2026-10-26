@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { BookResult, ClinicalClearIn, CloseIn, HoldIn, Slot, VerificationRecord } from "../api/types";
+import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, HoldIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -78,6 +78,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <SchedulingHold id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <ClinicalClearance id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
+      <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
@@ -477,6 +478,143 @@ function CloseReferral({ id, version, online, onRecorded }: { id: string; versio
           </button>
         </fieldset>
       </form>
+    </>
+  );
+}
+
+const CANCEL_CATEGORIES = ["patient", "operational", "provider"] as const;
+
+function categoryText(category: string): string {
+  if (category === "patient") return t("cancel.category.patient");
+  if (category === "operational") return t("cancel.category.operational");
+  if (category === "provider") return t("cancel.category.provider");
+  return t("cancel.category.other", { category });
+}
+
+function CancelAppointment({ id, online, onRecorded }: { id: string; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const keys = useRef(new Map<string, string>());
+  const [appointmentId, setAppointmentId] = useState("");
+  const [loaded, setLoaded] = useState<AppointmentView | null>(null);
+  const [otherReferral, setOtherReferral] = useState(false);
+  const [category, setCategory] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canLookup = appointmentId.trim() !== "";
+  const canCancel = loaded !== null && loaded.referral_id === id && category !== "" && rationale.trim() !== "";
+
+  const lookup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !canLookup) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    setOtherReferral(false);
+    setLoaded(null);
+    setCategory("");
+    setRationale("");
+    try {
+      const appt = await client.appointment(appointmentId.trim());
+      if (appt.referral_id !== id) {
+        setOtherReferral(true);
+      } else {
+        setLoaded(appt);
+      }
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("cancel.lookupFailed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !canCancel || loaded === null || loaded.referral_id !== id) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: CancelIn = { category, rationale: rationale.trim(), expected_version: loaded.version };
+    const fingerprint = `${loaded.id}|${loaded.version}|${body.category}|${body.rationale}`;
+    const key = keys.current.get(fingerprint) ?? newIdempotencyKey();
+    keys.current.set(fingerprint, key);
+    try {
+      const result = await client.cancelAppointment(loaded.id, body, key);
+      setNotice(result.message || t("cancel.recorded"));
+      setLoaded(null);
+      setAppointmentId("");
+      setCategory("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("cancel.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("cancel.title")}</h2>
+      <p>{t("cancel.help")}</p>
+      {!online && <p role="status">{t("cancel.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {otherReferral && <p role="status">{t("cancel.otherReferral")}</p>}
+      <form onSubmit={(e) => void lookup(e)}>
+        <fieldset>
+          <legend>{t("cancel.lookupLegend")}</legend>
+          <p>
+            <label>
+              {t("cancel.id")} <input value={appointmentId} onChange={(e) => setAppointmentId(e.target.value)} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !canLookup}>
+            {t("cancel.lookup")}
+          </button>
+        </fieldset>
+      </form>
+      {loaded && loaded.referral_id === id && (
+        <>
+          <dl>
+            <dt>{t("cancel.when")}</dt>
+            <dd>{formatDateTime(loaded.start)}</dd>
+            <dt>{t("cancel.state")}</dt>
+            <dd>{loaded.display_state}</dd>
+            <dt>{t("cancel.clinician")}</dt>
+            <dd>{loaded.clinician_id}</dd>
+          </dl>
+          <form onSubmit={(e) => void submit(e)}>
+            <fieldset>
+              <legend>{t("cancel.legend")}</legend>
+              <p>
+                <label>
+                  {t("cancel.category")}{" "}
+                  <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                    <option value="">{t("cancel.category.choose")}</option>
+                    {CANCEL_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {categoryText(c)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </p>
+              <p>
+                <label>
+                  {t("cancel.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+                </label>
+              </p>
+              <button type="submit" disabled={!online || busy || !canCancel}>
+                {t("cancel.submit")}
+              </button>
+            </fieldset>
+          </form>
+        </>
+      )}
     </>
   );
 }
