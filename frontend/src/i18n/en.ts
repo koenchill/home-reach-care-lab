@@ -218,6 +218,16 @@ export const en = {
   "hold.recorded": "Scheduling hold placed.",
   "hold.failed": "That was not recorded: {message}",
 
+  "resume.title": "Lift a scheduling hold",
+  "resume.help": "This lifts a scheduling hold. The referral returns to validation pending. That is not the same as ready, and it is not a release of a legal hold. A coordinator, a scheduler or a clinical reviewer can do it. The service refuses a referral that is not on hold. The rationale is not shown again.",
+  "resume.offline": "You are offline. A scheduling hold cannot be lifted until you are back online.",
+  "resume.legend": "Lift the scheduling hold",
+  "resume.reason": "Why the hold is lifted (1 to 200 characters, not a patient name)",
+  "resume.rationale": "Why this change is recorded (1 to 500 characters, not shown again)",
+  "resume.submit": "Lift scheduling hold",
+  "resume.recorded": "Scheduling hold lifted. The referral is in validation pending.",
+  "resume.failed": "That was not recorded: {message}",
+
   "clear.title": "Clinical clearance",
   "clear.help": "Only a clinical reviewer can record this, and only while the referral needs clinical review. A score cannot clear it. The reviewer id and the evidence reference are ones the service already uses, not names. The disposition is one of the four the service allows. Whether the referral changes state is the service's answer, shown on this page after it is recorded. The rationale is not shown again.",
   "clear.offline": "You are offline. A clinical clearance cannot be recorded until you are back online.",

@@ -59,6 +59,12 @@ class HoldIn(Strict):
     expected_version: int
 
 
+class ResumeIn(Strict):
+    resume_reason: str = Field(min_length=1, max_length=200)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
 class ClinicalClearIn(Strict):
     disposition: str
     reviewer_id: str = Field(min_length=1, max_length=64)
@@ -379,6 +385,17 @@ def place_hold(referral_id: str, body: HoldIn, ctx: CtxDep) -> dict:
         raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
     svc.transition_referral(ctx.session, ref, "place_hold", ctx.role_for({R.COORDINATOR, R.SCHEDULER, R.CLINICAL_REVIEWER}),
                             ctx.actor, ctx.now, body.rationale, {"hold_reason": body.hold_reason}, ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.post("/referrals/{referral_id}/resume")
+def resume_referral(referral_id: str, body: ResumeIn, ctx: CtxDep) -> dict:
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.resume", svc.referral_resource(ref), PM.TREATMENT)
+    if ref.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
+    svc.transition_referral(ctx.session, ref, "resume", ctx.role_for({R.COORDINATOR, R.SCHEDULER, R.CLINICAL_REVIEWER}),
+                            ctx.actor, ctx.now, body.rationale, {"resume_reason": body.resume_reason}, ctx.correlation_id)
     return referral_view(ref, ctx.now, detail=True)
 
 

@@ -108,6 +108,7 @@ export interface ReferralDetail extends QueueItem {
 
 export type VerificationIn = components["schemas"]["VerificationIn"];
 export type HoldIn = components["schemas"]["HoldIn"];
+export type ResumeIn = components["schemas"]["ResumeIn"];
 export type ClinicalClearIn = components["schemas"]["ClinicalClearIn"];
 export type CloseIn = components["schemas"]["CloseIn"];
 export type CancelIn = components["schemas"]["CancelIn"];

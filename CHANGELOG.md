@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **A coordinator can lift a scheduling hold on the referral page** (GOV-9). The page sends a reason and a rationale with the referral's current version. The service returns the referral to validation pending, which is not the same as ready, and this is not a release of a legal hold. The service refuses a referral that is not on hold. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can read model monitoring** (GOV-7). `#/monitoring` shows the model version, the approval status the service reports, whether the report marks the model as a demonstration, the display mode, and the drift report. Too little data is not a clean bill of health. A breach does not pause display, and the page does not change it. **No API change, no migration.** The thresholds are still unsigned and independent review is still open (H5.1).
 - **Staff can read the evaluation report's summary and limitations** (GOV-7). `#/evaluation` shows the plain-language summary and the limitations the file already states, and whether the file marks itself synthetic. Subgroup numbers are not shown. The page does not approve a model. **No API change, no migration.** Independent review is still open (H5.1).
 - **Staff can read the recovery epoch** (OPS-9). `#/recovery-epoch` shows the effective epoch, the stored value, the configured floor, and whether this server is behind. The page does not advance the epoch. **No API change, no migration.** The restore drill in the target environment has not been run (H2.2).

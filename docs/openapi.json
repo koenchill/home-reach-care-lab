@@ -731,6 +731,34 @@
         "title": "ResolveIn",
         "type": "object"
       },
+      "ResumeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "resume_reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Resume Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resume_reason",
+          "rationale",
+          "expected_version"
+        ],
+        "title": "ResumeIn",
+        "type": "object"
+      },
       "ReviewIn": {
         "additionalProperties": false,
         "properties": {
@@ -3123,6 +3151,57 @@
           }
         },
         "summary": "Place Hold"
+      }
+    },
+    "/api/v1/referrals/{referral_id}/resume": {
+      "post": {
+        "operationId": "resume_referral_api_v1_referrals__referral_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "referral_id",
+            "required": true,
+            "schema": {
+              "title": "Referral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resume Referral Api V1 Referrals  Referral Id  Resume Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Referral"
       }
     },
     "/api/v1/referrals/{referral_id}/slots": {
