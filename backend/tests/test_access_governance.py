@@ -165,6 +165,19 @@ def test_break_glass_appears_in_the_audit_chain_and_in_the_review_report(env):
     assert env.call("GET", "/access/review-report", "ops").status_code == 403
 
 
+def test_access_matrix_is_the_rules_and_denies_by_default(env):
+    assert env.call("GET", "/access/matrix", "coord").status_code == 403
+    r = env.call("GET", "/access/matrix", "priv")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["default"] == "deny" and body["version"] == "1"
+    actions = {rule["action"] for rule in body["rules"]}
+    assert "referral.read" in actions and "audit.read" in actions
+    assert all("secret" not in rule for rule in body["rules"])
+    assert env.call("GET", "/access/matrix", "audit").status_code == 200
+    assert env.call("GET", "/access/matrix", "tadmin").status_code == 200
+
+
 def test_the_register_records_who_was_seen_and_audits_new_and_changed_roles(env):
     env.call("GET", "/referrals/S-101", "coord")
     env.call("GET", "/referrals/S-101", "coord")

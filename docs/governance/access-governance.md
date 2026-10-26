@@ -103,7 +103,8 @@ Staff must still be told not to put patient details in them; the guard cannot re
 - **The screens are thin.** The web workspace has an Access review page (`#/access`: people, suspend and restore, grants with their uses,
   end and review, sign-off by digest) and an Emergency access page (`#/emergency-access`). They show what the API returns and the
   API's refusals in words; the browser cannot read roles from the token, so both links are shown to everyone and the API decides.
-  There is no screen for the access matrix, for reading the audit chain, or for filtering and exporting the report.
+  There is a read-only screen for the access matrix (`#/access-matrix`). It shows the rules and does not change anyone's access.
+  There is no screen for reading the audit chain, or for filtering and exporting the report.
 - **First-request race.** Two first-ever requests from one subject at the same moment can collide on the register; the loser receives a
   409 and retries.
 - **Metrics are per process**, like the rest of observability (see `../observability.md`).

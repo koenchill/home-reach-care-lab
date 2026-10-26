@@ -1316,6 +1316,30 @@
         ]
       }
     },
+    "/api/v1/access/matrix": {
+      "get": {
+        "description": "The authorization rules the service uses. Read only. The default is deny.",
+        "operationId": "access_matrix_api_v1_access_matrix_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Access Matrix Api V1 Access Matrix Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Access Matrix",
+        "tags": [
+          "access governance"
+        ]
+      }
+    },
     "/api/v1/access/review-report": {
       "get": {
         "description": "The periodic access review: every subject seen (roles, first and last seen, dormant, suspended), every break-glass grant in\nthe window with its uses read back from the audit chain, and when the last sign-off was.",

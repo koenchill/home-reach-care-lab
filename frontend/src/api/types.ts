@@ -175,6 +175,25 @@ export interface ExperimentReport {
   note: string;
 }
 
+export interface AccessRule {
+  action: string;
+  roles: string[];
+  purposes: string[];
+  data_class: string;
+  require_assignment: boolean;
+  max_sensitivity: string;
+  machine_only: boolean;
+  emergency_ok: boolean;
+  notes: string;
+}
+
+/** What `GET /access/matrix` returns. The default is deny. */
+export interface AccessMatrix {
+  version: string;
+  default: string;
+  rules: AccessRule[];
+}
+
 /** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
 export interface AppointmentView {
   id: string;
