@@ -15,6 +15,7 @@ export function ReferralDetail({ id }: { id: string }) {
   const [ref, reloadRef] = useLoad(() => client.referral(id), `referral:${id}`);
   const [slots, reloadSlots] = useLoad(() => client.slots(id), `slots:${id}`);
   const [booked, setBooked] = useState<BookResult | null>(null);
+  const [jobSeed, setJobSeed] = useState<string | null>(null);
   const [bookError, setBookError] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>()); // one idempotency key per slot so a retry replays rather than double-books
 
@@ -30,6 +31,7 @@ export function ReferralDetail({ id }: { id: string }) {
         key,
       );
       setBooked(result);
+      if (result.job?.id) setJobSeed(result.job.id);
       reloadRef();
       reloadSlots();
     } catch (e) {
@@ -89,6 +91,7 @@ export function ReferralDetail({ id }: { id: string }) {
         </p>
       )}
       {bookError && <p role="alert">{bookError}</p>}
+      <BookingJob seedId={jobSeed} online={online} />
       {slots.status === "loading" && <Loading />}
       {slots.status === "error" && <ErrorNotice error={slots.error} onRetry={reloadSlots} />}
       {slots.status === "ok" &&
@@ -122,6 +125,85 @@ export function ReferralDetail({ id }: { id: string }) {
 
       <SupportScorePanel referralId={id} online={online} />
     </section>
+  );
+}
+
+function jobStatusText(status: string): string {
+  if (status === "pending") return t("job.status.pending");
+  if (status === "processing") return t("job.status.processing");
+  if (status === "done") return t("job.status.done");
+  if (status === "dead") return t("job.status.dead");
+  return t("job.status.other", { status });
+}
+
+function JobPanel({ id }: { id: string }) {
+  const { client } = useSession();
+  const [job, reload] = useLoad(() => client.job(id), `job:${id}`);
+  return (
+    <>
+      {job.status === "loading" && <Loading />}
+      {job.status === "error" && <ErrorNotice error={job.error} onRetry={reload} />}
+      {job.status === "ok" && (
+        <>
+          <dl>
+            <dt>{t("job.status")}</dt>
+            <dd>{jobStatusText(job.data.status)}</dd>
+            <dt>{t("job.attempts")}</dt>
+            <dd>{job.data.attempts}</dd>
+            <dt>{t("job.created")}</dt>
+            <dd>{formatDateTime(job.data.created_at)}</dd>
+          </dl>
+          <p>
+            <button type="button" onClick={reload}>
+              {t("job.refresh")}
+            </button>
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
+function BookingJob({ seedId, online }: { seedId: string | null; online: boolean }) {
+  const [jobId, setJobId] = useState("");
+  const [active, setActive] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
+  const [seenSeed, setSeenSeed] = useState<string | null>(null);
+  if (seedId && seedId !== seenSeed) {
+    setSeenSeed(seedId);
+    setJobId(seedId);
+    setActive(seedId);
+    setGeneration((n) => n + 1);
+  }
+
+  const lookup = (e: FormEvent) => {
+    e.preventDefault();
+    const id = jobId.trim();
+    if (!online || id === "") return;
+    setActive(id);
+    setGeneration((n) => n + 1);
+  };
+
+  return (
+    <>
+      <h2>{t("job.title")}</h2>
+      <p>{t("job.help")}</p>
+      {!online && <p role="status">{t("job.offline")}</p>}
+      <form onSubmit={lookup}>
+        <fieldset>
+          <legend>{t("job.legend")}</legend>
+          <p>
+            <label>
+              {t("job.id")} <input value={jobId} onChange={(e) => setJobId(e.target.value)} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || jobId.trim() === ""}>
+            {t("job.submit")}
+          </button>
+        </fieldset>
+      </form>
+      {active && online && <JobPanel key={`${active}:${generation}`} id={active} />}
+    </>
   );
 }
 

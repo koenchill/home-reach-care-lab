@@ -148,6 +148,16 @@ export interface Slots {
 export interface BookResult {
   appointment: { id: string; state: string; display_state: string };
   message: string;
+  /** Present when the service created an outbox job. Status is not confirmation of the visit. */
+  job?: { id: string; status: string };
+}
+
+export interface OutboxJob {
+  id: string;
+  topic: string;
+  status: string;
+  attempts: number;
+  created_at: string;
 }
 
 export interface SupportScore {
