@@ -34,6 +34,7 @@ import type {
   DegradedModes,
   RecoveryEpochView,
   EvaluationReport,
+  ModelMonitoring,
   Slots,
   SubjectState,
   SupportScore,
@@ -54,6 +55,7 @@ export const ENDPOINTS = {
   degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
   recoveryEpoch: { method: "get", path: "/api/v1/system/recovery-epoch" },
   evaluation: { method: "get", path: "/api/v1/evaluation" },
+  modelMonitoring: { method: "get", path: "/api/v1/monitoring/model" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -183,6 +185,8 @@ export function createClient(opts: ClientOptions) {
     recoveryEpoch: () => request<RecoveryEpochView>("get", ENDPOINTS.recoveryEpoch.path),
     /** The generated evaluation file. Missing means it has not been generated. This does not approve a model. */
     evaluation: () => request<EvaluationReport>("get", ENDPOINTS.evaluation.path),
+    /** Drift between two windows. A breach does not change serving. This does not approve a model. */
+    modelMonitoring: () => request<ModelMonitoring>("get", ENDPOINTS.modelMonitoring.path),
     /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
     appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */

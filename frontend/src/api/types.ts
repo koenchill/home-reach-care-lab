@@ -191,6 +191,31 @@ export interface EvaluationReport {
   schema?: string;
 }
 
+export interface DriftRow {
+  psi: number;
+  level: string;
+}
+
+export interface ModelMonitoring {
+  model_version: string;
+  approval_status: string;
+  demo_only: boolean;
+  model_expires_at: string;
+  display_mode: string;
+  windows: { baseline_days: number; recent_days: number };
+  drift: {
+    status: string;
+    baseline_n: number;
+    recent_n: number;
+    features: Record<string, DriftRow>;
+    score: DriftRow | null;
+    overall: string;
+    note?: string;
+    recommendation?: string;
+  };
+  thresholds: { psi_watch: number; psi_action: number; min_window: number };
+}
+
 export interface SupportScore {
   score_id: string;
   probability: number;
