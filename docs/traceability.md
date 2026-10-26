@@ -52,7 +52,7 @@ Status values:
 | 19 | LLM gold set, OCR stage, pinning | 5 | `science.extraction` | Scaffold | Harness only; no real extractor or gold set |
 | 20 | HL7 v2, X12, system auth | 3 | `homereach.integration` | Scaffold | FHIR-like mapping only; **HL7 v2 and X12 not built** |
 | 21 | Hosting no BAA; upload blocking | 1 | `api.guards`, `governance/subprocessors.md` | Done | No hosting chosen |
-| 22 | RPO/RTO, degraded modes | 2/7 | `domain.degraded`, `docs/runbooks/` | Scaffold | Targets are 1 hour and 4 hours (`governance/owner-decisions.md`); no drill has met them (H0.8, H2.2) |
+| 22 | RPO/RTO, degraded modes | 2/7 | `domain.degraded`, `docs/runbooks/`, `#/degraded` | Scaffold | Staff can read the catalog. Targets are 1 hour and 4 hours (`governance/owner-decisions.md`); no drill has met them (H0.8, H2.2) |
 | 23 | Shared-device, MDM, WCAG | 2/4 | `frontend` (axe tests, in-memory token), `api.guards` | Scaffold | MDM is organizational |
 | 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md`, `retention.purge`, legal holds | Scaffold | Purge job and legal holds built and tested (dry run by default, holds win); **no periods set and job not scheduled** (H0.2/H0.3) |
 | 25 | Claims/utilization/quality unused | 0/5 | `domain.caregap` | Scaffold | Measures need owners (`draft_needs_owner`) |

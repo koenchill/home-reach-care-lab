@@ -31,6 +31,7 @@ import type {
   HoldIn,
   ReviewRequest,
   VerificationIn,
+  DegradedModes,
   Slots,
   SubjectState,
   SupportScore,
@@ -48,6 +49,7 @@ export const ENDPOINTS = {
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   book: { method: "post", path: "/api/v1/appointments" },
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
+  degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -171,6 +173,8 @@ export function createClient(opts: ClientOptions) {
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
     /** The outbox job created for a booking. `done` means the job finished, not that the visit is confirmed. */
     job: (id: string) => request<OutboxJob>("get", fillWith(ENDPOINTS.job.path, "job_id", id)),
+    /** The degraded-mode catalog, plus the scoring state this server reports now. */
+    degradedModes: () => request<DegradedModes>("get", ENDPOINTS.degradedModes.path),
     /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
     appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */

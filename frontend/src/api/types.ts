@@ -160,6 +160,22 @@ export interface OutboxJob {
   created_at: string;
 }
 
+export interface DegradedMode {
+  dependency: string;
+  condition: string;
+  continues: string[];
+  stops: string[];
+  staff_message: string;
+  owner_role: string;
+  recovery_check: string;
+  never: string[];
+}
+
+export interface DegradedModes {
+  current: { scoring: string };
+  modes: DegradedMode[];
+}
+
 export interface SupportScore {
   score_id: string;
   probability: number;
