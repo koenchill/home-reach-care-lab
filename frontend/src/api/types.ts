@@ -145,6 +145,36 @@ export interface PowerResult {
   };
 }
 
+export interface ExperimentArm {
+  key: string;
+  label: string;
+  interventions: string[];
+  score_visible: boolean;
+}
+
+/** What `GET /experiments/{id}` returns. `approval_ref` is an opaque reference, not a decision by this page. */
+export interface ExperimentView {
+  id: string;
+  title: string;
+  status: string;
+  arms: ExperimentArm[];
+  holdout_fraction: number;
+  primary_metric: string;
+  required_per_arm: number;
+  approval_ref: string | null;
+  started_at: string | null;
+  stopped_at: string | null;
+}
+
+export interface ExperimentReport {
+  experiment: ExperimentView;
+  assigned_by_arm: Record<string, number>;
+  interventions_by_arm: Record<string, Record<string, number>>;
+  sample_ratio_check: { status: string; n: number };
+  progress: { smallest_arm: number; required_per_arm: number; complete: boolean };
+  note: string;
+}
+
 /** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
 export interface AppointmentView {
   id: string;

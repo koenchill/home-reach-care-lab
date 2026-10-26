@@ -40,6 +40,8 @@ import type {
   ReferralList,
   PowerIn,
   PowerResult,
+  ExperimentView,
+  ExperimentReport,
   Slots,
   SubjectState,
   SupportScore,
@@ -56,6 +58,8 @@ export const ENDPOINTS = {
   clinicalReview: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-review" },
   referrals: { method: "get", path: "/api/v1/referrals" },
   power: { method: "post", path: "/api/v1/experiments/power-calculation" },
+  experiment: { method: "get", path: "/api/v1/experiments/{experiment_id}" },
+  experimentReport: { method: "get", path: "/api/v1/experiments/{experiment_id}/report" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
@@ -193,6 +197,10 @@ export function createClient(opts: ClientOptions) {
     },
     /** Sample size per arm. This does not create an experiment and it does not start one. */
     powerCalculation: (body: PowerIn) => request<PowerResult>("post", ENDPOINTS.power.path, body),
+    /** One experiment. This does not start it, stop it, or assign anyone. */
+    experiment: (id: string) => request<ExperimentView>("get", fillWith(ENDPOINTS.experiment.path, "experiment_id", id)),
+    /** Assignment and delivery counts only. Outcomes are not in this report. */
+    experimentReport: (id: string) => request<ExperimentReport>("get", fillWith(ENDPOINTS.experimentReport.path, "experiment_id", id)),
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
