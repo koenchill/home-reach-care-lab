@@ -77,6 +77,8 @@ RULES: dict[str, Rule] = {
            description="the visit happened and the service was not completed; not a no-show and not completed care"),
         _r("offline.sync", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("referral.close", _STAFF, _TC, "phi", description="documented closure only; scores never close referrals"),
+        _r("referral.record_completion", {R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True,
+           description="records completed care on a scheduled referral; not a closure for a decline or a withdrawn order"),
         _r("identity.list", {R.COORDINATOR}, _TC, "phi"),
         _r("identity.review", {R.COORDINATOR}, _TC, "phi", description="link vs distinct is always a human decision"),
         _r("reconciliation.report", {R.RECONCILIATION_OWNER, R.OPERATIONS_LEADER}, {OPERATIONS}, "operational"),

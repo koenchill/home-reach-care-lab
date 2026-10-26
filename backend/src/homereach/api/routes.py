@@ -729,6 +729,13 @@ class CloseIn(Strict):
     expected_version: int
 
 
+class CompletionIn(Strict):
+    encounter_reference: str = Field(min_length=1, max_length=128)
+    authenticated_evidence: str = Field(min_length=1, max_length=128)
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+
+
 class IdentityDecisionIn(Strict):
     decision: str
     rationale: str = Field(min_length=1, max_length=500)
@@ -754,6 +761,22 @@ def close_referral(referral_id: str, body: CloseIn, ctx: CtxDep) -> dict:
                           "an active or unresolved appointment exists; cancel or resolve it before closing the referral")
     svc.transition_referral(ctx.session, ref, "close", ctx.role_for({R.COORDINATOR, R.SCHEDULER}), ctx.actor, ctx.now,
                             body.rationale, {"closure_reason": body.closure_reason}, ctx.correlation_id)
+    return referral_view(ref, ctx.now, detail=True)
+
+
+@router.post("/referrals/{referral_id}/completion")
+def record_completion(referral_id: str, body: CompletionIn, ctx: CtxDep) -> dict:
+    """Records completed care on a scheduled referral. Not a closure for a decline or a withdrawn order."""
+    ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
+    ctx.authorize("referral.record_completion", svc.referral_resource(ref), PM.TREATMENT)
+    if ref.version != body.expected_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed; refresh and review", {"current_version": ref.version})
+    if ref.state != "scheduled":
+        raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "the service accepts this only from scheduled", {"state": ref.state})
+    svc.transition_referral(
+        ctx.session, ref, "record_completion", ctx.role_for({R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}), ctx.actor, ctx.now,
+        body.rationale, {"encounter_reference": body.encounter_reference, "authenticated_evidence": body.authenticated_evidence},
+        ctx.correlation_id)
     return referral_view(ref, ctx.now, detail=True)
 
 

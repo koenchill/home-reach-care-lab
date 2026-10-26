@@ -13,6 +13,7 @@ from sqlalchemy import func, select, update
 from homereach.api import routes
 from homereach.domain.errors import HTTP_STATUS, ProblemCode
 from homereach.persistence import models as M
+from homereach.persistence import services as svc
 
 from .apihelp import NOW, Env
 
@@ -379,6 +380,29 @@ def test_incomplete_service_is_not_a_no_show_and_leaves_the_referral_unchanged(e
     ok = env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin1", json=body)
     assert ok.status_code == 200 and ok.json()["state"] == "service_incomplete"
     assert env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"] == before
+
+
+def test_record_completion_completes_scheduled_care_and_is_not_a_closure(env):
+    a = _booked(env)
+    ready = env.call("GET", "/referrals/S-101").json()
+    early = {"encounter_reference": "enc-1", "authenticated_evidence": "sig-1", "rationale": "care was completed",
+             "expected_version": ready["version"]}
+    too_soon = env.call("POST", "/referrals/S-101/completion", "rev", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    with env.session() as s:
+        svc.confirm_appointment(s, s.get(M.Appointment, a["id"]), external_id="EXT-1", source_version=1, actor="worker",
+                                now=NOW, correlation_id="corr-test")
+        s.commit()
+    scheduled = env.call("GET", "/referrals/S-101").json()
+    assert scheduled["state"] == "scheduled"
+    body = {**early, "expected_version": scheduled["version"]}
+    assert env.call("POST", "/referrals/S-101/completion", "coord", json=body).status_code == 403
+    assert env.call("POST", "/referrals/S-101/completion", "clin1", json=body).status_code == 403
+    ok = env.call("POST", "/referrals/S-101/completion", "rev", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "completed"
+    assert ok.json()["state"] != "closed"
+    again = env.call("POST", "/referrals/S-101/completion", "rev", json={**body, "expected_version": ok.json()["version"]})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "illegal_transition"
 
 
 def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):

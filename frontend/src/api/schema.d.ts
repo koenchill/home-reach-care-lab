@@ -874,6 +874,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/referrals/{referral_id}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Completion
+         * @description Records completed care on a scheduled referral. Not a closure for a decline or a withdrawn order.
+         */
+        post: operations["record_completion_api_v1_referrals__referral_id__completion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/referrals/{referral_id}/holds": {
         parameters: {
             query?: never;
@@ -1403,6 +1423,17 @@ export interface components {
         };
         /** CompleteVisitIn */
         CompleteVisitIn: {
+            /** Authenticated Evidence */
+            authenticated_evidence: string;
+            /** Encounter Reference */
+            encounter_reference: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+        };
+        /** CompletionIn */
+        CompletionIn: {
             /** Authenticated Evidence */
             authenticated_evidence: string;
             /** Encounter Reference */
@@ -3359,6 +3390,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CloseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_completion_api_v1_referrals__referral_id__completion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletionIn"];
             };
         };
         responses: {
