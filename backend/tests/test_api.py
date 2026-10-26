@@ -343,6 +343,24 @@ def test_referral_appointments_list_pending_as_reserved_and_omit_a_score(env):
     assert confirmed["display_state"] == "confirmed" and confirmed["state"] == "source_confirmed"
 
 
+def test_no_show_records_absence_and_leaves_the_referral_unchanged(env):
+    a = _booked(env)
+    early = {"attempt_log": "called twice, no answer", "rationale": "patient was not present", "expected_version": a["version"]}
+    too_soon = env.call("POST", f"/visits/{a['id']}/no-show", "clin1", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    env.confirm(a["id"])
+    view = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    before = env.call("GET", f"/referrals/{view['referral_id']}").json()["state"]
+    body = {**early, "expected_version": view["version"]}
+    assert env.call("POST", f"/visits/{a['id']}/no-show", "coord", json=body).status_code == 403
+    assert env.call("POST", f"/visits/{a['id']}/no-show", "clin2", json=body).status_code == 403
+    stale = env.call("POST", f"/visits/{a['id']}/no-show", "clin1", json={**body, "expected_version": view["version"] - 1})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    ok = env.call("POST", f"/visits/{a['id']}/no-show", "clin1", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "no_show"
+    assert env.call("GET", f"/referrals/{view['referral_id']}").json()["state"] == before
+
+
 def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):
     a = _booked(env)
     body = {"kind": "check_in", "occurred_at": NOW.isoformat()}

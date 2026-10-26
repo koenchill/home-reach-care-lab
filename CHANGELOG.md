@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can record a no-show** (GOV-9). `POST /visits/{id}/no-show` records that the patient was not present, with the attempt log, and only from a confirmed appointment. It does not close the referral and it does not record completed care. The actor must be the assigned clinician or an assigned scheduler. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can list the appointments stored for a referral** (GOV-9). `GET /referrals/{id}/appointments` returns them in start order. A pending reservation is shown as reserved, not as a confirmed visit. The list does not show a score. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can record completed visit documentation** (GOV-9). `POST /visits/{id}/complete` records an encounter reference and authenticated evidence for an appointment that is documentation pending. The referral is left as it was. A coordinator cannot record it, and a clinician who is not assigned cannot record it. **No migration.** Accepting the clinical workflow is still open (H4.1).
 - **Staff can issue schedule proposals** (GOV-9). The referral page can ask for proposals. A proposal is not a reservation and not a confirmed visit, and issuing one does not book. **No API change, no migration.** Accepting the clinical workflow is still open (H4.1).

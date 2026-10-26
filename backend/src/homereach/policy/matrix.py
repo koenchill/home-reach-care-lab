@@ -71,6 +71,8 @@ RULES: dict[str, Rule] = {
         _r("appointment.check_in", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("appointment.check_out", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("appointment.complete", {R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True),
+        _r("appointment.no_show", {R.FIELD_CLINICIAN, R.SCHEDULER}, {TREATMENT}, "phi", require_assignment=True,
+           description="patient was not present; not completed care and not a referral closure"),
         _r("offline.sync", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("referral.close", _STAFF, _TC, "phi", description="documented closure only; scores never close referrals"),
         _r("identity.list", {R.COORDINATOR}, _TC, "phi"),
