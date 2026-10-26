@@ -21,6 +21,7 @@ export const en = {
   "nav.epoch": "Recovery epoch",
   "nav.evaluation": "Evaluation",
   "nav.monitoring": "Model monitoring",
+  "nav.power": "Sample size",
 
   "banner.synthetic": "Synthetic data only. Do not enter real patient information.",
   "banner.offline.title": "You are offline.",
@@ -267,6 +268,20 @@ export const en = {
   "refs.incomplete": "There is a further page. This list is not complete.",
   "refs.next": "Show the next page",
   "refs.nextFailed": "The next page could not be loaded.",
+
+  "power.title": "Sample size",
+  "power.help": "This calculates how many are needed in each arm. It does not create an experiment and it does not start one. It is not an ethics determination and it is not an approval to enroll anyone. The figure is the service's answer for the numbers you send. An ethics determination is still open.",
+  "power.offline": "You are offline. A sample size cannot be calculated until you are back online.",
+  "power.legend": "Calculate a sample size",
+  "power.baseline": "Baseline rate, between 0 and 1",
+  "power.effect": "Smallest absolute change to detect, not zero",
+  "power.alpha": "Alpha, between 0 and 0.5",
+  "power.power": "Power, from 0.5 up to but not including 1",
+  "power.submit": "Calculate sample size",
+  "power.perArm": "Required per arm: {n}.",
+  "power.equal": "The calculation assumes equal allocation.",
+  "power.unequal": "The calculation does not assume equal allocation.",
+  "power.failed": "That was not calculated: {message}",
 
   "clear.title": "Clinical clearance",
   "clear.help": "Only a clinical reviewer can record this, and only while the referral needs clinical review. A score cannot clear it. The reviewer id and the evidence reference are ones the service already uses, not names. The disposition is one of the four the service allows. Whether the referral changes state is the service's answer, shown on this page after it is recorded. The rationale is not shown again.",
