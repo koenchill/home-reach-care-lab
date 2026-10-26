@@ -5,6 +5,7 @@ import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select, update
@@ -448,6 +449,14 @@ def test_every_response_is_no_store_with_security_headers(env):
     for r in (env.call("GET", "/workspace"), env.call("GET", "/referrals/NOPE"), env.client.get("/api/v1/workspace")):
         assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
         assert "default-src 'self'" in r.headers["content-security-policy"] and "script-src 'self'" in r.headers["content-security-policy"]
+        assert r.headers["permissions-policy"] == "geolocation=(), camera=(), microphone=()"
+
+
+def test_staff_page_disables_the_same_sensors_as_the_api():
+    from homereach.api.guards import SECURITY_HEADERS
+    page = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "auth" / "csp.ts").read_text(encoding="utf-8")
+    policy = SECURITY_HEADERS["permissions-policy"]
+    assert f'export const PERMISSIONS_POLICY = "{policy}";' in page
 
 
 def test_rate_limit_returns_429_with_retry_after():

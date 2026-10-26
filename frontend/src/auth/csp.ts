@@ -6,6 +6,9 @@ set `frame-ancestors`; the header form can, and the host still has to send it (O
 apply this: Vite's client needs a websocket and an inline refresh preamble.
 */
 
+/** Same value as the API's `permissions-policy` header. An empty allowlist disables the feature, including on this origin. */
+export const PERMISSIONS_POLICY = "geolocation=(), camera=(), microphone=()";
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 function httpOrigin(value: string | undefined): string | null {
