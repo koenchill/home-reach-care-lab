@@ -23,6 +23,7 @@ import type {
   ReconciliationReport,
   ReferralDetail,
   ReviewRequest,
+  VerificationIn,
   Slots,
   SubjectState,
   SupportScore,
@@ -33,6 +34,7 @@ import type {
 export const ENDPOINTS = {
   workspace: { method: "get", path: "/api/v1/workspace" },
   referral: { method: "get", path: "/api/v1/referrals/{referral_id}" },
+  verification: { method: "post", path: "/api/v1/referrals/{referral_id}/verifications" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   book: { method: "post", path: "/api/v1/appointments" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -143,6 +145,8 @@ export function createClient(opts: ClientOptions) {
     workspace: (cursor?: string) =>
       request<Workspace>("get", cursor ? `${ENDPOINTS.workspace.path}?cursor=${encodeURIComponent(cursor)}` : ENDPOINTS.workspace.path),
     referral: (id: string) => request<ReferralDetail>("get", fill(ENDPOINTS.referral.path, id)),
+    /** Records one verification. The service refuses an unknown kind and a closed referral. */
+    addVerification: (id: string, body: VerificationIn) => request<ReferralDetail>("post", fill(ENDPOINTS.verification.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
