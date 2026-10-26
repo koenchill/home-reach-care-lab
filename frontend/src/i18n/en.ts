@@ -117,6 +117,16 @@ export const en = {
   "verify.recorded": "Verification recorded: {kind}.",
   "verify.failed": "That was not recorded: {message}",
 
+  "hold.title": "Scheduling hold",
+  "hold.help": "This stops scheduling. It is not a legal hold. A coordinator, a scheduler or a clinical reviewer can place it. The service refuses a state that cannot be held, including a closed referral. The reason is shown on the referral. The rationale is not shown again.",
+  "hold.offline": "You are offline. A scheduling hold cannot be placed until you are back online.",
+  "hold.legend": "Place a scheduling hold",
+  "hold.reason": "Reason the referral is held (1 to 200 characters, not a patient name)",
+  "hold.rationale": "Why it is held (1 to 500 characters, not shown again)",
+  "hold.submit": "Place scheduling hold",
+  "hold.recorded": "Scheduling hold placed.",
+  "hold.failed": "That was not recorded: {message}",
+
   "score.title": "Support-planning score (pilot)",
   "score.demo": "Demonstration model trained on synthetic data. It has not been validated on real patients.",
   "score.value": "Estimated chance the patient will need extra help to complete this visit: {percent}%",

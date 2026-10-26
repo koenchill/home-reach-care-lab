@@ -22,6 +22,7 @@ import type {
   LegalHoldReleaseIn,
   ReconciliationReport,
   ReferralDetail,
+  HoldIn,
   ReviewRequest,
   VerificationIn,
   Slots,
@@ -35,6 +36,7 @@ export const ENDPOINTS = {
   workspace: { method: "get", path: "/api/v1/workspace" },
   referral: { method: "get", path: "/api/v1/referrals/{referral_id}" },
   verification: { method: "post", path: "/api/v1/referrals/{referral_id}/verifications" },
+  referralHold: { method: "post", path: "/api/v1/referrals/{referral_id}/holds" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
   book: { method: "post", path: "/api/v1/appointments" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
@@ -147,6 +149,8 @@ export function createClient(opts: ClientOptions) {
     referral: (id: string) => request<ReferralDetail>("get", fill(ENDPOINTS.referral.path, id)),
     /** Records one verification. The service refuses an unknown kind and a closed referral. */
     addVerification: (id: string, body: VerificationIn) => request<ReferralDetail>("post", fill(ENDPOINTS.verification.path, id), body),
+    /** A scheduling hold, not a legal hold. The service refuses a state that cannot be held. */
+    placeReferralHold: (id: string, body: HoldIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralHold.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
