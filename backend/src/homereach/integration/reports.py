@@ -21,6 +21,8 @@ from homereach.persistence.models import (
 UNRESOLVED_SLA = timedelta(days=2)  # matches the appointment `raise_exception` SLA in the transition matrix
 # Working reading of "decide each pending review" in the daily reconciliation runbook. Not a legal deadline, and not reviewed.
 IDENTITY_REVIEW_OVERDUE = timedelta(hours=24)
+# Working reading of the daily look at quarantined inbound events. Not a legal deadline, and not reviewed.
+QUARANTINE_OVERDUE = timedelta(hours=24)
 
 
 def overdue_identity_reviews(session: Session, tenant_id: str, now: datetime) -> int:
@@ -28,6 +30,17 @@ def overdue_identity_reviews(session: Session, tenant_id: str, now: datetime) ->
     return int(session.execute(select(func.count()).select_from(IdentityReview).where(
         IdentityReview.tenant_id == tenant_id, IdentityReview.status == "pending",
         IdentityReview.created_at < now - IDENTITY_REVIEW_OVERDUE)).scalar_one())
+
+
+def overdue_quarantined_events(session: Session, tenant_id: str, now: datetime) -> int:
+    """Quarantined inbound events older than the working daily step.
+
+    An event that was applied, superseded or a duplicate is not counted. One still inside the day is not counted: the source
+    owner may still be looking. Nothing here retries the event or edits the stored row.
+    """
+    return int(session.execute(select(func.count()).select_from(InboundEvent).where(
+        InboundEvent.tenant_id == tenant_id, InboundEvent.status == "quarantined",
+        InboundEvent.received_at < now - QUARANTINE_OVERDUE)).scalar_one())
 
 
 def _counts(session: Session, col, *where) -> dict[str, int]:

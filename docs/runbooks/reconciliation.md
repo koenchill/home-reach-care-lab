@@ -19,6 +19,9 @@ Status: **draft, unapproved.** Owner: reconciliation owner (named by operations;
 3. List appointments in `pending` or `unresolved`. For each, ask the source system and record the outcome
    (`POST /api/v1/appointments/{id}/resolve`). Never retry a timed-out write without its original idempotency key.
 4. Quarantined inbound events (same version, different content): the source owner explains; do not edit stored events.
+   An event still quarantined 24 hours after it arrived raises `InboundQuarantineOverdue` (a ticket). Twenty-four hours is the working
+   reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it. The ticket does not retry the
+   event and does not change the stored row. An event still inside the day is not counted.
 
 ## When counts still do not match
 
