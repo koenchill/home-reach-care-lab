@@ -108,9 +108,114 @@ export interface ReferralDetail extends QueueItem {
 
 export type VerificationIn = components["schemas"]["VerificationIn"];
 export type HoldIn = components["schemas"]["HoldIn"];
+export type ResumeIn = components["schemas"]["ResumeIn"];
+export type FlagReviewIn = components["schemas"]["FlagReviewIn"];
 export type ClinicalClearIn = components["schemas"]["ClinicalClearIn"];
 export type CloseIn = components["schemas"]["CloseIn"];
 export type CancelIn = components["schemas"]["CancelIn"];
+export type RescheduleIn = components["schemas"]["RescheduleIn"];
+export type ResolveIn = components["schemas"]["ResolveIn"];
+export type CompleteVisitIn = components["schemas"]["CompleteVisitIn"];
+export type NoShowIn = components["schemas"]["NoShowIn"];
+export type IncompleteServiceIn = components["schemas"]["IncompleteServiceIn"];
+export type CompletionIn = components["schemas"]["CompletionIn"];
+
+/** One row of `GET /referrals`. The list view has no score. */
+export interface ReferralListItem {
+  id: string;
+  service: string;
+  state: string;
+  service_priority: number;
+  waiting_days: number;
+  next_action: string;
+  hold_reason: string | null;
+}
+
+export interface ReferralList {
+  items: ReferralListItem[];
+  next_cursor: string | null;
+}
+
+export type PowerIn = components["schemas"]["PowerIn"];
+
+/** What `POST /experiments/power-calculation` returns. It does not create an experiment. */
+export interface PowerResult {
+  required_per_arm: number;
+  assumptions: {
+    baseline_rate: number;
+    min_detectable_effect: number;
+    alpha: number;
+    power: number;
+    test: string;
+    equal_allocation: boolean;
+  };
+}
+
+export interface ExperimentArm {
+  key: string;
+  label: string;
+  interventions: string[];
+  score_visible: boolean;
+}
+
+/** What `GET /experiments/{id}` returns. `approval_ref` is an opaque reference, not a decision by this page. */
+export interface ExperimentView {
+  id: string;
+  title: string;
+  status: string;
+  arms: ExperimentArm[];
+  holdout_fraction: number;
+  primary_metric: string;
+  required_per_arm: number;
+  approval_ref: string | null;
+  started_at: string | null;
+  stopped_at: string | null;
+}
+
+export interface ExperimentReport {
+  experiment: ExperimentView;
+  assigned_by_arm: Record<string, number>;
+  interventions_by_arm: Record<string, Record<string, number>>;
+  sample_ratio_check: { status: string; n: number };
+  progress: { smallest_arm: number; required_per_arm: number; complete: boolean };
+  note: string;
+}
+
+export interface AccessRule {
+  action: string;
+  roles: string[];
+  purposes: string[];
+  data_class: string;
+  require_assignment: boolean;
+  max_sensitivity: string;
+  machine_only: boolean;
+  emergency_ok: boolean;
+  notes: string;
+}
+
+/** What `GET /access/matrix` returns. The default is deny. */
+export interface AccessMatrix {
+  version: string;
+  default: string;
+  rules: AccessRule[];
+}
+
+/** One row of `GET /audit`. Details, hashes and key ids are not on this response. */
+export interface AuditRow {
+  seq: number;
+  ts: string;
+  kind: string;
+  actor: string;
+  action: string;
+  object: string | null;
+  purpose: string;
+  result: string;
+}
+
+export interface AuditPage {
+  items: AuditRow[];
+  next_cursor: string | null;
+}
 
 /** What `GET /appointments/{id}` returns. Free-form in the API document; these are the fields the page uses. */
 export interface AppointmentView {
@@ -123,10 +228,43 @@ export interface AppointmentView {
   version: number;
 }
 
+export interface AppointmentList {
+  items: AppointmentView[];
+}
+
+/** One referral state change. The written reason and the evidence are not in this response. */
+export interface StateChange {
+  seq: number;
+  at: string;
+  from_state: string | null;
+  to_state: string;
+  command: string;
+  actor: string;
+}
+
+export interface StateHistory {
+  items: StateChange[];
+}
+
 /** What `POST /appointments/{id}/cancel` returns. `message` is the service's reply, including when capacity is released. */
 export interface CancelResult {
   appointment: AppointmentView;
   message: string;
+  referral_reopened?: boolean;
+}
+
+/** What `POST /appointments/{id}/reschedule` returns. The replacement is a pending reservation. */
+export interface RescheduleResult {
+  appointment: AppointmentView;
+  replacement: AppointmentView;
+  message: string;
+}
+
+/** What `POST /appointments/{id}/resolve` returns. */
+export interface ResolveResult {
+  appointment: AppointmentView;
+  message: string;
+  referral_reopened?: boolean;
 }
 
 export interface Slot {
@@ -145,9 +283,91 @@ export interface Slots {
   explanation: string[];
 }
 
+/** What `POST /schedule-proposals` returns. A proposal is not a reservation and booking does not use `proposal_id`. */
+export interface ProposalSlot extends Slot {
+  proposal_id: string;
+  expected_referral_version: number;
+}
+
+export interface Proposals {
+  referral_id: string;
+  referral_version: number;
+  label: string;
+  ready: boolean;
+  slots: ProposalSlot[];
+  blocked_reasons: string[];
+  explanation: string[];
+}
+
 export interface BookResult {
   appointment: { id: string; state: string; display_state: string };
   message: string;
+  /** Present when the service created an outbox job. Status is not confirmation of the visit. */
+  job?: { id: string; status: string };
+}
+
+export interface OutboxJob {
+  id: string;
+  topic: string;
+  status: string;
+  attempts: number;
+  created_at: string;
+}
+
+export interface DegradedMode {
+  dependency: string;
+  condition: string;
+  continues: string[];
+  stops: string[];
+  staff_message: string;
+  owner_role: string;
+  recovery_check: string;
+  never: string[];
+}
+
+export interface DegradedModes {
+  current: { scoring: string };
+  modes: DegradedMode[];
+}
+
+export interface RecoveryEpochView {
+  epoch: number;
+  stored: number;
+  configured_floor: number;
+  behind: boolean;
+}
+
+/** The fields the staff page shows. The file has more; subgroup tables are not rendered. */
+export interface EvaluationReport {
+  synthetic?: boolean;
+  plain_language?: string;
+  limitations?: string[];
+  schema?: string;
+}
+
+export interface DriftRow {
+  psi: number;
+  level: string;
+}
+
+export interface ModelMonitoring {
+  model_version: string;
+  approval_status: string;
+  demo_only: boolean;
+  model_expires_at: string;
+  display_mode: string;
+  windows: { baseline_days: number; recent_days: number };
+  drift: {
+    status: string;
+    baseline_n: number;
+    recent_n: number;
+    features: Record<string, DriftRow>;
+    score: DriftRow | null;
+    overall: string;
+    note?: string;
+    recommendation?: string;
+  };
+  thresholds: { psi_watch: number; psi_action: number; min_window: number };
 }
 
 export interface SupportScore {

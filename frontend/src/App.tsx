@@ -5,14 +5,24 @@ import { SafetyStrip } from "./components/SafetyStrip";
 import { SessionStrip } from "./components/SessionStrip";
 import { t } from "./i18n";
 import { AccessReview } from "./pages/AccessReview";
+import { AccessMatrixPage } from "./pages/AccessMatrix";
+import { AuditChain } from "./pages/AuditChain";
 import { Disclosures } from "./pages/Disclosures";
+import { DegradedModes } from "./pages/DegradedModes";
+import { RecoveryEpoch } from "./pages/RecoveryEpoch";
+import { EvaluationReport } from "./pages/EvaluationReport";
+import { ModelMonitoring } from "./pages/ModelMonitoring";
+import { PowerCalculation } from "./pages/PowerCalculation";
+import { ExperimentLookup } from "./pages/ExperimentLookup";
 import { Downtime } from "./pages/Downtime";
 import { EmergencyAccess } from "./pages/EmergencyAccess";
 import { IdentityReviews } from "./pages/IdentityReviews";
 import { LegalHolds } from "./pages/LegalHolds";
 import { MyVisits } from "./pages/MyVisits";
+import { CompleteVisit } from "./pages/CompleteVisit";
 import { Reconciliation } from "./pages/Reconciliation";
 import { ReferralDetail } from "./pages/ReferralDetail";
+import { ReferralList } from "./pages/ReferralList";
 import { SafetyAlerts } from "./pages/SafetyAlerts";
 import { SignIn } from "./pages/SignIn";
 import { Workspace } from "./pages/Workspace";
@@ -38,15 +48,25 @@ export function App() {
   const m = /^#\/referrals\/([^/]+)$/.exec(hash);
   if (!signedIn) page = <SignIn />;
   else if (m?.[1]) page = <ReferralDetail id={decodeURIComponent(m[1])} />;
+  else if (hash === "#/referrals") page = <ReferralList />;
   else if (hash === "#/downtime") page = <Downtime />;
   else if (hash === "#/access") page = <AccessReview />;
+  else if (hash === "#/access-matrix") page = <AccessMatrixPage />;
+  else if (hash === "#/audit") page = <AuditChain />;
   else if (hash === "#/emergency-access") page = <EmergencyAccess />;
   else if (hash === "#/visits") page = <MyVisits />;
+  else if (hash === "#/complete-visit") page = <CompleteVisit />;
   else if (hash === "#/safety") page = <SafetyAlerts />;
   else if (hash === "#/identity-reviews") page = <IdentityReviews />;
   else if (hash === "#/legal-holds") page = <LegalHolds />;
   else if (hash === "#/disclosures") page = <Disclosures />;
   else if (hash === "#/reconciliation") page = <Reconciliation />;
+  else if (hash === "#/degraded") page = <DegradedModes />;
+  else if (hash === "#/recovery-epoch") page = <RecoveryEpoch />;
+  else if (hash === "#/evaluation") page = <EvaluationReport />;
+  else if (hash === "#/monitoring") page = <ModelMonitoring />;
+  else if (hash === "#/power") page = <PowerCalculation />;
+  else if (hash === "#/experiment") page = <ExperimentLookup />;
   else page = <Workspace />;
 
   return (
@@ -64,7 +84,7 @@ export function App() {
           <span className="brand">{t("app.title")}</span>
           {signedIn && (
             <nav aria-label={t("app.nav.label")}>
-              <a href="#/">{t("nav.workspace")}</a> <a href="#/identity-reviews">{t("nav.identity")}</a> <a href="#/legal-holds">{t("nav.legalHolds")}</a> <a href="#/disclosures">{t("nav.disclosures")}</a> <a href="#/reconciliation">{t("nav.reconciliation")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/safety">{t("nav.safety")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a>{" "}
+              <a href="#/">{t("nav.workspace")}</a> <a href="#/referrals">{t("nav.referrals")}</a> <a href="#/identity-reviews">{t("nav.identity")}</a> <a href="#/legal-holds">{t("nav.legalHolds")}</a> <a href="#/disclosures">{t("nav.disclosures")}</a> <a href="#/reconciliation">{t("nav.reconciliation")}</a> <a href="#/degraded">{t("nav.degraded")}</a> <a href="#/recovery-epoch">{t("nav.epoch")}</a> <a href="#/evaluation">{t("nav.evaluation")}</a> <a href="#/monitoring">{t("nav.monitoring")}</a> <a href="#/power">{t("nav.power")}</a> <a href="#/experiment">{t("nav.experiment")}</a> <a href="#/visits">{t("nav.visits")}</a> <a href="#/complete-visit">{t("nav.complete")}</a> <a href="#/safety">{t("nav.safety")}</a> <a href="#/downtime">{t("nav.downtime")}</a> <a href="#/access">{t("nav.access")}</a> <a href="#/access-matrix">{t("nav.matrix")}</a> <a href="#/audit">{t("nav.audit")}</a>{" "}
               <a href="#/emergency-access">{t("nav.emergency")}</a>{" "}
               <button type="button" onClick={signOut}>
                 {t("nav.signOut")}

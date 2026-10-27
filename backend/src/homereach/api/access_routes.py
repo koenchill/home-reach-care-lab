@@ -144,6 +144,13 @@ def review_report(ctx: CtxDep, since_days: int = Query(access.REPORT_DAYS, ge=1,
     return access.build_report(ctx.session, ctx.tenant, ctx.now, since_days)
 
 
+@router.get("/matrix")
+def access_matrix(ctx: CtxDep) -> dict:
+    """The authorization rules the service uses. Read only. The default is deny."""
+    ctx.authorize("access.review.read", None, PM.PRIVACY)
+    return PM.export_matrix()
+
+
 @router.post("/attestations", status_code=201)
 def attest_review(body: AttestIn, ctx: CtxDep) -> dict:
     """First signature on the report that was read (by its digest). It does not yet count: someone in the other access role who is

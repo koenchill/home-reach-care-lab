@@ -128,6 +128,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/access/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Access Matrix
+         * @description The authorization rules the service uses. Read only. The default is deny.
+         */
+        get: operations["access_matrix_api_v1_access_matrix_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/access/review-report": {
         parameters: {
             query?: never;
@@ -301,6 +321,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/appointments/{appointment_id}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reschedule
+         * @description Replaces a source-confirmed visit with a pending reservation. Does not close the referral and does not record completed care.
+         */
+        post: operations["reschedule_api_v1_appointments__appointment_id__reschedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/appointments/{appointment_id}/resolve": {
         parameters: {
             query?: never;
@@ -312,6 +352,26 @@ export interface paths {
         put?: never;
         /** Resolve Exception */
         post: operations["resolve_exception_api_v1_appointments__appointment_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Audit
+         * @description This organization's audit chain, oldest first. Details are not included. Reading does not change the chain.
+         */
+        get: operations["list_audit_api_v1_audit_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -763,6 +823,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/referrals/{referral_id}/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Referral Appointments
+         * @description Appointments stored for this referral. A pending reservation is not a confirmed visit. No score.
+         */
+        get: operations["list_referral_appointments_api_v1_referrals__referral_id__appointments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/referrals/{referral_id}/clinical-clearance": {
         parameters: {
             query?: never;
@@ -774,6 +854,23 @@ export interface paths {
         put?: never;
         /** Clinical Clear */
         post: operations["clinical_clear_api_v1_referrals__referral_id__clinical_clearance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referrals/{referral_id}/clinical-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Flag Clinical Review */
+        post: operations["flag_clinical_review_api_v1_referrals__referral_id__clinical_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -797,6 +894,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/referrals/{referral_id}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Completion
+         * @description Records completed care on a scheduled referral. Not a closure for a decline or a withdrawn order.
+         */
+        post: operations["record_completion_api_v1_referrals__referral_id__completion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referrals/{referral_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Referral History
+         * @description State changes for this referral, oldest first. The rationale and the evidence are not included.
+         */
+        get: operations["referral_history_api_v1_referrals__referral_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/referrals/{referral_id}/holds": {
         parameters: {
             query?: never;
@@ -808,6 +945,23 @@ export interface paths {
         put?: never;
         /** Place Hold */
         post: operations["place_hold_api_v1_referrals__referral_id__holds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referrals/{referral_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Referral */
+        post: operations["resume_referral_api_v1_referrals__referral_id__resume_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1049,6 +1203,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visits/{appointment_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Visit
+         * @description Records authenticated documentation for a visit. Does not close the referral. Only from documentation pending.
+         */
+        post: operations["complete_visit_api_v1_visits__appointment_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visits/{appointment_id}/no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark No Show
+         * @description Records that the patient was not present. Does not close the referral and does not record completed care.
+         *     Only from a source-confirmed appointment.
+         */
+        post: operations["mark_no_show_api_v1_visits__appointment_id__no_show_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visits/{appointment_id}/service-incomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Service Incomplete
+         * @description Records that the visit happened and the service was not completed. Not a no-show and not completed care.
+         *     Only from documentation pending. Does not change the referral.
+         */
+        post: operations["mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace": {
         parameters: {
             query?: never;
@@ -1245,6 +1461,28 @@ export interface components {
             /** Rationale */
             rationale: string;
         };
+        /** CompleteVisitIn */
+        CompleteVisitIn: {
+            /** Authenticated Evidence */
+            authenticated_evidence: string;
+            /** Encounter Reference */
+            encounter_reference: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+        };
+        /** CompletionIn */
+        CompletionIn: {
+            /** Authenticated Evidence */
+            authenticated_evidence: string;
+            /** Encounter Reference */
+            encounter_reference: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+        };
         /** CountersignIn */
         CountersignIn: {
             /**
@@ -1312,6 +1550,15 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** FlagReviewIn */
+        FlagReviewIn: {
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /** Trigger */
+            trigger: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1332,6 +1579,15 @@ export interface components {
             decision: string;
             /** Rationale */
             rationale: string;
+        };
+        /** IncompleteServiceIn */
+        IncompleteServiceIn: {
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /** Reason */
+            reason: string;
         };
         /** InterventionIn */
         InterventionIn: {
@@ -1372,6 +1628,15 @@ export interface components {
             rationale: string;
             /** Release Ref */
             release_ref: string;
+        };
+        /** NoShowIn */
+        NoShowIn: {
+            /** Attempt Log */
+            attempt_log: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
         };
         /** PowerIn */
         PowerIn: {
@@ -1441,6 +1706,22 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** RescheduleIn */
+        RescheduleIn: {
+            /** Clinician Id */
+            clinician_id: string;
+            /** Expected Referral Version */
+            expected_referral_version: number;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+        };
         /** ResolveIn */
         ResolveIn: {
             /** Expected Version */
@@ -1451,6 +1732,15 @@ export interface components {
             resolution: string;
             /** Resolution Ref */
             resolution_ref: string;
+        };
+        /** ResumeIn */
+        ResumeIn: {
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /** Resume Reason */
+            resume_reason: string;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -1752,6 +2042,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    access_matrix_api_v1_access_matrix_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -2071,6 +2383,45 @@ export interface operations {
             };
         };
     };
+    reschedule_api_v1_appointments__appointment_id__reschedule_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resolve_exception_api_v1_appointments__appointment_id__resolve_post: {
         parameters: {
             query?: never;
@@ -2085,6 +2436,40 @@ export interface operations {
                 "application/json": components["schemas"]["ResolveIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_api_v1_audit_get: {
+        parameters: {
+            query?: {
+                cursor?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -2981,6 +3366,39 @@ export interface operations {
             };
         };
     };
+    list_referral_appointments_api_v1_referrals__referral_id__appointments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     clinical_clear_api_v1_referrals__referral_id__clinical_clearance_post: {
         parameters: {
             query?: never;
@@ -2993,6 +3411,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ClinicalClearIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    flag_clinical_review_api_v1_referrals__referral_id__clinical_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagReviewIn"];
             };
         };
         responses: {
@@ -3055,6 +3510,76 @@ export interface operations {
             };
         };
     };
+    record_completion_api_v1_referrals__referral_id__completion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    referral_history_api_v1_referrals__referral_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     place_hold_api_v1_referrals__referral_id__holds_post: {
         parameters: {
             query?: never;
@@ -3072,6 +3597,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_referral_api_v1_referrals__referral_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3461,6 +4023,117 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_visit_api_v1_visits__appointment_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteVisitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_no_show_api_v1_visits__appointment_id__no_show_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoShowIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncompleteServiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -2,14 +2,25 @@ import type {
   AccessReport,
   Attestation,
   AppointmentView,
+  AppointmentList,
+  StateHistory,
   BookRequest,
   BookResult,
+  OutboxJob,
   CancelIn,
   CancelResult,
+  RescheduleIn,
+  RescheduleResult,
+  ResolveIn,
+  ResolveResult,
+  CompleteVisitIn,
+  NoShowIn,
+  IncompleteServiceIn,
   BreakGlassGrant,
   BreakGlassRequest,
   ClinicalClearIn,
   CloseIn,
+  CompletionIn,
   Downtime,
   DisclosurePage,
   LeaseGrant,
@@ -28,9 +39,23 @@ import type {
   ReconciliationReport,
   ReferralDetail,
   HoldIn,
+  ResumeIn,
+  FlagReviewIn,
   ReviewRequest,
   VerificationIn,
+  DegradedModes,
+  RecoveryEpochView,
+  EvaluationReport,
+  ModelMonitoring,
+  ReferralList,
+  PowerIn,
+  PowerResult,
+  ExperimentView,
+  ExperimentReport,
+  AccessMatrix,
+  AuditPage,
   Slots,
+  Proposals,
   SubjectState,
   SupportScore,
   Workspace,
@@ -42,12 +67,34 @@ export const ENDPOINTS = {
   referral: { method: "get", path: "/api/v1/referrals/{referral_id}" },
   verification: { method: "post", path: "/api/v1/referrals/{referral_id}/verifications" },
   referralHold: { method: "post", path: "/api/v1/referrals/{referral_id}/holds" },
+  referralResume: { method: "post", path: "/api/v1/referrals/{referral_id}/resume" },
+  clinicalReview: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-review" },
+  referrals: { method: "get", path: "/api/v1/referrals" },
+  power: { method: "post", path: "/api/v1/experiments/power-calculation" },
+  experiment: { method: "get", path: "/api/v1/experiments/{experiment_id}" },
+  experimentReport: { method: "get", path: "/api/v1/experiments/{experiment_id}/report" },
+  accessMatrix: { method: "get", path: "/api/v1/access/matrix" },
+  audit: { method: "get", path: "/api/v1/audit" },
   clinicalClearance: { method: "post", path: "/api/v1/referrals/{referral_id}/clinical-clearance" },
   referralClose: { method: "post", path: "/api/v1/referrals/{referral_id}/close" },
+  referralCompletion: { method: "post", path: "/api/v1/referrals/{referral_id}/completion" },
   slots: { method: "get", path: "/api/v1/referrals/{referral_id}/slots" },
+  referralAppointments: { method: "get", path: "/api/v1/referrals/{referral_id}/appointments" },
+  referralHistory: { method: "get", path: "/api/v1/referrals/{referral_id}/history" },
+  proposals: { method: "post", path: "/api/v1/schedule-proposals" },
   book: { method: "post", path: "/api/v1/appointments" },
+  job: { method: "get", path: "/api/v1/jobs/{job_id}" },
+  degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
+  recoveryEpoch: { method: "get", path: "/api/v1/system/recovery-epoch" },
+  evaluation: { method: "get", path: "/api/v1/evaluation" },
+  modelMonitoring: { method: "get", path: "/api/v1/monitoring/model" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
+  appointmentReschedule: { method: "post", path: "/api/v1/appointments/{appointment_id}/reschedule" },
+  appointmentResolve: { method: "post", path: "/api/v1/appointments/{appointment_id}/resolve" },
+  visitComplete: { method: "post", path: "/api/v1/visits/{appointment_id}/complete" },
+  visitNoShow: { method: "post", path: "/api/v1/visits/{appointment_id}/no-show" },
+  visitIncomplete: { method: "post", path: "/api/v1/visits/{appointment_id}/service-incomplete" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
@@ -160,21 +207,85 @@ export function createClient(opts: ClientOptions) {
     addVerification: (id: string, body: VerificationIn) => request<ReferralDetail>("post", fill(ENDPOINTS.verification.path, id), body),
     /** A scheduling hold, not a legal hold. The service refuses a state that cannot be held. */
     placeReferralHold: (id: string, body: HoldIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralHold.path, id), body),
+    /** Lifts a scheduling hold. The service returns the referral to validation pending, not to ready. */
+    resumeReferral: (id: string, body: ResumeIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralResume.path, id), body),
+    /** Asks for clinical review. The service accepts this only from validation pending or ready. */
+    flagClinicalReview: (id: string, body: FlagReviewIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalReview.path, id), body),
+    /** One page of referrals. Omit `state` for every state. The list never includes a score. */
+    referrals: (state?: string, cursor?: string) => {
+      const q = new URLSearchParams();
+      if (state) q.set("state", state);
+      if (cursor) q.set("cursor", cursor);
+      const qs = q.toString();
+      return request<ReferralList>("get", qs ? `${ENDPOINTS.referrals.path}?${qs}` : ENDPOINTS.referrals.path);
+    },
+    /** Sample size per arm. This does not create an experiment and it does not start one. */
+    powerCalculation: (body: PowerIn) => request<PowerResult>("post", ENDPOINTS.power.path, body),
+    /** One experiment. This does not start it, stop it, or assign anyone. */
+    experiment: (id: string) => request<ExperimentView>("get", fillWith(ENDPOINTS.experiment.path, "experiment_id", id)),
+    /** Assignment and delivery counts only. Outcomes are not in this report. */
+    experimentReport: (id: string) => request<ExperimentReport>("get", fillWith(ENDPOINTS.experimentReport.path, "experiment_id", id)),
+    /** The authorization rules. This does not change anyone's access. */
+    accessMatrix: () => request<AccessMatrix>("get", ENDPOINTS.accessMatrix.path),
+    /** One page of the audit chain, oldest first. Details are not in the response. */
+    audit: (cursor?: string) => {
+      const q = new URLSearchParams();
+      if (cursor) q.set("cursor", cursor);
+      const qs = q.toString();
+      return request<AuditPage>("get", qs ? `${ENDPOINTS.audit.path}?${qs}` : ENDPOINTS.audit.path);
+    },
     /** Records a clinical reviewer's disposition. The service decides whether the referral changes state. */
     recordClinicalClearance: (id: string, body: ClinicalClearIn) => request<ReferralDetail>("post", fill(ENDPOINTS.clinicalClearance.path, id), body),
     /** Documented closure. The service refuses a state that cannot close, and an active or unresolved appointment. */
     closeReferral: (id: string, body: CloseIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralClose.path, id), body),
+    /** Records completed care on a scheduled referral. Not a closure for a decline or a withdrawn order. */
+    recordCompletion: (id: string, body: CompletionIn) => request<ReferralDetail>("post", fill(ENDPOINTS.referralCompletion.path, id), body),
     slots: (id: string) => request<Slots>("get", fill(ENDPOINTS.slots.path, id)),
+    /** Appointments stored for this referral. A pending reservation is not a confirmed visit. */
+    referralAppointments: (id: string) => request<AppointmentList>("get", fill(ENDPOINTS.referralAppointments.path, id)),
+    /** State changes for this referral, oldest first. The written reason and the evidence are not in the response. */
+    referralHistory: (id: string) => request<StateHistory>("get", fill(ENDPOINTS.referralHistory.path, id)),
+    /** Issues proposals for this referral. A proposal is not a reservation and not a confirmed visit. This does not book. */
+    issueProposals: (referralId: string) => request<Proposals>("post", ENDPOINTS.proposals.path, { referral_id: referralId }),
     book: (body: BookRequest, idempotencyKey: string) =>
       request<BookResult>("post", ENDPOINTS.book.path, body, { "idempotency-key": idempotencyKey }),
+    /** The outbox job created for a booking. `done` means the job finished, not that the visit is confirmed. */
+    job: (id: string) => request<OutboxJob>("get", fillWith(ENDPOINTS.job.path, "job_id", id)),
+    /** The degraded-mode catalog, plus the scoring state this server reports now. */
+    degradedModes: () => request<DegradedModes>("get", ENDPOINTS.degradedModes.path),
+    /** The fencing epoch this server reports. The page does not advance it. */
+    recoveryEpoch: () => request<RecoveryEpochView>("get", ENDPOINTS.recoveryEpoch.path),
+    /** The generated evaluation file. Missing means it has not been generated. This does not approve a model. */
+    evaluation: () => request<EvaluationReport>("get", ENDPOINTS.evaluation.path),
+    /** Drift between two windows. A breach does not change serving. This does not approve a model. */
+    modelMonitoring: () => request<ModelMonitoring>("get", ENDPOINTS.modelMonitoring.path),
     /** The appointment as stored. The page compares `referral_id` before offering a cancel. */
     appointment: (id: string) => request<AppointmentView>("get", fillWith(ENDPOINTS.appointment.path, "appointment_id", id)),
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */
     cancelAppointment: (id: string, body: CancelIn, idempotencyKey: string) =>
       request<CancelResult>("post", fillWith(ENDPOINTS.appointmentCancel.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
+    /** Replaces a confirmed visit with a pending reservation. Does not close the referral. */
+    rescheduleAppointment: (id: string, body: RescheduleIn, idempotencyKey: string) =>
+      request<RescheduleResult>("post", fillWith(ENDPOINTS.appointmentReschedule.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
+    /** The reconciliation owner closes an unresolved exception. The reply says whether the referral is ready again. */
+    resolveAppointment: (id: string, body: ResolveIn) =>
+      request<ResolveResult>("post", fillWith(ENDPOINTS.appointmentResolve.path, "appointment_id", id), body),
+    /** Records authenticated documentation. Does not close the referral. The service accepts this only from documentation pending. */
+    completeVisit: (id: string, body: CompleteVisitIn) =>
+      request<AppointmentView>("post", fillWith(ENDPOINTS.visitComplete.path, "appointment_id", id), body),
+    /** Records that the patient was not present. Does not close the referral and does not record completed care. */
+    markNoShow: (id: string, body: NoShowIn) =>
+      request<AppointmentView>("post", fillWith(ENDPOINTS.visitNoShow.path, "appointment_id", id), body),
+    /** Records that the visit happened and the service was not completed. Not a no-show. Does not change the referral. */
+    markServiceIncomplete: (id: string, body: IncompleteServiceIn) =>
+      request<AppointmentView>("post", fillWith(ENDPOINTS.visitIncomplete.path, "appointment_id", id), body),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
-    accessReport: () => request<AccessReport>("get", ENDPOINTS.accessReport.path),
+    accessReport: (sinceDays = 90) =>
+      request<AccessReport>(
+        "get",
+        sinceDays === 90 ? ENDPOINTS.accessReport.path : `${ENDPOINTS.accessReport.path}?since_days=${sinceDays}`,
+      ),
     /** First of two signatures: it counts as a sign-off only once someone in the other access role countersigns. */
     attest: (reportDigest: string, comment: string) =>
       request<Attestation>("post", ENDPOINTS.attest.path, { report_digest: reportDigest, comment }),

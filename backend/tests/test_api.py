@@ -13,6 +13,7 @@ from sqlalchemy import func, select, update
 from homereach.api import routes
 from homereach.domain.errors import HTTP_STATUS, ProblemCode
 from homereach.persistence import models as M
+from homereach.persistence import services as svc
 
 from .apihelp import NOW, Env
 
@@ -121,6 +122,30 @@ def test_expiring_input_blocks_booking_and_returns_to_validation(env):
     past = NOW - timedelta(minutes=1)
     _verify(env, "S-101", "eligibility", expires=past)
     assert env.call("GET", "/referrals/S-101").json()["state"] == "validation_pending"
+
+
+def test_resume_lifts_a_scheduling_hold_back_to_validation_pending(env):
+    body = {"resume_reason": "callback received", "rationale": "the household is ready to schedule", "expected_version": 1}
+    wrong_state = env.call("POST", "/referrals/S-101/resume", json=body)
+    assert wrong_state.status_code == 409 and wrong_state.json()["error"]["code"] == "illegal_transition"
+    assert env.call("POST", "/referrals/S-107/resume", "ops", json=body).status_code == 403
+    stale = env.call("POST", "/referrals/S-107/resume", json={**body, "expected_version": 9})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    r = env.call("POST", "/referrals/S-107/resume", json=body)
+    assert r.status_code == 200
+    assert r.json()["state"] == "validation_pending"
+    assert r.json()["hold_reason"] is None
+
+
+def test_flag_clinical_review_from_ready(env):
+    body = {"trigger": "order needs a clinician", "rationale": "the order is outside the usual service", "expected_version": 1}
+    held = env.call("POST", "/referrals/S-107/clinical-review", json=body)
+    assert held.status_code == 409 and held.json()["error"]["code"] == "illegal_transition"
+    assert env.call("POST", "/referrals/S-101/clinical-review", "ops", json=body).status_code == 403
+    stale = env.call("POST", "/referrals/S-101/clinical-review", json={**body, "expected_version": 9})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    r = env.call("POST", "/referrals/S-101/clinical-review", json=body)
+    assert r.status_code == 200 and r.json()["state"] == "needs_clinical_review"
 
 
 def test_clinical_clearance_only_by_clinical_reviewer(env):
@@ -302,7 +327,220 @@ def test_cancel_requires_valid_category_and_role(env):
     assert deny.status_code == 403
 
 
+def _confirm_for_real(env, appt_id: str) -> None:
+    """The worker path: the appointment is source-confirmed and the referral becomes scheduled."""
+    with env.session() as s:
+        svc.confirm_appointment(s, s.get(M.Appointment, appt_id), external_id="EXT-1", source_version=1, actor="worker",
+                                now=NOW, correlation_id="corr-test")
+        s.commit()
+
+
+def test_cancelling_the_only_confirmed_visit_returns_the_referral_to_ready(env):
+    pending = _booked(env)
+    early = env.call("POST", f"/appointments/{pending['id']}/cancel", json={
+        "category": "operational", "rationale": "not needed", "expected_version": pending["version"]},
+        headers={"idempotency-key": "cancel-key-00005"})
+    assert early.status_code == 200 and early.json()["referral_reopened"] is False
+    assert "ready to schedule again" not in early.json()["message"]
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "ready"
+
+    slots = env.call("GET", "/referrals/S-101/slots").json()["slots"]
+    first = next(s for s in slots if s["clinician_id"] == "C-1")
+    second = next(s for s in slots if s["clinician_id"] == "C-2")
+    a = env.book("S-101", first).json()["appointment"]
+    b = env.book("S-101", second).json()["appointment"]
+    _confirm_for_real(env, a["id"])
+    _confirm_for_real(env, b["id"])
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "scheduled"
+    a = env.call("GET", f"/appointments/{a['id']}").json()
+    one = env.call("POST", f"/appointments/{a['id']}/cancel", json={
+        "category": "patient", "rationale": "patient asked to drop one visit", "expected_version": a["version"]},
+        headers={"idempotency-key": "cancel-key-00006"})
+    assert one.status_code == 200 and one.json()["referral_reopened"] is False
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "scheduled"
+    b = env.call("GET", f"/appointments/{b['id']}").json()
+    both = env.call("POST", f"/appointments/{b['id']}/cancel", json={
+        "category": "operational", "rationale": "the other visit is also cancelled", "expected_version": b["version"]},
+        headers={"idempotency-key": "cancel-key-00007"})
+    assert both.status_code == 200 and both.json()["referral_reopened"] is True
+    assert "ready to schedule again" in both.json()["message"]
+    assert "reconciliation" in both.json()["message"]
+    referral = env.call("GET", "/referrals/S-101").json()
+    assert referral["state"] == "ready"
+    assert referral["state"] not in ("closed", "completed")
+
+
+def test_reschedule_replaces_a_confirmed_visit_and_does_not_close_the_referral(env):
+    slots = env.call("GET", "/referrals/S-101/slots").json()["slots"]
+    first = next(s for s in slots if s["clinician_id"] == "C-1")
+    other = next(s for s in slots if s["clinician_id"] == "C-2")
+    a = env.book("S-101", first).json()["appointment"]
+    ref = env.call("GET", "/referrals/S-101").json()
+    early_body = {"clinician_id": other["clinician_id"], "start": other["start"], "rationale": "patient asked for a later day",
+                  "expected_version": a["version"], "expected_referral_version": ref["version"]}
+    too_soon = env.call("POST", f"/appointments/{a['id']}/reschedule", json=early_body, headers={"idempotency-key": "reschedule-0001"})
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    _confirm_for_real(env, a["id"])
+    view = env.call("GET", f"/appointments/{a['id']}").json()
+    scheduled = env.call("GET", "/referrals/S-101").json()
+    assert scheduled["state"] == "scheduled"
+    body = {**early_body, "expected_version": view["version"], "expected_referral_version": scheduled["version"]}
+    assert env.call("POST", f"/appointments/{a['id']}/reschedule", "clin1", json=body, headers={"idempotency-key": "reschedule-0002"}).status_code == 403
+    stale = env.call("POST", f"/appointments/{a['id']}/reschedule", json={**body, "expected_version": view["version"] - 1},
+                     headers={"idempotency-key": "reschedule-0003"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    ok = env.call("POST", f"/appointments/{a['id']}/reschedule", "sched", json=body, headers={"idempotency-key": "reschedule-0004"})
+    assert ok.status_code == 200
+    assert ok.json()["appointment"]["state"] == "rescheduled"
+    replacement = ok.json()["replacement"]
+    assert replacement["state"] == "reservation_pending"
+    assert replacement["display_state"] == "reserved (pending source confirmation)"
+    assert replacement["id"] != a["id"]
+    assert "not a confirmed visit" in ok.json()["message"]
+    assert "not closed" in ok.json()["message"]
+    referral = env.call("GET", "/referrals/S-101").json()
+    assert referral["state"] == "scheduled"
+    assert referral["state"] not in ("closed", "completed")
+    replay = env.call("POST", f"/appointments/{a['id']}/reschedule", "sched", json=body, headers={"idempotency-key": "reschedule-0004"})
+    assert replay.status_code == 200 and replay.json()["replacement"]["id"] == replacement["id"]
+    with env.session() as s:
+        n = s.execute(select(func.count()).select_from(M.Appointment).where(M.Appointment.referral_id == "S-101")).scalar()
+        topics = [o.topic for o in s.execute(select(M.OutboxEvent)).scalars()]
+    assert n == 2
+    assert "schedule.notify" in topics and "schedule.writeback" in topics
+
+
+def test_resolving_a_cancelled_exception_reopens_a_scheduled_referral(env):
+    a = _booked(env)
+    _confirm_for_real(env, a["id"])
+    with env.session() as s:
+        svc.raise_appointment_exception(
+            s, s.get(M.Appointment, a["id"]), {"source": "disagrees"}, {"local": "confirmed"}, "worker", NOW,
+            "source and local facts disagree", "corr-test")
+        s.commit()
+    view = env.call("GET", f"/appointments/{a['id']}").json()
+    assert view["state"] == "unresolved"
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "scheduled"
+    body = {"resolution": "cancel", "resolution_ref": "phone-2026-10-27", "rationale": "the source has no booking",
+            "expected_version": view["version"]}
+    ok = env.call("POST", f"/appointments/{a['id']}/resolve", "recon", json=body)
+    assert ok.status_code == 200 and ok.json()["appointment"]["state"] == "cancelled_operational"
+    assert ok.json()["referral_reopened"] is True
+    assert "ready to schedule again" in ok.json()["message"]
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "ready"
+
+
 # ---- clinician check-in ------------------------------------------------------------------------------------------
+def test_referral_appointments_list_pending_as_reserved_and_omit_a_score(env):
+    assert env.call("GET", "/referrals/S-101/appointments", "ops").status_code == 403
+    empty = env.call("GET", "/referrals/S-101/appointments")
+    assert empty.status_code == 200 and empty.json()["items"] == []
+    a = _booked(env)
+    body = env.call("GET", "/referrals/S-101/appointments").json()
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["id"] == a["id"] and item["state"] == "reservation_pending"
+    assert item["display_state"] == "reserved (pending source confirmation)"
+    assert "support_score" not in json.dumps(body)
+    env.confirm(a["id"])
+    confirmed = env.call("GET", "/referrals/S-101/appointments").json()["items"][0]
+    assert confirmed["display_state"] == "confirmed" and confirmed["state"] == "source_confirmed"
+
+
+def test_referral_history_is_oldest_first_and_omits_the_rationale(env):
+    assert env.call("GET", "/referrals/S-101/history", "ops").status_code == 403
+    assert env.call("GET", "/referrals/S-101/history", "clin1").status_code == 200
+    before = env.call("GET", "/referrals/S-101").json()
+    assert env.call("GET", "/referrals/S-101/history").json()["items"] == []
+    with env.session() as s:
+        s.add(M.StateEventRow(
+            tenant_id="t1", machine="appointment", entity_id="S-101", seq=1, from_state="reservation_pending",
+            to_state="source_confirmed", command="decoy_command", actor="nope", at=NOW, rationale="secret-rationale",
+            evidence={"leak": "secret-evidence"}, correlation_id="decoy",
+        ))
+        s.commit()
+    held = env.call("POST", "/referrals/S-101/holds", json={
+        "hold_reason": "secret-evidence", "rationale": "secret-rationale", "expected_version": before["version"],
+    })
+    assert held.status_code == 201
+    resumed = env.call("POST", "/referrals/S-101/resume", json={
+        "resume_reason": "secret-evidence", "rationale": "secret-rationale", "expected_version": held.json()["version"],
+    })
+    assert resumed.status_code == 200
+    version = env.call("GET", "/referrals/S-101").json()["version"]
+    body = env.call("GET", "/referrals/S-101/history").json()
+    assert env.call("GET", "/referrals/S-101").json()["version"] == version
+    items = body["items"]
+    assert [i["command"] for i in items] == ["place_hold", "resume"]
+    assert [i["seq"] for i in items] == [1, 2]
+    assert items[0]["from_state"] == "ready" and items[0]["to_state"] == "on_hold"
+    assert items[1]["from_state"] == "on_hold" and items[1]["to_state"] == "validation_pending"
+    assert all(set(i) == {"seq", "at", "from_state", "to_state", "command", "actor"} for i in items)
+    dumped = json.dumps(body)
+    assert "secret-rationale" not in dumped and "secret-evidence" not in dumped and "decoy_command" not in dumped
+
+
+def test_no_show_records_absence_and_leaves_the_referral_unchanged(env):
+    a = _booked(env)
+    early = {"attempt_log": "called twice, no answer", "rationale": "patient was not present", "expected_version": a["version"]}
+    too_soon = env.call("POST", f"/visits/{a['id']}/no-show", "clin1", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    env.confirm(a["id"])
+    view = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    before = env.call("GET", f"/referrals/{view['referral_id']}").json()["state"]
+    body = {**early, "expected_version": view["version"]}
+    assert env.call("POST", f"/visits/{a['id']}/no-show", "coord", json=body).status_code == 403
+    assert env.call("POST", f"/visits/{a['id']}/no-show", "clin2", json=body).status_code == 403
+    stale = env.call("POST", f"/visits/{a['id']}/no-show", "clin1", json={**body, "expected_version": view["version"] - 1})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    ok = env.call("POST", f"/visits/{a['id']}/no-show", "clin1", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "no_show"
+    assert env.call("GET", f"/referrals/{view['referral_id']}").json()["state"] == before
+
+
+def test_incomplete_service_is_not_a_no_show_and_leaves_the_referral_unchanged(env):
+    a = _booked(env)
+    env.confirm(a["id"])
+    confirmed = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    early = {"reason": "care could not be finished", "rationale": "the visit happened", "expected_version": confirmed["version"]}
+    too_soon = env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin1", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_in", "occurred_at": NOW.isoformat()})
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_out", "occurred_at": NOW.isoformat()})
+    pending = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    assert pending["state"] == "documentation_pending"
+    before = env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"]
+    body = {**early, "expected_version": pending["version"]}
+    assert env.call("POST", f"/visits/{a['id']}/service-incomplete", "coord", json=body).status_code == 403
+    assert env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin2", json=body).status_code == 403
+    ok = env.call("POST", f"/visits/{a['id']}/service-incomplete", "clin1", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "service_incomplete"
+    assert env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"] == before
+
+
+def test_record_completion_completes_scheduled_care_and_is_not_a_closure(env):
+    a = _booked(env)
+    ready = env.call("GET", "/referrals/S-101").json()
+    early = {"encounter_reference": "enc-1", "authenticated_evidence": "sig-1", "rationale": "care was completed",
+             "expected_version": ready["version"]}
+    too_soon = env.call("POST", "/referrals/S-101/completion", "rev", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    with env.session() as s:
+        svc.confirm_appointment(s, s.get(M.Appointment, a["id"]), external_id="EXT-1", source_version=1, actor="worker",
+                                now=NOW, correlation_id="corr-test")
+        s.commit()
+    scheduled = env.call("GET", "/referrals/S-101").json()
+    assert scheduled["state"] == "scheduled"
+    body = {**early, "expected_version": scheduled["version"]}
+    assert env.call("POST", "/referrals/S-101/completion", "coord", json=body).status_code == 403
+    assert env.call("POST", "/referrals/S-101/completion", "clin1", json=body).status_code == 403
+    ok = env.call("POST", "/referrals/S-101/completion", "rev", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "completed"
+    assert ok.json()["state"] != "closed"
+    again = env.call("POST", "/referrals/S-101/completion", "rev", json={**body, "expected_version": ok.json()["version"]})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "illegal_transition"
+
+
 def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):
     a = _booked(env)
     body = {"kind": "check_in", "occurred_at": NOW.isoformat()}
@@ -314,6 +552,35 @@ def test_check_in_requires_assigned_clinician_and_confirmed_appointment(env):
     assert ok.status_code == 201 and ok.json()["state"] == "checked_in"
     out = env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_out", "occurred_at": NOW.isoformat()})
     assert out.json()["state"] == "documentation_pending"
+
+
+def test_complete_visit_records_documentation_and_leaves_the_referral_open(env):
+    a = _booked(env)
+    env.confirm(a["id"])
+    confirmed = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    early = {
+        "encounter_reference": "enc-1", "authenticated_evidence": "sig-1",
+        "rationale": "authenticated note", "expected_version": confirmed["version"],
+    }
+    too_soon = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json=early)
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_in", "occurred_at": NOW.isoformat()})
+    env.call("POST", f"/visits/{a['id']}/check-ins", "clin1", json={"kind": "check_out", "occurred_at": NOW.isoformat()})
+    pending = env.call("GET", f"/appointments/{a['id']}", "clin1").json()
+    assert pending["state"] == "documentation_pending"
+    body = {**early, "expected_version": pending["version"]}
+    assert env.call("POST", f"/visits/{a['id']}/complete", "coord", json=body).status_code == 403
+    assert env.call("POST", f"/visits/{a['id']}/complete", "clin2", json=body).status_code == 403
+    stale = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json={**body, "expected_version": pending["version"] - 1})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    before = env.call("GET", f"/referrals/{pending['referral_id']}").json()["state"]
+    ok = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json=body)
+    assert ok.status_code == 200 and ok.json()["state"] == "completed"
+    referral = env.call("GET", f"/referrals/{pending['referral_id']}").json()
+    assert referral["state"] == before
+    assert referral["state"] not in ("completed", "closed")
+    again = env.call("POST", f"/visits/{a['id']}/complete", "clin1", json={**body, "expected_version": ok.json()["version"]})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "illegal_transition"
 
 
 # ---- offline sync -------------------------------------------------------------------------------------------------
@@ -490,3 +757,15 @@ def test_openapi_documents_error_envelope_and_paths(env):
     spec = env.app.openapi()
     assert "/api/v1/appointments" in spec["paths"] and spec["info"]["version"]
     assert uuid.UUID(int=0)  # keep uuid import used
+
+
+def test_audit_chain_read_omits_details_and_pages_by_sequence(env):
+    assert env.call("GET", "/audit", "coord").status_code == 403
+    first = env.call("GET", "/audit?limit=1", "audit")
+    assert first.status_code == 200
+    body = first.json()
+    assert body["next_cursor"]
+    assert set(body["items"][0]) == {"seq", "ts", "kind", "actor", "action", "object", "purpose", "result"}
+    nxt = env.call("GET", f"/audit?limit=1&cursor={body['next_cursor']}", "audit")
+    assert nxt.status_code == 200 and nxt.json()["items"][0]["seq"] > body["items"][0]["seq"]
+    assert env.call("GET", "/audit", "priv").status_code == 200
