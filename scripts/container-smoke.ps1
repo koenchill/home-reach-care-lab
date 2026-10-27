@@ -109,8 +109,11 @@ try {
     $emptyUrl = "postgresql+psycopg://homereach:smoke@${pg}:5432/homereach_empty"
     $env:HOMEREACH_OIDC_ROLE_MAP = '{"coordinators":"coordinator"}'
     $metricsToken = (Key) + (Key)
+    # Production refuses to start without the epoch high-water file. The directory must exist, so every
+    # production launch below mounts a tmpfs on /tmp (the long-running one through $hardening).
     $prod = @(
         "-e", "HOMEREACH_ENV=production", "-e", "HOMEREACH_METRICS_TOKEN=$metricsToken",
+        "-e", "HOMEREACH_EPOCH_SEEN_FILE=/tmp/homereach-epoch-seen",
         "-e", "HOMEREACH_IDENTITY=oidc", "-e", "HOMEREACH_OIDC_ISSUER=https://idp.example.org", "-e", "HOMEREACH_OIDC_AUDIENCE=homereach-api",
         "-e", "HOMEREACH_OIDC_JWKS_URL=https://idp.example.org/jwks.json", "-e", "HOMEREACH_OIDC_ROLE_MAP",  # value comes from this process (JSON quotes do not survive native argument passing in Windows PowerShell)
         "-e", "HOMEREACH_KEY_SOURCE=files", "-e", "HOMEREACH_KEYS_DIR=/run/homereach/keys", "-v", "${keysDir}:/run/homereach/keys:ro",
@@ -152,11 +155,11 @@ try {
     Write-Host "== refusals"
     $unsafe = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e "HOMEREACH_DATABASE_URL=sqlite+pysqlite:///x.db" $Image }
     Check "production refuses SQLite and keys that are not from mounted rings" ($unsafe -match "PostgreSQL" -and $unsafe -match "HOMEREACH_KEY_SOURCE=files") $unsafe
-    $unmigrated = Quiet { docker run --rm --network $net @prod -e "HOMEREACH_DATABASE_URL=$emptyUrl" $Image }
+    $unmigrated = Quiet { docker run --rm --network $net --tmpfs /tmp @prod -e "HOMEREACH_DATABASE_URL=$emptyUrl" $Image }
     Check "production refuses a database that was never migrated" ($unmigrated -match "not at the expected version") $unmigrated
     $devtoken = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e "HOMEREACH_DATABASE_URL=$dbUrl" -e "HOMEREACH_AUTH_KEY=$(Key)$(Key)" -e "HOMEREACH_AUDIT_HMAC_KEY=$(Key)$(Key)" -e "HOMEREACH_LEASE_KEY=$(Key)$(Key)" -e "HOMEREACH_JOB_KEY=$(Key)$(Key)" $Image }
     Check "production refuses the development token identity" ($devtoken -match "requires HOMEREACH_IDENTITY=oidc") $devtoken
-    $envkey = Quiet { docker run --rm --network $net @prod -e "HOMEREACH_DATABASE_URL=$dbUrl" -e "HOMEREACH_JOB_KEY=$(Key)$(Key)" $Image }
+    $envkey = Quiet { docker run --rm --network $net --tmpfs /tmp @prod -e "HOMEREACH_DATABASE_URL=$dbUrl" -e "HOMEREACH_JOB_KEY=$(Key)$(Key)" $Image }
     Check "production refuses key material in the environment" ($envkey -match "must not be in the environment; remove HOMEREACH_JOB_KEY") $envkey
     $nokeys = Quiet { docker run --rm --network $net -e HOMEREACH_ENV=production -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/nowhere -e "HOMEREACH_DATABASE_URL=$dbUrl" $Image }
     Check "production refuses a missing key directory" ($nokeys -match "key\s+rings:\s+audit: cannot read") $nokeys
@@ -168,7 +171,7 @@ try {
     Remove-Item -Recurse -Force (Join-Path $badDir "job")
     Copy-Item -Recurse (Join-Path $issuerDir "job") (Join-Path $badDir "job")
     $prodBad = $prod | ForEach-Object { $_.Replace($keysDir, $badDir) }
-    $badjob = Quiet { docker run --rm --network $net @prodBad -e "HOMEREACH_DATABASE_URL=$dbUrl" $Image }
+    $badjob = Quiet { docker run --rm --network $net --tmpfs /tmp @prodBad -e "HOMEREACH_DATABASE_URL=$dbUrl" $Image }
     Check "production refuses a job ring that can sign" ($badjob -match "cannot sign") $badjob
 
     Write-Host "== job claims"

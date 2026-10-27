@@ -161,9 +161,10 @@ docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api alembic upgrade head
 # 2. check
 docker run --rm -e HOMEREACH_DATABASE_URL=... homereach-api python -m homereach.persistence.schema_version
 # 3. serve (settings per the tables above; production refuses unsafe ones). Key rings are mounted read-only, never passed as variables:
-docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -v /path/to/keys:/run/homereach/keys:ro -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/run/homereach/keys -e HOMEREACH_ENV=production ... homereach-api
+docker run -d --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -v /path/to/keys:/run/homereach/keys:ro -v /var/lib/homereach:/var/lib/homereach -e HOMEREACH_KEY_SOURCE=files -e HOMEREACH_KEYS_DIR=/run/homereach/keys -e HOMEREACH_EPOCH_SEEN_FILE=/var/lib/homereach/epoch-seen -e HOMEREACH_ENV=production ... homereach-api
 ```
 
+- The epoch file is on its own writable volume, outside the database backup. Do not put it on the `/tmp` tmpfs: that disk disappears when the container is replaced, and a restart would no longer notice an older restored epoch. The directory must exist and be writable by uid 10001 before the process starts. The image smoke test uses `/tmp/homereach-epoch-seen` only because that throwaway container already has a tmpfs on `/tmp`.
 - One process per container; scale with replicas. Rate limits are shared through the database (`HOMEREACH_RATE_LIMIT_STORE`), so replicas share one budget per user.
 - Probes: liveness `/healthz`, readiness `/readyz`. The image's built-in health check uses `/healthz` only.
 - The signed model and evaluation report are **not** in the image (the committed model is development-signed and production
