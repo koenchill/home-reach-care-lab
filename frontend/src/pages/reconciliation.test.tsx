@@ -53,7 +53,8 @@ describe("reconciliation report", () => {
     expect(screen.getByText("2 pending.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open identity reviews" })).toHaveAttribute("href", "#/identity-reviews");
     expect(screen.getByRole("link", { name: "Reconciliation" })).toHaveAttribute("href", "#/reconciliation");
-    expect(screen.queryByRole("button", { name: /resolve/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record this resolution" })).toBeDisabled();
+    expect(screen.getByText(/does not edit an event/)).toBeInTheDocument();
     expect(m.calls.filter((c) => c.method !== "GET")).toEqual([]);
     await expectNoA11yViolations();
   });
@@ -79,6 +80,31 @@ describe("reconciliation report", () => {
     expect(screen.getAllByText("None").length).toBeGreaterThan(0);
   });
 
+  it("records a resolution with the version just read and shows the service's reply", async () => {
+    const m = mockFetch({
+      [REPORT]: report(),
+      "GET /api/v1/appointments/appt-1": { body: { id: "appt-1", referral_id: "S-101", clinician_id: "C-1", start: "2026-10-27T15:00:00Z", state: "unresolved", display_state: "unresolved", version: 4 } },
+      "POST /api/v1/appointments/appt-1/resolve": { body: { appointment: { id: "appt-1", state: "cancelled_operational", version: 5 }, referral_reopened: true, message: "The referral is ready to schedule again." } },
+    });
+    const user = await signedInApp(m.fetch, HASH);
+    await screen.findByRole("heading", { name: "Reconciliation" });
+    await user.type(screen.getByLabelText("Unresolved appointment id"), "appt-1");
+    await user.click(screen.getByRole("button", { name: "Find this appointment" }));
+    expect(await screen.findByText(/version 4, state unresolved/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Resolution"), "cancel");
+    await user.type(screen.getByLabelText(/Resolution reference/), "phone-2026-10-27");
+    await user.type(screen.getByLabelText(/Why this resolution/), "the source has no booking");
+    await user.click(screen.getByRole("button", { name: "Record this resolution" }));
+    expect(await screen.findByText(/ready to schedule again/)).toBeInTheDocument();
+    const sent = m.calls.find((c) => c.url === "/api/v1/appointments/appt-1/resolve");
+    expect(sent?.body).toEqual({
+      resolution: "cancel",
+      resolution_ref: "phone-2026-10-27",
+      rationale: "the source has no booking",
+      expected_version: 4,
+    });
+  });
+
   it("shows a refusal as an error, not an empty report", async () => {
     const m = mockFetch({ [REPORT]: err(403, "authorization_denied", "role not permitted") });
     await signedInApp(m.fetch, HASH);
@@ -93,6 +119,9 @@ describe("reconciliation report", () => {
     await screen.findByRole("button", { name: "Refresh" });
     setOnline(false);
     expect(await screen.findByText(/cannot be refreshed/)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be recorded/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Find this appointment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Record this resolution" })).toBeDisabled();
   });
 });

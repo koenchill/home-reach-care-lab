@@ -852,6 +852,45 @@
         "title": "QueuedIn",
         "type": "object"
       },
+      "RescheduleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "clinician_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Clinician Id",
+            "type": "string"
+          },
+          "expected_referral_version": {
+            "title": "Expected Referral Version",
+            "type": "integer"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clinician_id",
+          "start",
+          "rationale",
+          "expected_version",
+          "expected_referral_version"
+        ],
+        "title": "RescheduleIn",
+        "type": "object"
+      },
       "ResolveIn": {
         "additionalProperties": false,
         "properties": {
@@ -1928,6 +1967,74 @@
           }
         },
         "summary": "Cancel"
+      }
+    },
+    "/api/v1/appointments/{appointment_id}/reschedule": {
+      "post": {
+        "description": "Replaces a source-confirmed visit with a pending reservation. Does not close the referral and does not record completed care.",
+        "operationId": "reschedule_api_v1_appointments__appointment_id__reschedule_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reschedule Api V1 Appointments  Appointment Id  Reschedule Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reschedule"
       }
     },
     "/api/v1/appointments/{appointment_id}/resolve": {

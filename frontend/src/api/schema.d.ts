@@ -321,6 +321,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/appointments/{appointment_id}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reschedule
+         * @description Replaces a source-confirmed visit with a pending reservation. Does not close the referral and does not record completed care.
+         */
+        post: operations["reschedule_api_v1_appointments__appointment_id__reschedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/appointments/{appointment_id}/resolve": {
         parameters: {
             query?: never;
@@ -1686,6 +1706,22 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** RescheduleIn */
+        RescheduleIn: {
+            /** Clinician Id */
+            clinician_id: string;
+            /** Expected Referral Version */
+            expected_referral_version: number;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+        };
         /** ResolveIn */
         ResolveIn: {
             /** Expected Version */
@@ -2322,6 +2358,45 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CancelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reschedule_api_v1_appointments__appointment_id__reschedule_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleIn"];
             };
         };
         responses: {

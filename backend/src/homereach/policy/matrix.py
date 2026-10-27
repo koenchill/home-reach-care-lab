@@ -68,6 +68,8 @@ RULES: dict[str, Rule] = {
         _r("proposal.create", _STAFF, _TC, "phi"),
         _r("appointment.book", _STAFF, {TREATMENT}, "phi"),
         _r("appointment.cancel", _STAFF, _TC, "phi"),
+        _r("appointment.reschedule", _STAFF, _TC, "phi",
+           description="replaces a confirmed visit with a pending reservation; not completed care and not a referral closure"),
         _r("appointment.check_in", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("appointment.check_out", {R.FIELD_CLINICIAN}, {TREATMENT}, "phi", require_assignment=True),
         _r("appointment.complete", {R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}, {TREATMENT}, "phi", require_assignment=True),

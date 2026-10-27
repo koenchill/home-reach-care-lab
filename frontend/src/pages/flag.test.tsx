@@ -27,7 +27,7 @@ describe("request a clinical review", () => {
     });
     const user = await signedInApp(m.fetch, HASH);
     expect(await screen.findByText(/does not clear the review/)).toBeInTheDocument();
-    expect(screen.getByText(/does not close the referral/)).toBeInTheDocument();
+    expect(screen.getByText(/does not clear the review and it does not close the referral/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Request clinical review" })).toBeDisabled();
     await user.type(screen.getByLabelText(/What prompted the review/), "order needs a clinician");
     await user.type(screen.getByLabelText(/Why this request is recorded/), "the order is outside the usual service");

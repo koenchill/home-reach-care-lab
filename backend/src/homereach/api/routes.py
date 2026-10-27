@@ -98,6 +98,14 @@ class CancelIn(Strict):
     expected_version: int
 
 
+class RescheduleIn(Strict):
+    clinician_id: str = Field(min_length=1, max_length=64)
+    start: AwareDatetime
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+    expected_referral_version: int
+
+
 class CheckInIn(Strict):
     kind: str  # check_in | check_out
     occurred_at: AwareDatetime
@@ -547,12 +555,45 @@ def cancel(appointment_id: str, body: CancelIn, ctx: CtxDep, idempotency_key: An
         if appt.version != body.expected_version:
             raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review",
                               {"current_version": appt.version})
+        prior = svc.get_referral(ctx.session, ctx.tenant, appt.referral_id).state
         svc.cancel_appointment(ctx.session, appt, category=body.category, role=ctx.role_for({R.COORDINATOR, R.SCHEDULER}),
                                actor=ctx.actor, now=ctx.now, rationale=body.rationale, correlation_id=ctx.correlation_id)
-        return 200, {"appointment": appointment_view(appt),
-                     "message": "Cancellation recorded; capacity is released only after source reconciliation."}
+        reopened = prior == "scheduled" and svc.get_referral(ctx.session, ctx.tenant, appt.referral_id).state == "ready"
+        message = "Cancellation recorded; capacity is released only after source reconciliation."
+        if reopened:
+            message += " The referral is ready to schedule again."
+        return 200, {"appointment": appointment_view(appt), "referral_reopened": reopened, "message": message}
 
     _, payload = ctx.run_idempotent(idempotency_key, f"POST /appointments/{appointment_id}/cancel", body.model_dump(mode="json"), run)
+    return payload
+
+
+@router.post("/appointments/{appointment_id}/reschedule")
+def reschedule(appointment_id: str, body: RescheduleIn, ctx: CtxDep, idempotency_key: Annotated[str | None, Header()] = None) -> dict:
+    """Replaces a source-confirmed visit with a pending reservation. Does not close the referral and does not record completed care."""
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("appointment.reschedule", svc.appointment_resource(ctx.session, appt), PM.OPERATIONS)
+    ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
+
+    def run() -> tuple[int, dict]:
+        if appt.version != body.expected_version:
+            raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review",
+                              {"current_version": appt.version})
+        old, replacement = svc.reschedule_appointment(
+            ctx.session, appt, clinician_id=body.clinician_id, start=body.start,
+            expected_referral_version=body.expected_referral_version,
+            role=ctx.role_for({R.COORDINATOR, R.SCHEDULER}), actor=ctx.actor, now=ctx.now,
+            rationale=body.rationale, correlation_id=ctx.correlation_id)
+        return 200, {
+            "appointment": appointment_view(old),
+            "replacement": appointment_view(replacement),
+            "message": "The previous visit is rescheduled. The replacement is a pending reservation, not a confirmed visit. "
+                       "Capacity for the previous visit is released only after source reconciliation. "
+                       "Completed care was not recorded. The referral was not closed.",
+        }
+
+    _, payload = ctx.run_idempotent(idempotency_key, f"POST /appointments/{appointment_id}/reschedule",
+                                    body.model_dump(mode="json"), run)
     return payload
 
 
@@ -837,6 +878,7 @@ def resolve_exception(appointment_id: str, body: ResolveIn, ctx: CtxDep) -> dict
     ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
     if appt.version != body.expected_version:
         raise DomainError(ProblemCode.VERSION_CONFLICT, "appointment changed; refresh and review", {"current_version": appt.version})
+    prior = svc.get_referral(ctx.session, ctx.tenant, appt.referral_id).state
     finding = ctx.session.execute(select(M.ReconciliationFinding).where(M.ReconciliationFinding.appointment_id == appt.id)
                                   .order_by(M.ReconciliationFinding.created_at.desc(), M.ReconciliationFinding.id.desc())
                                   .limit(1)).scalars().first()
@@ -846,7 +888,11 @@ def resolve_exception(appointment_id: str, body: ResolveIn, ctx: CtxDep) -> dict
                             external_id=detail.get("external_id"), source_version=detail.get("source_version"),
                             resolution_ref=body.resolution_ref, actor=ctx.actor, role=R.RECONCILIATION_OWNER, now=ctx.now,
                             rationale=body.rationale, correlation_id=ctx.correlation_id)
-    return {"appointment": appointment_view(appt), "message": "Exception resolved by the reconciliation owner; evidence retained."}
+    reopened = prior == "scheduled" and svc.get_referral(ctx.session, ctx.tenant, appt.referral_id).state == "ready"
+    message = "Exception resolved by the reconciliation owner; evidence retained."
+    if reopened:
+        message += " The referral is ready to schedule again."
+    return {"appointment": appointment_view(appt), "referral_reopened": reopened, "message": message}
 
 
 @router.get("/evaluation")

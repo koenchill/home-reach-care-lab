@@ -369,7 +369,94 @@ def cancel_appointment(session: Session, appt: Appointment, *, category: str, ro
     # capacity is NOT released here: only after source reconciliation (worker). Record the intent via the outbox.
     enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.change_seq}",
                    {"appointment_id": appt.id, "category": category}, correlation_id, now=now)
+    _reopen_referral_after_cancellation(session, appt, category, actor, now, rationale, correlation_id)
     return appt
+
+
+def _reopen_referral_after_cancellation(session: Session, appt: Appointment, category: str, actor: str, now: datetime,
+                                        rationale: str, correlation_id: str) -> bool:
+    """When a cancellation leaves a scheduled referral with no visit that still holds capacity, return it to ready.
+
+    The command is the system's, applied because of the cancellation. It is not a second decision the person types.
+    A referral that was not scheduled, and one that still has an active or unresolved visit, is left as it is.
+    """
+    ref = session.get(Referral, appt.referral_id)
+    if ref is None or ref.state != "scheduled":
+        return False
+    still_open = session.execute(select(Appointment.id).where(
+        Appointment.referral_id == ref.id, Appointment.state.in_(ACTIVE_APPT_STATES))).first()
+    if still_open is not None:
+        return False
+    transition_referral(session, ref, "reopen_after_cancellation", R.SYSTEM, actor, now, rationale,
+                        {"cancellation_category": category}, correlation_id)
+    return True
+
+
+def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id: str, start: datetime,
+                           expected_referral_version: int, role: str, actor: str, now: datetime, rationale: str,
+                           correlation_id: str, travel: S.TravelTimes | None = None) -> tuple[Appointment, Appointment]:
+    """Replace a source-confirmed visit with a new pending reservation. Does not close the referral and does not record
+    completed care. The referral stays scheduled. Capacity for the previous visit is released only after source reconciliation.
+    """
+    if not rationale.strip():
+        raise DomainError(ProblemCode.MISSING_EVIDENCE, "a rationale is required")
+    ref = get_referral(session, appt.tenant_id, appt.referral_id)
+    if ref.version != expected_referral_version:
+        raise DomainError(ProblemCode.VERSION_CONFLICT, "referral changed since it was read; review the latest state",
+                          {"current_version": ref.version})
+    if ref.state != "scheduled":
+        raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "the service accepts a reschedule only while the referral is scheduled",
+                          {"state": ref.state})
+    req = build_request(ref)
+    end = start + req.duration
+    ready = readiness_for(session, ref, now, visit_start=end)
+    if not ready.ready:
+        code = ProblemCode.VERIFICATION_EXPIRED if (ready.expired or ready.expires_before_visit) else ProblemCode.REFERRAL_NOT_READY
+        raise DomainError(code, "required verifications are missing or expire before the visit",
+                          {"missing": list(ready.missing), "expired": list(ready.expired),
+                           "expires_before_visit": list(ready.expires_before_visit)})
+    local_day = start.astimezone(ZoneInfo(NY)).date()
+    seen = _lock_capacity_day(session, appt.tenant_id, clinician_id, local_day)
+    active = [a for a in load_active_appointments(session, appt.tenant_id) if a.id != appt.id]
+    clin = next(iter(build_clinicians(session, appt.tenant_id, only=clinician_id, active=active)), None)
+    if clin is None:
+        raise DomainError(ProblemCode.NOT_FOUND, "clinician not found")
+    interp, equip = build_pools(session, appt.tenant_id, active=active)
+    slot = S.Slot(clinician_id, S.Interval(start, end), None, (travel or S.FixedBufferTravel()).version, True)
+    if not any(i.start <= start and end <= i.end for i in clin.shifts):
+        raise DomainError(ProblemCode.SLOT_INFEASIBLE, "slot is outside the clinician shift", {"reason": S.SHIFT})
+    reason = S.is_slot_still_feasible(slot, req, clin, travel or S.FixedBufferTravel(20), interp, equip)
+    if reason is None and not any(w.start <= start and end <= w.end for w in req.windows):
+        reason = S.WINDOW
+    if reason is not None:
+        raise DomainError(ProblemCode.SLOT_INFEASIBLE, "slot is no longer feasible", {"reason": reason})
+    pool_id = interp.id if (req.language not in clin.languages and interp is not None) else None
+
+    replacement_id = new_id("apt")
+    # The overlap rule only ignores visits that are no longer active. Persist that change before the replacement
+    # exists, including when the new slot overlaps the one being replaced.
+    apply_appointment_command(session, appt, "reschedule", role, actor, now, rationale,
+                              {"new_appointment_id": replacement_id}, correlation_id)
+    appt.change_seq += 1
+    session.flush()
+    _scores.invalidate_for_appointment(session, appt.id, "rescheduled", now)
+    replacement = Appointment(
+        id=replacement_id, tenant_id=appt.tenant_id, referral_id=ref.id, clinician_id=clinician_id, start=start, end=end,
+        state="reservation_pending", referral_version_at_booking=ref.version, interpreter_pool=pool_id,
+        lease_expires_at=now + LEASE, tz=NY, created_at=now, updated_at=now,
+    )
+    session.add(replacement)
+    session.flush()
+    _bump_capacity_day(session, appt.tenant_id, clinician_id, local_day, seen)
+    record_event(session, appt.tenant_id, "appointment", replacement.id, None, "reservation_pending", "book", actor, now,
+                 rationale, {"referral_id": ref.id, "clinician_id": clinician_id, "replaces": appt.id}, correlation_id)
+    enqueue_outbox(session, appt.tenant_id, "schedule.writeback", f"book:{replacement.id}:1",
+                   {"appointment_id": replacement.id, "referral_id": ref.id, "source_version": ref.source_version},
+                   correlation_id, now=now)
+    enqueue_outbox(session, appt.tenant_id, "schedule.notify", f"reschedule:{appt.id}:{appt.change_seq}",
+                   {"appointment_id": appt.id, "replacement_id": replacement.id, "kind": "reschedule"}, correlation_id, now=now)
+    ref.version += 1
+    return appt, replacement
 
 
 def apply_appointment_command(session: Session, appt: Appointment, command: str, role: str, actor: str, now: datetime,
@@ -450,6 +537,7 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
         _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
         enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.version}",
                        {"appointment_id": appt.id, "category": "operational"}, correlation_id, now=now)
+        _reopen_referral_after_cancellation(session, appt, "operational", actor, now, rationale, correlation_id)
     return appt
 
 

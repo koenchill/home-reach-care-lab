@@ -327,6 +327,109 @@ def test_cancel_requires_valid_category_and_role(env):
     assert deny.status_code == 403
 
 
+def _confirm_for_real(env, appt_id: str) -> None:
+    """The worker path: the appointment is source-confirmed and the referral becomes scheduled."""
+    with env.session() as s:
+        svc.confirm_appointment(s, s.get(M.Appointment, appt_id), external_id="EXT-1", source_version=1, actor="worker",
+                                now=NOW, correlation_id="corr-test")
+        s.commit()
+
+
+def test_cancelling_the_only_confirmed_visit_returns_the_referral_to_ready(env):
+    pending = _booked(env)
+    early = env.call("POST", f"/appointments/{pending['id']}/cancel", json={
+        "category": "operational", "rationale": "not needed", "expected_version": pending["version"]},
+        headers={"idempotency-key": "cancel-key-00005"})
+    assert early.status_code == 200 and early.json()["referral_reopened"] is False
+    assert "ready to schedule again" not in early.json()["message"]
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "ready"
+
+    slots = env.call("GET", "/referrals/S-101/slots").json()["slots"]
+    first = next(s for s in slots if s["clinician_id"] == "C-1")
+    second = next(s for s in slots if s["clinician_id"] == "C-2")
+    a = env.book("S-101", first).json()["appointment"]
+    b = env.book("S-101", second).json()["appointment"]
+    _confirm_for_real(env, a["id"])
+    _confirm_for_real(env, b["id"])
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "scheduled"
+    a = env.call("GET", f"/appointments/{a['id']}").json()
+    one = env.call("POST", f"/appointments/{a['id']}/cancel", json={
+        "category": "patient", "rationale": "patient asked to drop one visit", "expected_version": a["version"]},
+        headers={"idempotency-key": "cancel-key-00006"})
+    assert one.status_code == 200 and one.json()["referral_reopened"] is False
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "scheduled"
+    b = env.call("GET", f"/appointments/{b['id']}").json()
+    both = env.call("POST", f"/appointments/{b['id']}/cancel", json={
+        "category": "operational", "rationale": "the other visit is also cancelled", "expected_version": b["version"]},
+        headers={"idempotency-key": "cancel-key-00007"})
+    assert both.status_code == 200 and both.json()["referral_reopened"] is True
+    assert "ready to schedule again" in both.json()["message"]
+    assert "reconciliation" in both.json()["message"]
+    referral = env.call("GET", "/referrals/S-101").json()
+    assert referral["state"] == "ready"
+    assert referral["state"] not in ("closed", "completed")
+
+
+def test_reschedule_replaces_a_confirmed_visit_and_does_not_close_the_referral(env):
+    slots = env.call("GET", "/referrals/S-101/slots").json()["slots"]
+    first = next(s for s in slots if s["clinician_id"] == "C-1")
+    other = next(s for s in slots if s["clinician_id"] == "C-2")
+    a = env.book("S-101", first).json()["appointment"]
+    ref = env.call("GET", "/referrals/S-101").json()
+    early_body = {"clinician_id": other["clinician_id"], "start": other["start"], "rationale": "patient asked for a later day",
+                  "expected_version": a["version"], "expected_referral_version": ref["version"]}
+    too_soon = env.call("POST", f"/appointments/{a['id']}/reschedule", json=early_body, headers={"idempotency-key": "reschedule-0001"})
+    assert too_soon.status_code == 409 and too_soon.json()["error"]["code"] == "illegal_transition"
+    _confirm_for_real(env, a["id"])
+    view = env.call("GET", f"/appointments/{a['id']}").json()
+    scheduled = env.call("GET", "/referrals/S-101").json()
+    assert scheduled["state"] == "scheduled"
+    body = {**early_body, "expected_version": view["version"], "expected_referral_version": scheduled["version"]}
+    assert env.call("POST", f"/appointments/{a['id']}/reschedule", "clin1", json=body, headers={"idempotency-key": "reschedule-0002"}).status_code == 403
+    stale = env.call("POST", f"/appointments/{a['id']}/reschedule", json={**body, "expected_version": view["version"] - 1},
+                     headers={"idempotency-key": "reschedule-0003"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+    ok = env.call("POST", f"/appointments/{a['id']}/reschedule", "sched", json=body, headers={"idempotency-key": "reschedule-0004"})
+    assert ok.status_code == 200
+    assert ok.json()["appointment"]["state"] == "rescheduled"
+    replacement = ok.json()["replacement"]
+    assert replacement["state"] == "reservation_pending"
+    assert replacement["display_state"] == "reserved (pending source confirmation)"
+    assert replacement["id"] != a["id"]
+    assert "not a confirmed visit" in ok.json()["message"]
+    assert "not closed" in ok.json()["message"]
+    referral = env.call("GET", "/referrals/S-101").json()
+    assert referral["state"] == "scheduled"
+    assert referral["state"] not in ("closed", "completed")
+    replay = env.call("POST", f"/appointments/{a['id']}/reschedule", "sched", json=body, headers={"idempotency-key": "reschedule-0004"})
+    assert replay.status_code == 200 and replay.json()["replacement"]["id"] == replacement["id"]
+    with env.session() as s:
+        n = s.execute(select(func.count()).select_from(M.Appointment).where(M.Appointment.referral_id == "S-101")).scalar()
+        topics = [o.topic for o in s.execute(select(M.OutboxEvent)).scalars()]
+    assert n == 2
+    assert "schedule.notify" in topics and "schedule.writeback" in topics
+
+
+def test_resolving_a_cancelled_exception_reopens_a_scheduled_referral(env):
+    a = _booked(env)
+    _confirm_for_real(env, a["id"])
+    with env.session() as s:
+        svc.raise_appointment_exception(
+            s, s.get(M.Appointment, a["id"]), {"source": "disagrees"}, {"local": "confirmed"}, "worker", NOW,
+            "source and local facts disagree", "corr-test")
+        s.commit()
+    view = env.call("GET", f"/appointments/{a['id']}").json()
+    assert view["state"] == "unresolved"
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "scheduled"
+    body = {"resolution": "cancel", "resolution_ref": "phone-2026-10-27", "rationale": "the source has no booking",
+            "expected_version": view["version"]}
+    ok = env.call("POST", f"/appointments/{a['id']}/resolve", "recon", json=body)
+    assert ok.status_code == 200 and ok.json()["appointment"]["state"] == "cancelled_operational"
+    assert ok.json()["referral_reopened"] is True
+    assert "ready to schedule again" in ok.json()["message"]
+    assert env.call("GET", "/referrals/S-101").json()["state"] == "ready"
+
+
 # ---- clinician check-in ------------------------------------------------------------------------------------------
 def test_referral_appointments_list_pending_as_reserved_and_omit_a_score(env):
     assert env.call("GET", "/referrals/S-101/appointments", "ops").status_code == 403
