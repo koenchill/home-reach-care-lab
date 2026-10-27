@@ -48,7 +48,7 @@ flowchart TD
 | `homereach.domain` | Pure rules: state machines, readiness, scheduling, outreach, safety, clinical review, representatives |
 | `homereach.policy` | Authorization matrix (deny by default) and purpose checks |
 | `homereach.persistence` | SQLAlchemy models, repositories, outbox/inbox, migrations |
-| `homereach.integration` | Adapter, event precedence, quarantine, cursors, identity matching, worker |
+| `homereach.integration` | Adapter, event precedence, quarantine, cursors, identity matching, worker, versioned evidence, change feed and analytical store |
 | `homereach.audit` / `homereach.observability` | Tamper-evident audit, correlation IDs, redaction |
 | `homereach.scoring` | Registry loader (signature verified), bounded scorer, score lifecycle |
 | `homereach.api` | FastAPI v1 routes, problem codes, idempotency, rate limits |

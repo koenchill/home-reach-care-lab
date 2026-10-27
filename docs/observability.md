@@ -32,9 +32,16 @@ wrong content type, disallowed origin) and a path that matches no route are coun
 | `break_glass_review_overdue` | `homereach_break_glass_reviews_overdue` (also `homereach_break_glass_grants_total`, `homereach_break_glass_uses_total`) | Grants not reviewed within 72 hours of ending (ID-4). The counters give a real-time signal that emergency access was taken or used |
 | `suspension_unconfirmed_overdue` | `homereach_suspensions_unconfirmed_overdue` | Suspensions that nobody in the other access role confirmed within 72 hours (ID-4 dual control). Also blocks signing off the access review; see `runbooks/access-confirmation.md` |
 | `countersign_lapsed` | `homereach_countersignatures_lapsed` | Sign-offs that needed the other role and were neither countersigned nor withdrawn within 7 days. The 7 days are the existing working rule. A sign-off still inside the window is not counted. Zero when none have lapsed. Unreadable is unmeasured, not zero |
-| `recovery_epoch_behind` | `homereach_recovery_epoch_behind`, `homereach_recovery_epoch_stored` | 1 when the database epoch is below the configured floor or below one this process has already seen (a restore not yet fenced). The high-water mark is in memory, so a restart forgets it; the floor is the durable guard |
+| `recovery_epoch_behind` | `homereach_recovery_epoch_behind`, `homereach_recovery_epoch_stored` | 1 when the database epoch is below the configured floor, below one this process has already seen, or below the high-water file `HOMEREACH_EPOCH_SEEN_FILE` (a restore not yet fenced). The file is outside the database, so a restart still notices. With the file unset, only the floor survives a restart |
 | `missed_checkout_alerts` | `homereach_safety_alerts_overdue` (also `homereach_safety_alerts_raised_total`) | Alerts not acknowledged within the primary window (10 minutes after planned end plus grace), **plus** visits still checked in past that point that have no alert row yet, so it does not depend on anyone having looked. Counts only; nobody is paged until the alert manager is wired (H2.1) |
 | `retention_run_failed` | `homereach_retention_runs_failed` | Tenants whose latest retention purge was refused or failed. A tenant that has never run is not counted (nothing is scheduled until hosting). Unreadable is unmeasured, not zero. See `runbooks/retention-purge.md` |
+
+## Change-feed lag (not an SLI)
+
+`homereach_cdc_lag_seconds` is the age of the oldest captured change that has not been copied into `analytical_fact`.
+`homereach_cdc_unpublished` is how many such changes there are, across tenants. Both are 0 when the feed is caught up. If the
+tables cannot be read, the series are absent rather than a healthy zero. There is no alert and no paging. Publishing is
+`job.publish_analytical`; nothing schedules it until there is hosting (H2.1).
 
 ## Identity counters (not an SLI)
 

@@ -94,8 +94,8 @@ def create_app(
     try:  # at startup, compare the database's recovery epoch with the floor from deployment records; say so loudly if it is lower
         with st.session_factory() as s:
             if epoch.check(st, epoch.stored_epoch(s)).behind:
-                log.error("startup: the database recovery epoch is below the configured floor; if it was restored, "
-                          "advance the epoch before starting workers (docs/runbooks/backup-restore.md)")
+                log.error("startup: the database recovery epoch is below the configured floor or the recorded high-water mark; "
+                          "if it was restored, advance the epoch before starting workers (docs/runbooks/backup-restore.md)")
     except Exception as exc:  # an unreachable database is reported by /readyz; startup is not the place to fail on it here
         log.warning("startup: recovery epoch not read (%s)", type(exc).__name__)
     st.model = None

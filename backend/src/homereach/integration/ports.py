@@ -48,3 +48,9 @@ class SchedulerPort(Protocol):
     def writeback(self, idempotency_key: str, appointment: dict[str, Any]) -> WritebackResult: ...
 
     def lookup(self, idempotency_key: str) -> LookupResult: ...
+
+
+class NoticePort(Protocol):
+    """Deliver one notice. The same idempotency key returns the same outcome. Delivery is not acknowledgement."""
+
+    def deliver(self, idempotency_key: str, notice: dict[str, Any]) -> str: ...

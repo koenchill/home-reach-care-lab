@@ -369,9 +369,10 @@ def advance_recovery_epoch(body: AdvanceEpochIn, ctx: CtxDep) -> dict:
     ctx.authorize("admin.recovery_epoch_advance", None, PM.ADMIN,
                   details={"expected_epoch": body.expected_epoch, "rationale": body.rationale})
     app = ctx.app_state
-    known = max(app.settings.recovery_epoch, getattr(app, "epoch_seen", 0))
+    known = max(app.settings.recovery_epoch, getattr(app, "epoch_seen", 0), epoch.read_high_water(app.settings.epoch_seen_file))
     new = epoch.advance_epoch(ctx.session, body.expected_epoch, ctx.actor, ctx.now, known)
     app.epoch_seen = max(known, new)
+    epoch.write_high_water(app.settings.epoch_seen_file, app.epoch_seen)
     floor = app.settings.recovery_epoch
     return {"epoch": max(new, floor), "stored": new, "configured_floor": floor, "behind": False}
 

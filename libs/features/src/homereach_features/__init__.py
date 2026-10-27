@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -123,3 +123,40 @@ def check_artifact_contract(artifact: Mapping[str, Any]) -> None:
         raise FeatureError(
             f"model feature contract differs from the serving feature library ({', '.join(problems)}); retrain against "
             f"{FEATURE_VERSION} or deploy the matching service", code="contract", details={"differs": problems})
+
+
+# ---- counts from analytical facts (the other four features, besides lead_days) ------------------------------------
+# Travel minutes and reminder opt-in are not on a scheduling row, so they stay caller-supplied integers. Misses and
+# contacts are counts of analytical facts at a cutoff. A fact at the cutoff is not included.
+PATIENT_MISS_COMMANDS = frozenset({"mark_no_show", "cancel_patient"})
+DELIVERED_NOTICE = frozenset({"sent", "delivered"})
+
+
+def _fact_time(value: object) -> datetime:
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, str):
+        moment = datetime.fromisoformat(value)
+    else:
+        raise FeatureError("a fact time must be a timestamp", code="time")
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise FeatureError("a time used for a feature must be timezone-aware", code="time")
+    return moment
+
+
+def prior_missed_before(facts: Sequence[Mapping[str, object]], *, patient_ref: str, cutoff: datetime) -> int:
+    """How many patient-side misses for this patient are strictly before the cutoff. One fact is one transition."""
+    return sum(
+        1 for fact in facts
+        if fact.get("patient_ref") == patient_ref and fact.get("command") in PATIENT_MISS_COMMANDS
+        and _fact_time(fact.get("occurred_at")) < cutoff
+    )
+
+
+def contacts_before_cutoff(facts: Sequence[Mapping[str, object]], *, patient_ref: str, cutoff: datetime) -> int:
+    """Notices recorded as sent or delivered strictly before the cutoff. A failed or suppressed notice is not a contact."""
+    return sum(
+        1 for fact in facts
+        if fact.get("origin") == "notice" and fact.get("patient_ref") == patient_ref
+        and fact.get("delivery_status") in DELIVERED_NOTICE and _fact_time(fact.get("occurred_at")) < cutoff
+    )

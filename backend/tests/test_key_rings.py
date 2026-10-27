@@ -227,7 +227,7 @@ def prod(tmp_path: Path, **changes) -> Settings:
     base = dict(env="production", database_url="postgresql+psycopg://svc@db.internal/homereach", allowed_origins=(),
                 identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
                 oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map=ROLE_MAP,
-                key_source="files", keys_dir=str(tmp_path))
+                key_source="files", keys_dir=str(tmp_path), epoch_seen_file="/tmp/homereach-epoch-seen")
     return Settings(**{**base, **changes})
 
 

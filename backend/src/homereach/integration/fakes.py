@@ -59,3 +59,21 @@ class FakeScheduler:
         if self.lookup_mode == "absent" or res is None:
             return LookupResult("absent") if self.lookup_mode != "unknown" else LookupResult("unknown")
         return LookupResult("found", res.external_id, res.source_version)
+
+
+class FakeNotifier:
+    """Scripted delivery outcomes. The same idempotency key is not sent twice. The default outcome is `delivered`."""
+
+    def __init__(self) -> None:
+        self.outcomes: list[str] = []
+        self.sent: dict[str, str] = {}
+
+    def script(self, *outcomes: str) -> None:
+        self.outcomes.extend(outcomes)
+
+    def deliver(self, idempotency_key: str, notice: dict[str, Any]) -> str:
+        if idempotency_key in self.sent:
+            return self.sent[idempotency_key]
+        status = self.outcomes.pop(0) if self.outcomes else "delivered"
+        self.sent[idempotency_key] = status
+        return status

@@ -60,10 +60,11 @@ flowchart TD
     Worker --> Telemetry
 ```
 
-This is the design, not a description of what is running. Everything here is built and tested against synthetic data and fake
-external systems, with these exceptions: change data capture and the governed analytical store are not built (the `science/`
-package uses a synthetic generator instead), and the real identity provider, EHR/referral source, evidence store and hosting are
-placeholders pending human gates. Status per node is in [docs/traceability.md](docs/traceability.md).
+This is the design, not a description of what is running. The nodes are built and tested against synthetic data and fake
+external systems. The analytical store is the `analytical_fact` table, filled from the change feed; `science/` reads that export
+and still generates the frozen training set itself. A hosted warehouse is not deployed. The real identity provider, EHR/referral
+source, remote evidence store and hosting are placeholders pending human gates. Status per node is in
+[docs/traceability.md](docs/traceability.md).
 
 ## Quick start (synthetic only)
 
