@@ -1,3 +1,6 @@
+import { useState, type FormEvent } from "react";
+import { ApiError } from "../api/client";
+import type { AppointmentView, ResolveIn } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime } from "../components/format";
 import { t } from "../i18n";
@@ -5,12 +8,13 @@ import { useOnline } from "../state/online";
 import { useSession } from "../state/session";
 import { useLoad } from "../state/useLoad";
 
-/** Read-only daily counts. The page cannot know the caller's role from an opaque token, so it shows what the API returns and
- *  the API's refusal. It does not resolve an appointment or edit an event. */
+/** Daily counts, plus a resolution for one unresolved appointment. The page cannot know the caller's role from an opaque
+ *  token, so it shows what the API returns and the API's refusal. It does not edit an event. */
 export function Reconciliation() {
   const { client } = useSession();
   const online = useOnline();
   const [page, reload] = useLoad(() => client.reconciliationReport(), "reconciliation");
+  const [recorded, setRecorded] = useState<string | null>(null);
   const report = page.status === "ok" ? page.data : null;
 
   return (
@@ -21,6 +25,7 @@ export function Reconciliation() {
       <h1 id="recon-h">{t("recon.title")}</h1>
       <p>{t("recon.help")}</p>
       {!online && <p role="status">{t("recon.offline")}</p>}
+      {recorded && <p role="status">{recorded}</p>}
       {page.status === "loading" && <Loading />}
       {page.status === "error" && <ErrorNotice error={page.error} onRetry={reload} />}
       {report && (
@@ -76,6 +81,14 @@ export function Reconciliation() {
             </table>
           )}
 
+          <ResolveAppointment
+            online={online}
+            onResolved={(message) => {
+              setRecorded(message);
+              reload();
+            }}
+          />
+
           <h2>{t("recon.identity")}</h2>
           <p>
             {t("recon.identity.pending", { count: report.identity_reviews_pending })}{" "}
@@ -84,6 +97,109 @@ export function Reconciliation() {
         </>
       )}
     </section>
+  );
+}
+
+function ResolveAppointment({ online, onResolved }: { online: boolean; onResolved: (message: string) => void }) {
+  const { client } = useSession();
+  const [appointmentId, setAppointmentId] = useState("");
+  const [loaded, setLoaded] = useState<AppointmentView | null>(null);
+  const [resolution, setResolution] = useState("");
+  const [resolutionRef, setResolutionRef] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = loaded !== null && (resolution === "confirm" || resolution === "cancel") && resolutionRef.trim() !== "" && rationale.trim() !== "";
+
+  const lookup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || appointmentId.trim() === "") return;
+    setBusy(true);
+    setFailure(null);
+    setLoaded(null);
+    try {
+      setLoaded(await client.appointment(appointmentId.trim()));
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("recon.resolve.lookupFailed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || loaded === null) return;
+    setBusy(true);
+    setFailure(null);
+    const body: ResolveIn = {
+      resolution,
+      resolution_ref: resolutionRef.trim(),
+      rationale: rationale.trim(),
+      expected_version: loaded.version,
+    };
+    try {
+      const result = await client.resolveAppointment(loaded.id, body);
+      setLoaded(null);
+      setAppointmentId("");
+      setResolution("");
+      setResolutionRef("");
+      setRationale("");
+      onResolved(t("recon.resolve.recorded", { message: result.message }));
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("recon.resolve.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("recon.resolve.title")}</h2>
+      <p>{t("recon.resolve.help")}</p>
+      {!online && <p role="status">{t("recon.resolve.offline")}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {loaded && <p role="status">{t("recon.resolve.loaded", { id: loaded.id, version: loaded.version, state: loaded.state })}</p>}
+      <form onSubmit={(e) => void lookup(e)}>
+        <p>
+          <label>
+            {t("recon.resolve.id")} <input value={appointmentId} onChange={(e) => setAppointmentId(e.target.value)} size={40} autoComplete="off" />
+          </label>
+        </p>
+        <button type="submit" disabled={!online || busy || appointmentId.trim() === ""}>
+          {t("recon.resolve.lookup")}
+        </button>
+      </form>
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("recon.resolve.title")}</legend>
+          <p>
+            <label>
+              {t("recon.resolve.choice")}{" "}
+              <select value={resolution} onChange={(e) => setResolution(e.target.value)}>
+                <option value="">{t("recon.resolve.choose")}</option>
+                <option value="confirm">{t("recon.resolve.confirm")}</option>
+                <option value="cancel">{t("recon.resolve.cancel")}</option>
+              </select>
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("recon.resolve.ref")} <input value={resolutionRef} onChange={(e) => setResolutionRef(e.target.value)} maxLength={128} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("recon.resolve.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("recon.resolve.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
   );
 }
 

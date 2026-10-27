@@ -9,6 +9,10 @@ import type {
   OutboxJob,
   CancelIn,
   CancelResult,
+  RescheduleIn,
+  RescheduleResult,
+  ResolveIn,
+  ResolveResult,
   CompleteVisitIn,
   NoShowIn,
   IncompleteServiceIn,
@@ -86,6 +90,8 @@ export const ENDPOINTS = {
   modelMonitoring: { method: "get", path: "/api/v1/monitoring/model" },
   appointment: { method: "get", path: "/api/v1/appointments/{appointment_id}" },
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
+  appointmentReschedule: { method: "post", path: "/api/v1/appointments/{appointment_id}/reschedule" },
+  appointmentResolve: { method: "post", path: "/api/v1/appointments/{appointment_id}/resolve" },
   visitComplete: { method: "post", path: "/api/v1/visits/{appointment_id}/complete" },
   visitNoShow: { method: "post", path: "/api/v1/visits/{appointment_id}/no-show" },
   visitIncomplete: { method: "post", path: "/api/v1/visits/{appointment_id}/service-incomplete" },
@@ -258,6 +264,12 @@ export function createClient(opts: ClientOptions) {
     /** Cancellation is idempotent. Capacity is released only after source reconciliation, which the reply states. */
     cancelAppointment: (id: string, body: CancelIn, idempotencyKey: string) =>
       request<CancelResult>("post", fillWith(ENDPOINTS.appointmentCancel.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
+    /** Replaces a confirmed visit with a pending reservation. Does not close the referral. */
+    rescheduleAppointment: (id: string, body: RescheduleIn, idempotencyKey: string) =>
+      request<RescheduleResult>("post", fillWith(ENDPOINTS.appointmentReschedule.path, "appointment_id", id), body, { "idempotency-key": idempotencyKey }),
+    /** The reconciliation owner closes an unresolved exception. The reply says whether the referral is ready again. */
+    resolveAppointment: (id: string, body: ResolveIn) =>
+      request<ResolveResult>("post", fillWith(ENDPOINTS.appointmentResolve.path, "appointment_id", id), body),
     /** Records authenticated documentation. Does not close the referral. The service accepts this only from documentation pending. */
     completeVisit: (id: string, body: CompleteVisitIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitComplete.path, "appointment_id", id), body),

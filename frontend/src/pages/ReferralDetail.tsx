@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError, newIdempotencyKey } from "../api/client";
-import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, CompletionIn, FlagReviewIn, HoldIn, IncompleteServiceIn, NoShowIn, Proposals, ResumeIn, Slot, VerificationRecord } from "../api/types";
+import type { AppointmentView, BookResult, CancelIn, ClinicalClearIn, CloseIn, CompletionIn, FlagReviewIn, HoldIn, IncompleteServiceIn, NoShowIn, Proposals, RescheduleIn, ResumeIn, Slot, VerificationRecord } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime, list } from "../components/format";
 import { SupportScorePanel } from "../components/SupportScorePanel";
@@ -83,6 +83,7 @@ export function ReferralDetail({ id }: { id: string }) {
       <ClinicalClearance id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
+      <RescheduleVisit id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <NoShow id={id} online={online} />
       <IncompleteService id={id} online={online} />
       <RecordCompletion id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
@@ -1107,6 +1108,118 @@ function IncompleteService({ id, online }: { id: string; online: boolean }) {
           </p>
           <button type="submit" disabled={!online || busy || !ready}>
             {t("incomplete.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
+function RescheduleVisit({ id, version, online, onRecorded }: { id: string; version: number | null; online: boolean; onRecorded: () => void }) {
+  const { client } = useSession();
+  const keys = useRef(new Map<string, string>());
+  const [visitId, setVisitId] = useState("");
+  const [loaded, setLoaded] = useState<AppointmentView | null>(null);
+  const [otherReferral, setOtherReferral] = useState(false);
+  const [clinicianId, setClinicianId] = useState("");
+  const [start, setStart] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = loaded !== null && loaded.referral_id === id && version !== null && clinicianId.trim() !== "" && start.trim() !== "" && rationale.trim() !== "";
+
+  const lookup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || visitId.trim() === "") return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    setOtherReferral(false);
+    setLoaded(null);
+    try {
+      const appt = await client.appointment(visitId.trim());
+      if (appt.referral_id !== id) setOtherReferral(true);
+      else setLoaded(appt);
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("reschedule.lookupFailed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || loaded === null || version === null) return;
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    const body: RescheduleIn = {
+      clinician_id: clinicianId.trim(),
+      start: start.trim(),
+      rationale: rationale.trim(),
+      expected_version: loaded.version,
+      expected_referral_version: version,
+    };
+    const fingerprint = `${loaded.id}|${loaded.version}|${version}|${body.clinician_id}|${body.start}|${body.rationale}`;
+    const key = keys.current.get(fingerprint) ?? newIdempotencyKey();
+    keys.current.set(fingerprint, key);
+    try {
+      const result = await client.rescheduleAppointment(loaded.id, body, key);
+      setNotice(t("reschedule.recorded", { id: result.replacement.id }));
+      setLoaded(null);
+      setVisitId("");
+      setClinicianId("");
+      setStart("");
+      setRationale("");
+      onRecorded();
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("reschedule.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("reschedule.title")}</h2>
+      <p>{t("reschedule.help")}</p>
+      {!online && <p role="status">{t("reschedule.offline")}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {otherReferral && <p role="status">{t("reschedule.otherReferral")}</p>}
+      <form onSubmit={(e) => void lookup(e)}>
+        <p>
+          <label>
+            {t("reschedule.id")} <input value={visitId} onChange={(e) => setVisitId(e.target.value)} size={40} autoComplete="off" />
+          </label>
+        </p>
+        <button type="submit" disabled={!online || busy || visitId.trim() === ""}>
+          {t("reschedule.lookup")}
+        </button>
+      </form>
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("reschedule.title")}</legend>
+          <p>
+            <label>
+              {t("reschedule.clinician")} <input value={clinicianId} onChange={(e) => setClinicianId(e.target.value)} maxLength={64} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("reschedule.start")} <input value={start} onChange={(e) => setStart(e.target.value)} size={40} autoComplete="off" />
+            </label>
+          </p>
+          <p>
+            <label>
+              {t("reschedule.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("reschedule.submit")}
           </button>
         </fieldset>
       </form>
