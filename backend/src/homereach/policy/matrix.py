@@ -141,7 +141,10 @@ RULES: dict[str, Rule] = {
         _r("job.ingest_source_event", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
         _r("job.reconcile", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
         _r("job.writeback_schedule", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
-        _r("job.send_notice", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True),
+        _r("job.send_notice", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True,
+           description="delivers a confirmation, reschedule or cancellation notice; delivery is not acknowledgement"),
+        _r("job.publish_analytical", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True,
+           description="copies the change feed into the analytical store; does not score and does not change a referral"),
     ]
 }
 

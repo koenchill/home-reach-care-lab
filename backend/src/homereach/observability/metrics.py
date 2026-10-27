@@ -231,6 +231,10 @@ class AppMetrics:
         self.epoch_behind = r.gauge("homereach_recovery_epoch_behind",
                                     "1 if the database recovery epoch is lower than the deployment has used (a restore not yet fenced), else 0.")
         self.epoch_stored = r.gauge("homereach_recovery_epoch_stored", "The recovery epoch stored in the database.")
+        self.cdc_lag = r.gauge("homereach_cdc_lag_seconds",
+                               "Age in seconds of the oldest change not yet copied into the analytical store (all tenants). 0 when none are waiting.")
+        self.cdc_unpublished = r.gauge("homereach_cdc_unpublished",
+                                       "Changes captured and not yet copied into the analytical store (all tenants).")
         self.sli_measured = r.gauge("homereach_sli_measured", "1 if the SLI is being measured on this instance, 0 if it is a gap.",
                                     ("sli",))
         self.queue_age = r.gauge("homereach_queue_oldest_age_seconds", "Age of the oldest due, unfinished outbox event (all tenants).")

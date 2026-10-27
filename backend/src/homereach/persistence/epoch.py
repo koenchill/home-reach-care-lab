@@ -11,8 +11,10 @@ bar (for example as an emergency override); it can never lower what the database
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -23,6 +25,41 @@ from homereach.domain.errors import DomainError, ProblemCode
 from .models import SystemState
 
 KEY = "recovery_epoch"
+
+
+def read_high_water(path: str) -> int:
+    """The highest epoch recorded outside the database. A missing file is 0. A file that is not a whole number is refused,
+    so a damaged record is not treated as 'nothing seen yet'."""
+    if not path:
+        return 0
+    file = Path(path)
+    if not file.exists():
+        return 0
+    text = file.read_text(encoding="utf-8").strip()
+    if not text:
+        return 0
+    if not text.isdigit():
+        raise ValueError("recovery epoch high-water file is not a whole number")
+    return int(text)
+
+
+def write_high_water(path: str, value: int) -> int:
+    """Raise the file to `value` if that is higher. Never lowers it, so restoring an older database does not erase it.
+    Returns the value in the file afterwards. An empty path does nothing."""
+    if not path:
+        return 0
+    current = read_high_water(path)
+    if value <= current:
+        return current
+    file = Path(path)
+    temporary = file.with_name(file.name + ".tmp")
+    temporary.write_text(f"{value}\n", encoding="utf-8")
+    try:
+        os.chmod(temporary, 0o600)
+    except OSError:
+        pass
+    os.replace(temporary, file)
+    return value
 
 
 def stored_epoch(session: Session) -> int:
@@ -47,13 +84,17 @@ class EpochStatus:
 
 
 def check(state: Any, stored: int) -> EpochStatus:
-    """Compare what the database says with what this deployment already knows: the configured floor (from deployment records) and
-    the highest value this process has read. A database that has gone *down* in either way was restored from an older backup,
-    and nobody has advanced the epoch yet, so claims from the lost period are not fenced. `state` is `app.state`; the high-water mark
-    lives on it and only rises."""
+    """Compare what the database says with what this deployment already knows: the configured floor, the highest value this
+    process has read, and the high-water file (`HOMEREACH_EPOCH_SEEN_FILE`), which is outside the database so a restore does
+    not rewind it. A database that has gone *down* was restored from an older backup and has not been fenced yet. `state` is
+    `app.state`. The in-memory mark and the file only rise."""
     floor = state.settings.recovery_epoch
-    seen = getattr(state, "epoch_seen", 0)
+    path = getattr(state.settings, "epoch_seen_file", "") or ""
+    file_seen = read_high_water(path)
+    memory = getattr(state, "epoch_seen", 0)
+    seen = max(memory, file_seen)
     state.epoch_seen = max(seen, stored)
+    write_high_water(path, state.epoch_seen)
     return EpochStatus(stored=stored, floor=floor, seen=seen, behind=stored < max(floor, seen))
 
 

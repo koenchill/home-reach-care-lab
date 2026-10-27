@@ -111,6 +111,7 @@ sends the user back and expires after ten minutes. The built page's `connect-src
 | --- | --- | --- |
 | `HOMEREACH_RETENTION_DAYS` | `{"closed_referral":2192,"idempotency_receipt":30,"outbox_event":90}` | JSON object of days per record class. Unset uses this working rule (`governance/owner-decisions.md`). An empty value configures nothing, and the purge then refuses to execute. An unlisted class is never purged |
 | `HOMEREACH_RECOVERY_EPOCH` | `0` | A floor, never the source of truth (that is in the database). Raise it after restoring a backup; see `runbooks/backup-restore.md`. A database whose stored epoch is below it is reported as `behind` (readiness, metric, alert, startup log) until the epoch is advanced |
+| `HOMEREACH_EPOCH_SEEN_FILE` | empty | Absolute path of a file, outside the database backup, that records the highest epoch this deployment has used. The file only rises. Empty is allowed in local development (detection then depends on process memory and the floor). Production requires it, and the directory must already exist. A restart with this file set still reports `behind` after an older database is restored |
 
 ## Scoring
 

@@ -117,6 +117,24 @@ def test_a_restore_under_a_running_instance_is_noticed_without_any_floor_and_the
     assert env.client.get("/readyz").json()["checks"]["recovery_epoch"] == "ok"
 
 
+def test_a_restart_still_notices_a_restored_epoch_from_the_high_water_file(tmp_path):
+    """The file is outside the database, so clearing this process's memory does not forget an epoch the database no longer has."""
+    path = tmp_path / "epoch-seen"
+    env = Env(epoch_seen_file=str(path), metrics_token=METRICS)
+    env.init()
+    for expected in (0, 1, 2):
+        assert adv(env, expected).status_code == 200
+    assert path.read_text(encoding="utf-8").strip() == "3"
+    with env.session() as s:
+        s.get(M.SystemState, epoch.KEY).value = 1
+        s.commit()
+    env.app.state.epoch_seen = 0  # the process restarted; only the file remains
+    assert env.client.get("/readyz").json()["checks"]["recovery_epoch"] == "behind"
+    assert adv(env, 1).json()["stored"] == 4  # one above the 3 the file remembered, not one above the restored 1
+    assert env.client.get("/readyz").json()["checks"]["recovery_epoch"] == "ok"
+    assert path.read_text(encoding="utf-8").strip() == "4"
+
+
 def test_a_normal_start_and_normal_advances_are_never_reported_behind():
     env = Env(metrics_token=METRICS)
     env.init()
