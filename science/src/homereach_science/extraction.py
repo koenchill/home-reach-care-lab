@@ -162,4 +162,5 @@ def synthetic_gold_report() -> dict:
     )
     report["accepted"] = False
     report["acceptance"] = "A person has not accepted this fictional gold set."
+    report["ocr_connected"] = False
     return report

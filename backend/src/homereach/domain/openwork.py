@@ -154,13 +154,10 @@ def baseline() -> dict:
 
 
 def sizing() -> dict:
-    return {
-        "rpo_hours": 1,
-        "rto_hours": 4,
-        "pilot_requests_per_second": 10,
-        "accepted": False,
-        "final_acceptance": False,
-    }
+    from homereach.domain.degraded import recovery_targets
+
+    targets = recovery_targets()
+    return {**targets, "accepted": False, "final_acceptance": False}
 
 
 def regulatory() -> dict:

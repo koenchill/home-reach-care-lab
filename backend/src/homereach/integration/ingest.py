@@ -329,3 +329,8 @@ def decide_identity_review(session: Session, review: IdentityReview, decision: s
     else:
         ref.hold_reason = None
     return review
+
+
+def match_policy() -> dict:
+    """No automatic match threshold is approved. A person records link or distinct (Appendix A #24, INT-6)."""
+    return {"automatic": False, "thresholds_approved": False, "decision": "a person records link or distinct"}

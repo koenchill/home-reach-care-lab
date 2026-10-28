@@ -110,3 +110,8 @@ def evaluate(m: Measure, facts: list[PatientFacts], now: datetime) -> tuple[list
     return results, MeasureSummary(
         m.key, den, closed, None if rate is None else round(rate, 4), open_, overdue, excluded, late,
         "rate = closed within window / (closed + closed late + overdue); open gaps inside their window are censored and excluded patients removed")
+
+
+def owners_assigned() -> bool:
+    """A measure with status draft_needs_owner has no named owner. None of the bundled measures does."""
+    return bool(MEASURES) and all(m.status != "draft_needs_owner" for m in MEASURES.values())

@@ -8,10 +8,19 @@ from dataclasses import dataclass
 from datetime import datetime
 
 EVV_SERVICE_CATEGORIES = {"PCS", "HHCS"}
-SIX_ELEMENTS = ("service_type", "individual_receiving", "date", "location", "individual_providing", "start_end_time")
+SIX_ELEMENTS = (
+    "service_type",
+    "individual_receiving",
+    "date",
+    "location",
+    "individual_providing",
+    "start_end_time",
+)
 
 
-def evv_applies(payer_program: str, service_category: str, requires_in_home_visit: bool, state_confirmed: bool) -> bool:
+def evv_applies(
+    payer_program: str, service_category: str, requires_in_home_visit: bool, state_confirmed: bool
+) -> bool:
     """Conservative: only when program is Medicaid, category in scope, in-home, AND state/plan scope was confirmed."""
     return (
         payer_program.lower() == "medicaid"
@@ -34,3 +43,20 @@ class EvvRecordReference:
     @property
     def complete(self) -> bool:
         return not self.missing_elements()
+
+
+def state_confirmation_recorded() -> bool:
+    """H0.2 is open. This service does not store a state or plan confirmation."""
+    return False
+
+
+def submission_allowed(
+    record: EvvRecordReference,
+    payer_program: str,
+    service_category: str,
+    requires_in_home_visit: bool,
+) -> bool:
+    """A visit is not sent to an aggregator. Confirmation is not recorded, so this stays false."""
+    if not state_confirmation_recorded():
+        return False
+    return evv_applies(payer_program, service_category, requires_in_home_visit, True) and record.complete
