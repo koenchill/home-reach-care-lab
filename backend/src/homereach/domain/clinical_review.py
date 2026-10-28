@@ -46,7 +46,10 @@ class ClinicalReviewTask:
 
 def open_review(referral_id: str, trigger: str, now: datetime, source: str = "rule") -> ClinicalReviewTask:
     if trigger not in NON_DIAGNOSTIC_TRIGGERS or source == "model_score":
-        raise DomainError(ProblemCode.VALIDATION_ERROR, "review triggers must be approved non-diagnostic rules; scores cannot create holds")
+        raise DomainError(
+            ProblemCode.VALIDATION_ERROR,
+            "review triggers must be approved non-diagnostic rules; scores cannot create holds",
+        )
     return ClinicalReviewTask(referral_id, trigger, now, now + REVIEW_CLOCK)
 
 
@@ -64,12 +67,20 @@ def dispose(
     if evidence_source == "model_score":
         raise DomainError(ProblemCode.ACTOR_NOT_ALLOWED, "a score cannot clear or create a clinical hold")
     if actor_role != R.CLINICAL_REVIEWER or reviewer_id not in qualified_reviewers:
-        raise DomainError(ProblemCode.CLINICAL_HOLD_ACTIVE, "only a qualified clinical reviewer may dispose of a clinical hold")
+        raise DomainError(
+            ProblemCode.CLINICAL_HOLD_ACTIVE,
+            "only a qualified clinical reviewer may dispose of a clinical hold",
+        )
     if disposition not in ALLOWED_DISPOSITIONS:
         raise DomainError(ProblemCode.VALIDATION_ERROR, "disposition not allowed")
     if not rationale.strip() or not evidence_ref.strip():
         raise DomainError(ProblemCode.MISSING_EVIDENCE, "rationale and evidence_ref are required")
-    task.disposition, task.reviewer_id, task.rationale, task.evidence_ref = disposition, reviewer_id, rationale, evidence_ref
+    task.disposition, task.reviewer_id, task.rationale, task.evidence_ref = (
+        disposition,
+        reviewer_id,
+        rationale,
+        evidence_ref,
+    )
     return task
 
 
@@ -96,6 +107,20 @@ def assert_can_act(authority: RepresentativeAuthority | None, scope: str, now: d
         raise DomainError(ProblemCode.AUTHORITY_INVALID, "representative authority not yet effective")
     if scope not in authority.permitted_scopes:
         raise DomainError(ProblemCode.AUTHORITY_INVALID, f"scope '{scope}' not covered")
+
+
+def population_scope() -> dict[str, None]:
+    """H0.2 is open. Minors and proxies are neither included nor excluded by a recorded decision."""
+    return {"minors": None, "proxies": None}
+
+
+def assert_in_scope(*, is_minor: bool, acting_through_proxy: bool) -> None:
+    """A minor, or someone acting through a proxy, is not in scope until H0.2 is decided."""
+    if is_minor or acting_through_proxy:
+        raise DomainError(
+            ProblemCode.VALIDATION_ERROR,
+            "minors and proxy scope are not decided (H0.2). This service does not decide them.",
+        )
 
 
 @dataclass(frozen=True)

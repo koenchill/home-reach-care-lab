@@ -29,6 +29,9 @@ BOUNDS: dict[str, tuple[int, int]] = {
     "reminder_optin": (0, 1),
 }
 AUDIT_ONLY = ("language", "region")
+# Proposed for a fairness review. None is approved (H0.5) and none may become a model input or an audit field
+# until that review. Language and region stay the only attributes the synthetic report shows.
+PROPOSED_EQUITY_ATTRIBUTES = ("age_band", "sex", "race_ethnicity", "payer", "rurality")
 # Columns that exist only AFTER the prediction time and must never be features (leakage guard).
 FORBIDDEN_AS_FEATURE = (
     "outcome_cause", "patient_noncompletion", "operational_noncompletion", "label_known", "cancellation_status",
@@ -77,6 +80,14 @@ def build_vector(*, start: datetime, cutoff: datetime, tz: str, prior_missed: in
 
 
 # ---- checking ----------------------------------------------------------------------------------------------------
+def equity_attributes() -> dict[str, list[str]]:
+    """Language and region are reported. Everything else on the proposed list is unapproved and unused."""
+    leaked = [name for name in PROPOSED_EQUITY_ATTRIBUTES if name in FEATURES or name in AUDIT_ONLY]
+    if leaked:
+        raise FeatureError(f"an unapproved equity attribute is in the feature contract: {leaked}", code="contract")
+    return {"reported": list(AUDIT_ONLY), "proposed": list(PROPOSED_EQUITY_ATTRIBUTES), "approved": []}
+
+
 def validate_vector(values: Mapping[str, object], features: tuple[str, ...] = FEATURES,
                     bounds: Mapping[str, tuple[int, int] | list[int]] = BOUNDS) -> dict[str, int]:
     """Refuse missing, extra, non-numeric, non-finite, fractional and out-of-range inputs; return plain integers.

@@ -11,10 +11,12 @@ from homereach_features import (  # noqa: F401 - re-exported
     FEATURE_VERSION,
     FEATURES,
     FORBIDDEN_AS_FEATURE,
+    PROPOSED_EQUITY_ATTRIBUTES,
     SUSPECTED_PROXIES,
     FeatureError,
     contract,
     contract_fingerprint,
+    equity_attributes,
     lead_days,
     validate_vector,
 )

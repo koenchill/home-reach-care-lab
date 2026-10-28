@@ -4312,6 +4312,27 @@
         "summary": "Human Gates"
       }
     },
+    "/api/v1/system/open-work": {
+      "get": {
+        "description": "The ten roadmap rows that had no implementation. Every status is open. This route does not close one.",
+        "operationId": "open_work_api_v1_system_open_work_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Open Work Api V1 System Open Work Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Work"
+      }
+    },
     "/api/v1/system/recovery-epoch": {
       "get": {
         "description": "Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value.",

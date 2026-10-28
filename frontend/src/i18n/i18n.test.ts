@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { en } from "./en";
-import { t } from "./index";
+import { SUPPORTED_LOCALES, TRANSLATION_OWNER, t } from "./index";
 
 const SRC = join(process.cwd(), "src");
 
@@ -42,5 +42,7 @@ describe("i18n externalization", () => {
 
   it("only English is shipped until a human translation review exists", () => {
     expect(readdirSync(join(SRC, "i18n")).filter((n) => /^[a-z]{2}(-[A-Z]{2})?\.ts$/.test(n))).toEqual(["en.ts"]);
+    expect(SUPPORTED_LOCALES).toEqual(["en"]);
+    expect(TRANSLATION_OWNER).toBeNull();
   });
 });

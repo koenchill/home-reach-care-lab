@@ -13,6 +13,16 @@ from typing import Any
 from homereach.domain.errors import DomainError, ProblemCode
 
 HOLDOUT = "holdout"
+
+
+def ethics_determination() -> dict:
+    """H6.1 is open. A string stored on an experiment is not this determination."""
+    return {"decided": False, "kind": None}
+
+
+def production_start_problem() -> str:
+    return ("production does not start an experiment. No ethics determination is recorded, "
+            "and this service cannot record one (H6.1).")
 INTERVENTIONS = ("reminder_call", "transport_help", "extra_outreach_attempt", "schedule_flexibility_offer")
 # Consent, quiet hours and contact suppression (domain.outreach) still apply to every intervention; this vocabulary only
 # bounds what a study may log.
