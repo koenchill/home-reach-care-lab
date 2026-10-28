@@ -7,6 +7,9 @@ Decisions the owner recorded on 2026-10-23, including the working retention, hos
 `governance/owner-decisions.md`. They do not close any row below. No agreement is signed, no account or directory exists, and no
 drill has met the restore targets.
 
+The eight to start, and the person who does each one, are in `governance/first-eight.md`. Staff read that list on `#/decisions`.
+The page does not sign a row below.
+
 | ID | Gate | Phase | Accountable role | Status |
 | --- | --- | --- | --- | --- |
 | H0.1 | Decision charter, intended use, decision owners | 0 | Process/product lead + clinical lead | Open |
