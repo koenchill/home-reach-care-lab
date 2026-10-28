@@ -30,5 +30,6 @@ The machine-readable version of the degraded-mode table is served at `GET /api/v
 `backend/src/homereach/domain/degraded.py`; a test fails if any dependency lacks a complete entry.
 
 All role names below are placeholders for accountable roles, not people. The federal breach-notification floors are recorded as
-unreviewed working rules in `../governance/owner-decisions.md`. A named incident owner, any shorter state or contract clock, and the
-on-call rota are still open (H0.3). Compliance/legal still has to review them.
+unreviewed working rules in `../governance/owner-decisions.md`. The incident response owner is Ezra Enchill, recorded 2026-10-28.
+The privacy officer, any shorter state or contract clock, and the on-call rota are still open (H0.3). Compliance/legal still has to
+review them.

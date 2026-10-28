@@ -107,11 +107,17 @@ role `privacy_officer`, backup `priv-2`. The security official (45 CFR 164.308(a
 `tadm-2`. A person who holds both roles, or two accounts held by one person, still defeats the control. A live directory that
 actually contains these subjects is H2.1.
 
+### Incident response owner
+
+On 2026-10-28 Ezra Enchill, percythedragonslayer@gmail.com, was recorded as the incident response owner. This is the person
+who leads a suspected exposure. It does not name the privacy officer. `priv-1` remains a synthetic subject id. H0.3 stays open.
+
 ### Breach notification clocks
 
-These are the federal floors in the Breach Notification Rule. A privacy officer has not reviewed them. The incident owner is not named,
-and H0.3 stays open. A state or a contract can require notice sooner. The service does not send notices. This project
-is not a covered entity or a business associate, and it holds no protected data. No notice has been sent.
+These are the federal floors in the Breach Notification Rule. A privacy officer has not reviewed them. The privacy officer is not named.
+The incident response owner is Ezra Enchill, recorded 2026-10-28 in the section above, and H0.3 stays open. A state or a contract can
+require notice sooner. The service does not send notices. This project is not a covered entity or a business associate, and it holds
+no protected data. No notice has been sent.
 
 | Notice | Clock | Rule |
 | --- | --- | --- |

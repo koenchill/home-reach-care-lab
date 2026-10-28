@@ -7,6 +7,9 @@ Decisions the owner recorded on 2026-10-23, including the working retention, hos
 `governance/owner-decisions.md`. They do not close any row below. No agreement is signed, no account or directory exists, and no
 drill has met the restore targets.
 
+On 2026-10-28 Ezra Enchill (percythedragonslayer@gmail.com) was recorded as the incident response owner. That record does not close
+H0.3. The privacy officer is not named.
+
 The eight to start, and the person who does each one, are in `governance/first-eight.md`. Staff read that list on `#/decisions`.
 The page does not sign a row below.
 

@@ -37,7 +37,8 @@ GATES: tuple[Gate, ...] = (
     Gate(
         "H0.3", "Source partner selected; data permissions and BAAs", "0", "Data steward + privacy/security",
         "The subprocessor register names Azure East US and Microsoft Entra ID. Working retention periods apply when the "
-        "setting is unset.",
+        "setting is unset. On 2026-10-28 Ezra Enchill, percythedragonslayer@gmail.com, was recorded as the incident "
+        "response owner.",
         "No agreement is signed, no account exists, and the privacy-officer role holder is not named.",
     ),
     Gate(
