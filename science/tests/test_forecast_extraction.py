@@ -101,6 +101,14 @@ def test_low_confidence_values_are_abstentions_routed_to_a_human():
     assert r["fields"]["service"]["abstained_when_present"] == 3
 
 
+def test_the_fictional_gold_report_is_not_an_acceptance():
+    report = X.synthetic_gold_report()
+    assert report["accepted"] is False
+    assert report["run"]["model_pin"] == "2026-10-27"
+    assert report["run"]["documents"] == 3
+    assert "not accepted" in report["acceptance"]
+
+
 def test_unpinned_models_missing_ocr_and_unverifiable_gold_are_refused():
     for bad in (X.RunMeta("example-model", "latest", "p"), X.RunMeta("gpt-latest", "v1", "p"), X.RunMeta("m", "", "p"), X.RunMeta("m", "v1", " ")):
         with pytest.raises(ValueError):

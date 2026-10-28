@@ -126,3 +126,40 @@ def evaluate(extractor: Extractor, docs: Sequence[Doc], meta: RunMeta, confidenc
         "policy": "Extracted values only pre-fill a form for human verification. An extraction never completes a verification, "
                   "and a low-confidence or missing value stays blank and routes to a person.",
     }
+
+
+_GOLD_DOCS: tuple[Doc, ...] = (
+    Doc("d1", "Referral for skilled nursing. Language: Spanish. Interpreter needed: yes. Start of care 2026-10-21.",
+        {"service": "skilled nursing", "language": "Spanish", "interpreter_needed": "yes", "start_of_care_date": "2026-10-21"}),
+    Doc("d2", "Referral for wound care. Language: English. Interpreter needed: no.",
+        {"service": "wound care", "language": "English", "interpreter_needed": "no", "start_of_care_date": None}),
+    Doc("d3", "Referral for physical therapy. Language: English. Start of care 2026-10-25.",
+        {"service": "physical therapy", "language": "English", "interpreter_needed": None, "start_of_care_date": "2026-10-25"}),
+)
+
+
+class _Rules:
+    """A pinned rules extractor for the fictional gold set. It is not an OCR model and not an accepted extractor."""
+
+    def extract(self, text: str) -> dict[str, Prediction]:
+        def grab(pat: str) -> Prediction:
+            found = re.search(pat, text, re.I)
+            return Prediction(found.group(1).strip(), 0.95) if found else Prediction(None, 0.0)
+
+        return {
+            "service": grab(r"for ([a-z ]+?)\."),
+            "language": grab(r"Language: (\w+)"),
+            "interpreter_needed": grab(r"Interpreter needed: (\w+)"),
+            "start_of_care_date": grab(r"Start of care (\d{4}-\d{2}-\d{2})"),
+        }
+
+
+def synthetic_gold_report() -> dict:
+    """Accuracy on fictional documents. `accepted` stays false. A person has not signed this set (INT-8)."""
+    report = evaluate(
+        _Rules(), _GOLD_DOCS,
+        RunMeta("rules-fictional", "2026-10-27", "Copy a span that is already in the fictional text. Abstain otherwise."),
+    )
+    report["accepted"] = False
+    report["acceptance"] = "A person has not accepted this fictional gold set."
+    return report

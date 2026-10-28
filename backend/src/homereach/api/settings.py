@@ -308,6 +308,10 @@ class Settings:
             return
 
         problems: list[str] = []
+        from homereach.domain.openwork import production_display_problem
+
+        if (display_problem := production_display_problem(self.score_display_mode)) is not None:
+            problems.append(display_problem)
         if self.identity != "oidc":
             problems.append("production requires HOMEREACH_IDENTITY=oidc (the development token provider is for local use only)")
         else:

@@ -49,8 +49,8 @@ Status values:
 | 16 | Generator disclosure | 1 | `science.generate`, model card | Done | |
 | 17 | Repeat patients, proxies, feedback loops | 5 | `science.splits`, `science.modelcard` | Scaffold | Real-data review needed |
 | 18 | Model card, monitoring thresholds | 5/7 | `docs/evaluation/model_card.md`, `scoring.monitoring` | Done | Thresholds need owner sign-off |
-| 19 | LLM gold set, OCR stage, pinning | 5 | `science.extraction` | Scaffold | Harness only; no real extractor or gold set |
-| 20 | HL7 v2, X12, system auth | 3 | `homereach.integration` | Scaffold | FHIR-like mapping only; **HL7 v2 and X12 not built** |
+| 19 | LLM gold set, OCR stage, pinning | 5 | `science.extraction` | Scaffold | A pinned rules extractor reports on three fictional documents and `accepted` stays false. No OCR provider. A person has not accepted the report |
+| 20 | HL7 v2, X12, system auth | 3 | `homereach.integration` | Scaffold | FHIR-like mapping only. HL7 v2 and X12 text is refused with no fields (`integration.messages`). No partner sample, so no dialect |
 | 21 | Hosting no BAA; upload blocking | 1 | `api.guards`, `governance/subprocessors.md` | Done | No hosting chosen |
 | 22 | RPO/RTO, degraded modes | 2/7 | `domain.degraded`, `docs/runbooks/`, `#/degraded` | Scaffold | Staff can read the catalog. Targets are 1 hour and 4 hours (`governance/owner-decisions.md`); no drill has met them (H0.8, H2.2) |
 | 23 | Shared-device, MDM, WCAG | 2/4 | `frontend` (axe tests, in-memory token), `api.guards` | Scaffold | MDM is organizational |
@@ -87,8 +87,8 @@ audit chain; job claims carry a signed recovery epoch that the API and workers e
 
 Still open:
 
-1. No HL7 v2/X12 parser. INT-3 builds one only for message types a partner supplies, and none have been supplied. The change feed
-   and the analytical store are built (INT-4).
+1. HL7 v2 and X12 text is refused with no fields. INT-3 builds a parser only for message types a partner supplies, and none have
+   been supplied. The change feed and the analytical store are built (INT-4).
 2. The retention purge job and legal holds exist. When `HOMEREACH_RETENTION_DAYS` is unset, the working periods in
    `governance/owner-decisions.md` apply (closed referrals 2192 days). A host can run one dry-run tick
    (`python -m homereach.scheduler`, off unless `HOMEREACH_SCHEDULER=on`). This repository does not start that process on a
