@@ -76,8 +76,10 @@ hosted warehouse is not. Training and serving share feature code. The clinician 
 
 Almost all of this is human work. The repo supplies templates and the code that consumes the decisions. Do not mark a gate
 complete from code. Each item says what the repo does once the decision exists. Staff can read the eighteen gates on
-`#/human-gates`. That page does not sign one, and every row stays Open. Staff can read the ten rows that had no implementation
-on `#/open-work`. That page does not apply a plan, sign an agreement, or record an acceptance.
+`#/human-gates`. That page does not sign one, and every row stays Open. Staff can read the eight to start on `#/decisions`.
+That page does not sign one, does not create an account, does not name a person, and does not raise the approval count.
+Staff can read the ten rows that had no implementation on `#/open-work`. That page does not apply a plan, sign an agreement,
+or record an acceptance.
 
 | ID | Item | Type | Gates | What unlocks in the repo |
 | --- | --- | --- | --- | --- |

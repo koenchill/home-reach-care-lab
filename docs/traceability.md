@@ -8,7 +8,7 @@ Status values:
 - **Human**: a decision or approval only; automation does not complete it.
 - **Planned**: not yet delivered.
 
-"Done" never means approved for real patients. Every gate in `human-gates.md` is still **Open**. Staff read that list on `#/human-gates`. The page does not sign a gate. Updated by each PR.
+"Done" never means approved for real patients. Every gate in `human-gates.md` is still **Open**. Staff read that list on `#/human-gates`. The page does not sign a gate. Staff read the eight to start on `#/decisions`. That page does not perform one. Updated by each PR.
 
 ## Flowchart nodes and edges
 

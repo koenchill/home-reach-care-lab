@@ -368,6 +368,23 @@ export interface OpenWork {
   rows: OpenWorkRow[];
 }
 
+/** One decision a person still has to make. `status` is open. This object is not that decision. */
+export interface DecisionPacket {
+  order: number;
+  gates: string;
+  who: string;
+  action: string;
+  written: string;
+  held: string;
+  status: string;
+}
+
+export interface DecisionPackets {
+  open_count: number;
+  signed_count: number;
+  packets: DecisionPacket[];
+}
+
 export interface RecoveryEpochView {
   epoch: number;
   stored: number;
