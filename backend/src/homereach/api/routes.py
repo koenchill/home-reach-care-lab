@@ -815,6 +815,16 @@ class ResolveIn(Strict):
     expected_version: int
 
 
+class OutcomeIn(Strict):
+    command: str
+    rationale: str = Field(min_length=1, max_length=500)
+    expected_version: int
+    encounter_reference: str | None = Field(default=None, max_length=128)
+    authenticated_evidence: str | None = Field(default=None, max_length=128)
+    source_ref: str | None = Field(default=None, max_length=128)
+    cause: str | None = Field(default=None, max_length=500)
+
+
 @router.post("/referrals/{referral_id}/close")
 def close_referral(referral_id: str, body: CloseIn, ctx: CtxDep) -> dict:
     ref = svc.get_referral(ctx.session, ctx.tenant, referral_id)
@@ -903,6 +913,37 @@ def resolve_exception(appointment_id: str, body: ResolveIn, ctx: CtxDep) -> dict
     if reopened:
         message += " The referral is ready to schedule again."
     return {"appointment": appointment_view(appt), "referral_reopened": reopened, "message": message}
+
+
+@router.get("/appointments/{appointment_id}/outcome")
+def get_outcome(appointment_id: str, ctx: CtxDep) -> dict:
+    """The reconciled outcome. No record is open. This route does not record one, and a score cannot."""
+    from homereach.persistence.outcome import view
+
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("outcome.read", svc.appointment_resource(ctx.session, appt), PM.OPERATIONS)
+    return view(ctx.session, ctx.tenant, appointment_id)
+
+
+@router.post("/appointments/{appointment_id}/outcome")
+def record_outcome(appointment_id: str, body: OutcomeIn, ctx: CtxDep) -> dict:
+    """Record one reconciled outcome. Unknown stays open until this. A score cannot call this."""
+    from homereach.persistence.outcome import record
+
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("outcome.record", svc.appointment_resource(ctx.session, appt), PM.OPERATIONS)
+    ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
+    evidence = {
+        key: value for key, value in {
+            "encounter_reference": body.encounter_reference, "authenticated_evidence": body.authenticated_evidence,
+            "source_ref": body.source_ref, "cause": body.cause,
+        }.items() if value
+    }
+    row = record(
+        ctx.session, ctx.tenant, appointment_id, body.command, R.RECONCILIATION_OWNER, ctx.actor, ctx.now,
+        body.rationale, evidence, ctx.correlation_id, body.expected_version,
+    )
+    return {"appointment_id": row.appointment_id, "state": row.state, "version": row.version}
 
 
 @router.get("/evaluation")

@@ -16,6 +16,7 @@ from homereach.integration.jobs import (
     run_publish,
     run_reconcile,
     run_retention,
+    run_safety,
     run_writebacks,
 )
 from homereach.integration.ports import NoticePort, SchedulerPort
@@ -28,6 +29,7 @@ COMMANDS = (
     "job.send_notice",
     "job.reconcile",
     "job.publish_analytical",
+    "job.raise_safety",
     "job.purge",
 )
 
@@ -39,8 +41,10 @@ def tick(
     scheduler: SchedulerPort | None = None,
     notifier: NoticePort | None = None,
     policy: RetentionPolicy | None = None,
+    audit_full_pass: str = "scrape",
 ) -> dict[str, dict]:
-    """Run each supplied command once. Returns one record per command: ok, skipped, or refused."""
+    """Run each supplied command once. Returns one record per command: ok, skipped, or refused.
+    `audit_full_pass=job` verifies the audit chain from the start. `scrape` leaves that to the metrics scrape."""
     periods = policy if policy is not None else RetentionPolicy(days=dict(STANDARD_DAYS))
     results: dict[str, dict] = {}
     _writeback(results, ctx, claims.get("job.writeback_schedule"), scheduler)
@@ -52,13 +56,26 @@ def tick(
         claims.get("job.publish_analytical"),
         lambda claim: {"copied": run_publish(ctx, claim)},
     )
+    _call(results, "job.raise_safety", claims.get("job.raise_safety"), lambda claim: run_safety(ctx, claim))
     _call(
         results,
         "job.purge",
         claims.get("job.purge"),
         lambda claim: run_retention(ctx, claim, periods, dry_run=True),
     )
+    _audit_pass(results, ctx, audit_full_pass)
     return results
+
+
+def _audit_pass(results: dict, ctx, mode: str) -> None:
+    if mode != "job":
+        results["audit.full_pass"] = {"status": "skipped", "reason": "full pass stays inside the scrape"}
+        return
+    from homereach.audit.fullpass import run
+
+    with ctx.factory() as session:
+        result = run(session, ctx.sink, ctx.now)
+    results["audit.full_pass"] = {"status": "ok", "seq": result.seq, "bad": result.bad}
 
 
 def _writeback(results: dict, ctx, claim: PM.JobClaim | None, scheduler: SchedulerPort | None) -> None:

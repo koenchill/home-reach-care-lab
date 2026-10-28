@@ -94,6 +94,66 @@ def test_a_bad_scheduler_mode_is_refused(monkeypatch, capsys):
     assert "HOMEREACH_SCHEDULER" in capsys.readouterr().err
 
 
+def test_a_due_visit_raises_one_safety_alert_and_a_second_tick_does_not(env: Env):
+    from datetime import timedelta
+
+    from .test_safety_alerts import GRACE, checked_in
+
+    visit = checked_in(env)
+    later = visit["end"] + GRACE + timedelta(minutes=1)
+    claims = {"job.raise_safety": claim("job.raise_safety", ttl=timedelta(days=3))}
+    first = tick(jc(env, later), claims)
+    assert first["job.raise_safety"] == {"status": "ok", "raised": 1}
+    second = tick(jc(env, later + timedelta(minutes=5)), claims)
+    assert second["job.raise_safety"]["raised"] == 0
+
+
+def test_the_audit_pass_runs_only_when_the_tick_is_asked(env: Env):
+    skipped = tick(jc(env), {})
+    assert skipped["audit.full_pass"]["status"] == "skipped"
+    ran = tick(jc(env), {}, audit_full_pass="job")
+    assert ran["audit.full_pass"]["status"] == "ok"
+    assert ran["audit.full_pass"]["bad"] == 0
+    assert ran["audit.full_pass"]["seq"] >= 0
+
+
+def test_a_traceparent_is_the_correlation_id_when_none_is_named(env: Env):
+    from sqlalchemy import select
+
+    from homereach.persistence import models as M
+
+    trace = "ab" * 16
+    header = "00-" + trace + "-" + ("cd" * 8) + "-01"
+    slot = env.first_slot("S-101", "C-1")
+    version = env.call("GET", "/referrals/S-101").json()["version"]
+    booked = env.call(
+        "POST",
+        "/appointments",
+        json={
+            "referral_id": "S-101",
+            "clinician_id": slot["clinician_id"],
+            "start": slot["start"],
+            "expected_referral_version": version,
+            "rationale": "Patient selected a feasible slot.",
+        },
+        headers={"idempotency-key": "trace-book-0001", "traceparent": header},
+    )
+    assert booked.status_code == 202, booked.text
+    with env.session() as s:
+        rows = (
+            s.execute(select(M.AuditEventRow).order_by(M.AuditEventRow.seq.desc()).limit(8)).scalars().all()
+        )
+    assert any(row.correlation_id == trace for row in rows)
+    named = "corr-explicit-01"
+    again = env.call("GET", "/referrals/S-101", headers={"x-correlation-id": named, "traceparent": header})
+    assert again.status_code == 200
+    with env.session() as s:
+        latest = (
+            s.execute(select(M.AuditEventRow).order_by(M.AuditEventRow.seq.desc()).limit(3)).scalars().all()
+        )
+    assert any(row.correlation_id == named for row in latest)
+
+
 def test_traceparent_is_kept_on_the_json_log_and_a_bad_header_is_dropped():
     assert parse_traceparent(TRACE.upper()) == ("ab" * 16, "cd" * 8)
     assert parse_traceparent("00-" + "0" * 32 + "-" + "cd" * 8 + "-01") is None

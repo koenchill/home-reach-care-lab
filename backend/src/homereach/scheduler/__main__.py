@@ -46,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(report, sort_keys=True))
     if any(row.get("status") == "refused" for row in report.values()):
         return 1
+    if report.get("audit.full_pass", {}).get("bad"):
+        return 1
     return 0
 
 
@@ -81,7 +83,12 @@ def _run(settings, claims: dict) -> dict:
         "scheduler",
         settings.recovery_epoch,
     )
-    return tick(ctx, claims, policy=RetentionPolicy.from_env_value(settings.retention_days))
+    return tick(
+        ctx,
+        claims,
+        policy=RetentionPolicy.from_env_value(settings.retention_days),
+        audit_full_pass=settings.audit_full_pass,
+    )
 
 
 if __name__ == "__main__":
