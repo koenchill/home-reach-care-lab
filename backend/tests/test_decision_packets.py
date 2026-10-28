@@ -67,4 +67,5 @@ def test_the_application_exposes_no_write_route_for_the_packets():
 def test_the_human_gate_document_is_still_the_only_status_record():
     gates = (ROOT / "docs" / "human-gates.md").read_text(encoding="utf-8")
     assert "| Open |" in gates
-    assert "| Complete |" not in gates and "| Signed |" not in gates
+    assert "| Complete, Ezra Enchill, 2026-10-28 |" in gates
+    assert "| Signed |" not in gates

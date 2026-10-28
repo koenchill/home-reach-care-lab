@@ -158,7 +158,7 @@ export const en = {
   "gates.offline": "You are offline. Open decisions cannot be loaded until you are back online.",
   "gates.refresh": "Load again",
   "gates.none": "The list is empty.",
-  "gates.caption": "Human gates. Every row is open.",
+  "gates.caption": "Human gates. H0.3 is complete. The other seventeen rows are open.",
   "gates.count": "{open} open. {signed} signed.",
   "gates.col.id": "Gate",
   "gates.col.decision": "Decision",

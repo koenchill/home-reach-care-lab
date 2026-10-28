@@ -149,6 +149,6 @@ def test_staff_can_read_the_rows_and_cannot_close_one():
 
 def test_the_human_gate_document_is_still_all_open():
     gates = (ROOT / "docs" / "human-gates.md").read_text(encoding="utf-8")
+    assert re.search(r"^\| H0\.3 \|.*\| Complete, Ezra Enchill, 2026-10-28 \|$", gates, re.M)
     assert re.search(r"^\| H0\.6 \|.*\| Open \|$", gates, re.M)
     assert re.search(r"^\| H7\.1 \|.*\| Open \|$", gates, re.M)
-    assert "| Complete |" not in gates

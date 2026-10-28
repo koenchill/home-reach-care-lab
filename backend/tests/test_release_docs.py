@@ -42,8 +42,8 @@ def test_the_changelog_rollback_warnings_name_migrations_that_the_table_marks_da
     assert "no longer recorded" in rows["0009"]
 
 
-def test_breach_notification_floors_are_recorded_and_the_gate_stays_open():
-    """GOV-4: the federal clocks are written down. They are not a counsel opinion, and they do not name an owner."""
+def test_breach_notification_floors_are_recorded_and_h03_names_the_incident_owner():
+    """GOV-4: the federal clocks are written down. They are not a counsel opinion. H0.3 names the incident response owner."""
     decisions = (ROOT / "docs" / "governance" / "owner-decisions.md").read_text(encoding="utf-8")
     runbook = (ROOT / "docs" / "runbooks" / "breach-response.md").read_text(encoding="utf-8")
     gates = (ROOT / "docs" / "human-gates.md").read_text(encoding="utf-8")
@@ -54,8 +54,9 @@ def test_breach_notification_floors_are_recorded_and_the_gate_stays_open():
         assert "164.404" in text and "164.406" in text and "164.408" in text and "164.410" in text and "164.412" in text
         assert "has not reviewed" in text
         assert "not named" in text or "is not named" in text or "still unnamed" in text
-    assert "H0.3 stays open" in decisions
-    assert re.search(r"^\| H0\.3 \|.*\| Open \|$", gates, re.M)
+    assert "H0.3 is complete" in decisions
+    assert "Ezra Enchill" in decisions and "2026-10-28" in decisions
+    assert re.search(r"^\| H0\.3 \|.*\| Complete, Ezra Enchill, 2026-10-28 \|$", gates, re.M)
     assert "sent no notice" in runbook or "No notice has been sent" in decisions
 
 

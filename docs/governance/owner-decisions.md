@@ -78,7 +78,8 @@ subscription. Logs and metrics are Azure Monitor in East US, because they have t
 store: the API still rejects file uploads. No messaging provider and no model or OCR provider.
 
 Microsoft offers a HIPAA business associate agreement for in-scope Azure services. **This project has not signed one, and no Azure
-subscription exists.** Protected data must not be sent there. H0.3 and H2.1 stay open. The register is `subprocessors.md`.
+subscription exists.** Protected data must not be sent there. H2.1 stays open. H0.3 is complete for the incident response
+owner and does not sign this agreement. The register is `subprocessors.md`.
 
 ### Identity provider
 
@@ -110,12 +111,13 @@ actually contains these subjects is H2.1.
 ### Incident response owner
 
 On 2026-10-28 Ezra Enchill, percythedragonslayer@gmail.com, was recorded as the incident response owner. This is the person
-who leads a suspected exposure. It does not name the privacy officer. `priv-1` remains a synthetic subject id. H0.3 stays open.
+who leads a suspected exposure. It does not name the privacy officer. `priv-1` remains a synthetic subject id. H0.3 is complete
+as of that date. The signature does not sign an agreement, create an account, or select a source partner.
 
 ### Breach notification clocks
 
 These are the federal floors in the Breach Notification Rule. A privacy officer has not reviewed them. The privacy officer is not named.
-The incident response owner is Ezra Enchill, recorded 2026-10-28 in the section above, and H0.3 stays open. A state or a contract can
+The incident response owner is Ezra Enchill, recorded 2026-10-28 in the section above. H0.3 is complete. A state or a contract can
 require notice sooner. The service does not send notices. This project is not a covered entity or a business associate, and it holds
 no protected data. No notice has been sent.
 
