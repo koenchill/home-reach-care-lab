@@ -332,10 +332,11 @@ def book_appointment(session: Session, *, tenant_id: str, referral_id: str, clin
     if clin is None:
         raise DomainError(ProblemCode.NOT_FOUND, "clinician not found")
     interp, equip = build_pools(session, tenant_id, active=active)
-    slot = S.Slot(clinician_id, S.Interval(start, end), None, (travel or S.FixedBufferTravel()).version, True)
+    travel_src = travel or S.FixedBufferTravel()
+    slot = S.Slot(clinician_id, S.Interval(start, end), None, travel_src.version, True)
     if not any(i.start <= start and end <= i.end for i in clin.shifts):
         raise DomainError(ProblemCode.SLOT_INFEASIBLE, "slot is outside the clinician shift", {"reason": S.SHIFT})
-    reason = S.is_slot_still_feasible(slot, req, clin, travel or S.FixedBufferTravel(20), interp, equip)
+    reason = S.is_slot_still_feasible(slot, req, clin, travel_src, interp, equip)
     if reason is None and not any(w.start <= start and end <= w.end for w in req.windows):
         reason = S.WINDOW
     if reason is not None:
@@ -346,6 +347,8 @@ def book_appointment(session: Session, *, tenant_id: str, referral_id: str, clin
         id=new_id("apt"), tenant_id=tenant_id, referral_id=ref.id, clinician_id=clinician_id, start=start, end=end,
         state="reservation_pending", referral_version_at_booking=ref.version, interpreter_pool=pool_id,
         lease_expires_at=now + LEASE, tz=NY, created_at=now, updated_at=now,
+        travel_version=travel_src.version,
+        travel_minutes=travel_src.minutes(clin.home_base, req.patient_location),
     )
     session.add(appt)
     session.flush()
@@ -429,10 +432,11 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
     if clin is None:
         raise DomainError(ProblemCode.NOT_FOUND, "clinician not found")
     interp, equip = build_pools(session, appt.tenant_id, active=active)
-    slot = S.Slot(clinician_id, S.Interval(start, end), None, (travel or S.FixedBufferTravel()).version, True)
+    travel_src = travel or S.FixedBufferTravel()
+    slot = S.Slot(clinician_id, S.Interval(start, end), None, travel_src.version, True)
     if not any(i.start <= start and end <= i.end for i in clin.shifts):
         raise DomainError(ProblemCode.SLOT_INFEASIBLE, "slot is outside the clinician shift", {"reason": S.SHIFT})
-    reason = S.is_slot_still_feasible(slot, req, clin, travel or S.FixedBufferTravel(20), interp, equip)
+    reason = S.is_slot_still_feasible(slot, req, clin, travel_src, interp, equip)
     if reason is None and not any(w.start <= start and end <= w.end for w in req.windows):
         reason = S.WINDOW
     if reason is not None:
@@ -451,6 +455,8 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
         id=replacement_id, tenant_id=appt.tenant_id, referral_id=ref.id, clinician_id=clinician_id, start=start, end=end,
         state="reservation_pending", referral_version_at_booking=ref.version, interpreter_pool=pool_id,
         lease_expires_at=now + LEASE, tz=NY, created_at=now, updated_at=now,
+        travel_version=travel_src.version,
+        travel_minutes=travel_src.minutes(clin.home_base, req.patient_location),
     )
     session.add(replacement)
     session.flush()

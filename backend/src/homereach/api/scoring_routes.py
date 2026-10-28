@@ -153,7 +153,12 @@ def create_prediction(body: PredictionIn, ctx: JobDep) -> dict:
     if body.cutoff > ctx.now or body.cutoff > appt.start:
         raise DomainError(ProblemCode.VALIDATION_ERROR, "feature cutoff must not be after now or after the planned start")
     # Calendar days of lead time in the visit's own time zone, exactly as the training data counts them (shared feature library,
-    # INT-4). Derived server-side, never client-supplied.
+    # INT-4). Derived server-side, never client-supplied. Travel minutes are the minutes stored when the visit was booked.
+    # The request still carries them, and a value that disagrees with the booking is refused.
+    if appt.travel_minutes is None:
+        raise DomainError(ProblemCode.VALIDATION_ERROR, "travel minutes were not recorded when this visit was booked")
+    if body.travel_minutes is not None and body.travel_minutes != appt.travel_minutes:
+        raise DomainError(ProblemCode.VALIDATION_ERROR, "travel minutes are recorded at booking and this request disagrees")
     try:
         lead = FL.lead_days(FL.local_date(appt.start, appt.tz), FL.local_date(body.cutoff, appt.tz))
     except FL.FeatureError as e:
@@ -161,7 +166,7 @@ def create_prediction(body: PredictionIn, ctx: JobDep) -> dict:
     try:
         features = model.validate_vector({
             "lead_days": lead, "prior_missed": body.prior_missed, "contacts_before": body.contacts_before,
-            "travel_minutes": body.travel_minutes, "reminder_optin": body.reminder_optin})
+            "travel_minutes": appt.travel_minutes, "reminder_optin": body.reminder_optin})
     except DomainError:
         score_requests.inc(outcome="abstained")  # inputs outside what the model was validated on: it refuses instead of extrapolating
         raise

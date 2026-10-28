@@ -163,9 +163,10 @@ def test_prediction_stores_one_immutable_bound_score(env):
         assert row.feature_version == "booking-features-v1" and row.model_version.startswith("booking-logreg-")
         tz = s.get(M.Appointment, a["id"]).tz
         assert row.features["lead_days"] == FL.lead_days(FL.local_date(row.planned_start, tz), FL.local_date(NOW, tz))  # derived server-side
+        assert row.features["travel_minutes"] == s.get(M.Appointment, a["id"]).travel_minutes == 20  # recorded at booking
         assert set(row.features) == {"lead_days", "prior_missed", "contacts_before", "travel_minutes", "reminder_optin"}
         before = (row.probability, dict(row.features), row.model_digest)
-    second = predict(env, a["id"], travel_minutes=45).json()
+    second = predict(env, a["id"], prior_missed=4).json()
     with env.session() as s:
         old = s.get(M.ScoreInstance, j["score_id"])
         assert (old.probability, dict(old.features), old.model_digest) == before  # inputs never rewritten
@@ -193,7 +194,8 @@ def test_prediction_rejects_leaky_or_invalid_inputs(env):
     a = booked(env)
     assert predict(env, a["id"], outcome_cause=1).status_code == 422  # post-outcome column cannot be passed as a feature
     assert predict(env, a["id"], lead_days=3).status_code == 422  # lead time is derived, not supplied
-    assert predict(env, a["id"], travel_minutes=500).status_code == 422
+    assert predict(env, a["id"], travel_minutes=20).status_code == 201  # the stored minutes, so the request agrees
+    assert predict(env, a["id"], travel_minutes=500).status_code == 422  # a supplied integer that disagrees is refused
     assert predict(env, a["id"], prior_missed=1.5).status_code == 422
     assert predict(env, a["id"], reminder_optin=True).status_code == 422
     assert predict(env, a["id"], cutoff=(NOW + timedelta(days=1)).isoformat()).status_code == 422
