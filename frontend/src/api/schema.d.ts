@@ -1144,6 +1144,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/human-gates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Human Gates
+         * @description The eighteen human gates. Every status is open. This route does not sign a gate.
+         */
+        get: operations["human_gates_api_v1_system_human_gates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/recovery-epoch": {
         parameters: {
             query?: never;
@@ -3928,6 +3948,28 @@ export interface operations {
         };
     };
     degraded_modes_api_v1_system_degraded_modes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    human_gates_api_v1_system_human_gates_get: {
         parameters: {
             query?: never;
             header?: never;

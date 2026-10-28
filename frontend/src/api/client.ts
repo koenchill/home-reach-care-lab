@@ -44,6 +44,7 @@ import type {
   ReviewRequest,
   VerificationIn,
   DegradedModes,
+  HumanGates,
   RecoveryEpochView,
   EvaluationReport,
   ModelMonitoring,
@@ -85,6 +86,7 @@ export const ENDPOINTS = {
   book: { method: "post", path: "/api/v1/appointments" },
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
   degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
+  humanGates: { method: "get", path: "/api/v1/system/human-gates" },
   recoveryEpoch: { method: "get", path: "/api/v1/system/recovery-epoch" },
   evaluation: { method: "get", path: "/api/v1/evaluation" },
   modelMonitoring: { method: "get", path: "/api/v1/monitoring/model" },
@@ -253,6 +255,8 @@ export function createClient(opts: ClientOptions) {
     job: (id: string) => request<OutboxJob>("get", fillWith(ENDPOINTS.job.path, "job_id", id)),
     /** The degraded-mode catalog, plus the scoring state this server reports now. */
     degradedModes: () => request<DegradedModes>("get", ENDPOINTS.degradedModes.path),
+    /** The eighteen human gates. Every status is open. This does not sign a gate. */
+    humanGates: () => request<HumanGates>("get", ENDPOINTS.humanGates.path),
     /** The fencing epoch this server reports. The page does not advance it. */
     recoveryEpoch: () => request<RecoveryEpochView>("get", ENDPOINTS.recoveryEpoch.path),
     /** The generated evaluation file. Missing means it has not been generated. This does not approve a model. */
