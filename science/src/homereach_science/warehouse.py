@@ -23,11 +23,18 @@ def reject_scheduling_rows(facts: list[dict]) -> None:
 
 def vector_at_cutoff(facts: list[dict], *, patient_ref: str, start: datetime, cutoff: datetime, tz: str,
                      travel_minutes: int, reminder_optin: int) -> dict[str, int]:
-    """The same vector serving builds, with misses and contacts counted from the analytical facts."""
+    """The same vector serving builds. Misses, contacts and travel minutes come from the analytical facts.
+
+    Travel minutes fall back to the supplied integer only when no fact before the cutoff carries them. A fact that
+    disagrees with the supplied integer is refused. Reminder opt-in stays supplied: no consent row stores it.
+    """
     reject_scheduling_rows(facts)
+    stored = shared.travel_minutes_before(facts, patient_ref=patient_ref, cutoff=cutoff)
+    if stored is not None and stored != travel_minutes:
+        raise ValueError("travel minutes on the analytical facts disagree with the supplied integer")
     return shared.build_vector(
         start=start, cutoff=cutoff, tz=tz,
         prior_missed=shared.prior_missed_before(facts, patient_ref=patient_ref, cutoff=cutoff),
         contacts_before=shared.contacts_before_cutoff(facts, patient_ref=patient_ref, cutoff=cutoff),
-        travel_minutes=travel_minutes, reminder_optin=reminder_optin,
+        travel_minutes=stored if stored is not None else travel_minutes, reminder_optin=reminder_optin,
     )

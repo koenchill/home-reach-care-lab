@@ -137,8 +137,8 @@ def check_artifact_contract(artifact: Mapping[str, Any]) -> None:
 
 
 # ---- counts from analytical facts (the other four features, besides lead_days) ------------------------------------
-# Travel minutes and reminder opt-in are not on a scheduling row, so they stay caller-supplied integers. Misses and
-# contacts are counts of analytical facts at a cutoff. A fact at the cutoff is not included.
+# Misses, contacts and travel minutes are read from analytical facts at a cutoff. A fact at the cutoff is not included.
+# Reminder opt-in is still a caller-supplied integer: no consent row stores it.
 PATIENT_MISS_COMMANDS = frozenset({"mark_no_show", "cancel_patient"})
 DELIVERED_NOTICE = frozenset({"sent", "delivered"})
 
@@ -162,6 +162,25 @@ def prior_missed_before(facts: Sequence[Mapping[str, object]], *, patient_ref: s
         if fact.get("patient_ref") == patient_ref and fact.get("command") in PATIENT_MISS_COMMANDS
         and _fact_time(fact.get("occurred_at")) < cutoff
     )
+
+
+def travel_minutes_before(facts: Sequence[Mapping[str, object]], *, patient_ref: str, cutoff: datetime) -> int | None:
+    """Travel minutes on the latest fact for this patient strictly before the cutoff, or None when no fact carries them."""
+    found: int | None = None
+    latest: datetime | None = None
+    for fact in facts:
+        if fact.get("patient_ref") != patient_ref or "travel_minutes" not in fact:
+            continue
+        moment = _fact_time(fact.get("occurred_at"))
+        if moment >= cutoff:
+            continue
+        value = fact["travel_minutes"]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise FeatureError("travel minutes on a fact must be an integer", code="integer", details={"feature": "travel_minutes"})
+        if latest is None or moment >= latest:
+            latest = moment
+            found = value
+    return found
 
 
 def contacts_before_cutoff(facts: Sequence[Mapping[str, object]], *, patient_ref: str, cutoff: datetime) -> int:

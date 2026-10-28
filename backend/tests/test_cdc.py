@@ -68,7 +68,8 @@ def test_a_rationale_never_reaches_the_feed_and_publish_clears_the_lag(env: Env)
     with env.session() as s:
         assert cdc.unpublished(s, TENANT) == (0, None)
         exported = cdc.export_facts(s, TENANT)
-    assert any(row.get("patient_ref", "").startswith("pt-") and row.get("command") == "book" for row in exported)
+    booked = [row for row in exported if row.get("command") == "book"]
+    assert booked and all(row.get("patient_ref", "").startswith("pt-") and row.get("travel_minutes") == 20 for row in booked)
     assert all("rationale" not in row and "note" not in row for row in exported)
     assert sample(_metrics(env), "homereach_cdc_unpublished") == 0
     assert sample(_metrics(env), "homereach_cdc_lag_seconds") == 0

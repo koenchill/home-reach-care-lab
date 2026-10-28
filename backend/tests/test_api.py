@@ -188,7 +188,7 @@ def test_booking_returns_202_pending_never_confirmed(env):
     assert r.status_code == 202, r.text
     body = r.json()
     assert body["appointment"]["state"] == "reservation_pending" and "pending" in body["appointment"]["display_state"]
-    assert body["appointment"]["external_id"] is None and body["replayed"] is False
+    assert body["appointment"]["travel_minutes"] == 20 and body["appointment"]["external_id"] is None and body["replayed"] is False
     assert r.headers["location"].endswith(body["job"]["id"])
     job = env.call("GET", f"/jobs/{body['job']['id']}").json()
     assert job["topic"] == "schedule.writeback" and job["status"] == "pending"

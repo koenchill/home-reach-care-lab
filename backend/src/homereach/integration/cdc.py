@@ -24,6 +24,7 @@ _TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 ALLOWED = frozenset({
     "from_state", "to_state", "command", "referral_id", "clinician_id", "patient_ref", "appointment_id",
     "kind", "version", "external_id", "source_version", "delivery_status", "change_seq", "subject_type", "content_hash",
+    "travel_minutes",
 })
 
 
@@ -75,6 +76,8 @@ def _enrich(session: Session, row: ChangeFeed) -> dict:
         appt = session.get(Appointment, row.entity_id)
         if appt is not None:
             payload.setdefault("referral_id", appt.referral_id)
+            if appt.travel_minutes is not None:
+                payload["travel_minutes"] = appt.travel_minutes
             ref = session.get(Referral, appt.referral_id)
             if ref is not None:
                 payload.setdefault("patient_ref", ref.patient_ref)
