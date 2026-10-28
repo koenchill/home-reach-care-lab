@@ -4249,6 +4249,27 @@
         ]
       }
     },
+    "/api/v1/system/decision-packets": {
+      "get": {
+        "description": "The eight decisions to start. Every status is open. This route does not perform one.",
+        "operationId": "decision_packets_api_v1_system_decision_packets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Decision Packets Api V1 System Decision Packets Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Decision Packets"
+      }
+    },
     "/api/v1/system/degraded-modes": {
       "get": {
         "description": "What keeps working, what stops and what must never happen for each dependency, plus the scoring state this node sees.",

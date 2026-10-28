@@ -362,6 +362,15 @@ def human_gates(ctx: CtxDep) -> dict:
     return view()
 
 
+@router.get("/system/decision-packets")
+def decision_packets(ctx: CtxDep) -> dict:
+    """The eight decisions to start. Every status is open. This route does not perform one."""
+    from homereach.domain.packets import view
+
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    return view()
+
+
 @router.get("/system/recovery-epoch")
 def get_recovery_epoch(ctx: CtxDep) -> dict:
     """Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value."""

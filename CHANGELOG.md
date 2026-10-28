@@ -12,6 +12,7 @@ precaution says so.
 ## [Unreleased]
 
 ### Added
+- **Staff can read the eight decisions to start** (H0.1, H0.2, H0.3, H0.8, H2.1, H3.1, H4.1, OPS-11, INT-1). `GET /api/v1/system/decision-packets` and `#/decisions` list each action, who does it, what is already written, and what stays refused. Every status is open. The page does not sign a gate, create an account, name a person, connect a source, raise the approval count, or record a drill. **No migration.** Every gate in `docs/human-gates.md` stays Open.
 - **A reconciled outcome per appointment** (gap #3, **Migration 0015**). `GET` and `POST /appointments/{id}/outcome`. No row means open. The reconciliation owner records completed care, patient noncompletion, or operational noncompletion. A score cannot write it. The cause stays on the state event and is not copied to the analytical store. Rolling back past migration 0015, the previous release ignores the table. Accepting the clinical workflow is still open (H4.1).
 - **Lone-worker alerts from the job tick** (OPS-5). `job.raise_safety` records an alert that is already due. A second pass does not add another for the same visit. Nothing is paged. **No migration.** An on-call channel is still H4.1 and H2.1.
 - **The audit full pass inside the job tick** (OPS-10). When `HOMEREACH_AUDIT_FULL_PASS=job`, one tick verifies the chain from the start and stores the checkpoint. `scrape` leaves the pass where it was. **No migration.** A host still has to run the tick on a clock.
