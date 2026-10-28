@@ -2,7 +2,7 @@
 
 The document is the status record. This module repeats each row so the API and the staff page can read it, and so a test
 can refuse a drift between the two. A signature is a named person and a date in that document, not a request to this service.
-H0.3 is the one signed row.
+H0.1 and H0.3 are the signed rows.
 """
 
 from __future__ import annotations
@@ -24,9 +24,10 @@ GATES: tuple[Gate, ...] = (
     Gate(
         "H0.1", "Decision charter, intended use, decision owners", "0",
         "Process/product lead + clinical lead",
-        "The charter template lists each task, the only action a prediction may trigger, and the booking-outcome label. "
-        "Care-gap measures stay draft_needs_owner.",
-        "Owners are unassigned. This list does not name an owner and does not approve an intended use.",
+        "The charter names Ezra Enchill, percythedragonslayer@gmail.com, on every task. Care-gap measures stay "
+        "draft_needs_owner.",
+        "This signature names the charter owner. It does not approve an intended use for real patients or adopt a licensed "
+        "care-gap measure.",
     ),
     Gate(
         "H0.2", "Payer mix, EVV applicability, minors/proxy scope", "0", "Compliance/legal",
@@ -131,7 +132,10 @@ GATES: tuple[Gate, ...] = (
 BY_ID: dict[str, Gate] = {g.id: g for g in GATES}
 
 # The Status column in docs/human-gates.md. A signature is a name and a date, nothing else.
-SIGNED: dict[str, tuple[str, str]] = {"H0.3": ("Ezra Enchill", "2026-10-28")}
+SIGNED: dict[str, tuple[str, str]] = {
+    "H0.1": ("Ezra Enchill", "2026-10-28"),
+    "H0.3": ("Ezra Enchill", "2026-10-28"),
+}
 
 
 def is_signed(gate_id: str) -> bool:
@@ -150,7 +154,7 @@ def status_label(gate_id: str) -> str:
 
 
 def view() -> dict:
-    """What staff read. One row is signed. The other seventeen stay open."""
+    """What staff read. Two rows are signed. The other sixteen stay open."""
     gates = [
         {
             "id": g.id,

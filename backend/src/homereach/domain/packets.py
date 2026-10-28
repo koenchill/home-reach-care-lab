@@ -46,8 +46,10 @@ PACKETS: tuple[Packet, ...] = (
         "Process/product lead + clinical lead",
         "Fill the decision charter with an owner for each task, including care-gap measures and monitoring thresholds, "
         "and record the intended use.",
-        "The charter template lists each task and the only action a prediction may trigger.",
-        "Owners stay TBD. Care-gap measures stay draft_needs_owner. This list does not approve an intended use.",
+        "The charter names Ezra Enchill, percythedragonslayer@gmail.com, on every task, and records the only action a "
+        "prediction may trigger.",
+        "Care-gap measures stay draft_needs_owner. This list does not approve an intended use for real patients. "
+        "Monitoring thresholds stay unsigned.",
     ),
     Packet(
         4,

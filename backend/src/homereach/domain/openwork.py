@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+CHARTER_OWNER = "Ezra Enchill, percythedragonslayer@gmail.com"
+
 CHARTER_TASKS: tuple[str, ...] = (
     "Booking outcome prediction",
     "Care access worklist",
@@ -82,8 +84,8 @@ ROWS: tuple[Row, ...] = (
     ),
     Row(
         "GOV-1",
-        "The seven charter tasks are readable, and each owner is TBD.",
-        "Intended use is not approved. This list does not name an owner.",
+        "The seven charter tasks are readable, and Ezra Enchill, percythedragonslayer@gmail.com, owns each one.",
+        "Intended use for real patients is not approved. Care-gap measures stay draft_needs_owner.",
     ),
     Row(
         "GOV-2",
@@ -122,7 +124,7 @@ def production_display_problem(mode: str) -> str | None:
 def charter() -> dict:
     return {
         "intended_use_approved": False,
-        "tasks": [{"task": name, "owner": "TBD"} for name in CHARTER_TASKS],
+        "tasks": [{"task": name, "owner": CHARTER_OWNER} for name in CHARTER_TASKS],
     }
 
 

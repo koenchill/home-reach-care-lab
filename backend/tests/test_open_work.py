@@ -71,7 +71,7 @@ def test_hl7_and_x12_are_refused_without_a_parsed_field():
         assert ingest(raw).code == "unsupported_message"
 
 
-def test_the_partner_field_list_is_empty_and_the_charter_owners_stay_tbd():
+def test_the_partner_field_list_is_empty_and_ezra_enchill_owns_the_charter():
     fields = partner()
     assert (
         fields["agreement_signed"] is False
@@ -88,7 +88,8 @@ def test_the_partner_field_list_is_empty_and_the_charter_owners_stay_tbd():
     assert names == list(CHARTER_TASKS)
     owners = charter()
     assert owners["intended_use_approved"] is False
-    assert [t["owner"] for t in owners["tasks"]] == ["TBD"] * len(CHARTER_TASKS)
+    assert [t["owner"] for t in owners["tasks"]] == ["Ezra Enchill, percythedragonslayer@gmail.com"] * len(CHARTER_TASKS)
+    assert "Ezra Enchill, percythedragonslayer@gmail.com" in text
 
 
 def test_scope_baseline_exercise_and_sizing_stay_unaccepted():
@@ -149,6 +150,7 @@ def test_staff_can_read_the_rows_and_cannot_close_one():
 
 def test_the_human_gate_document_is_still_all_open():
     gates = (ROOT / "docs" / "human-gates.md").read_text(encoding="utf-8")
+    assert re.search(r"^\| H0\.1 \|.*\| Complete, Ezra Enchill, 2026-10-28 \|$", gates, re.M)
     assert re.search(r"^\| H0\.3 \|.*\| Complete, Ezra Enchill, 2026-10-28 \|$", gates, re.M)
     assert re.search(r"^\| H0\.6 \|.*\| Open \|$", gates, re.M)
     assert re.search(r"^\| H7\.1 \|.*\| Open \|$", gates, re.M)
