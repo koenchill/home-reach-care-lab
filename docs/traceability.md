@@ -90,8 +90,10 @@ Still open:
 1. No HL7 v2/X12 parser. INT-3 builds one only for message types a partner supplies, and none have been supplied. The change feed
    and the analytical store are built (INT-4).
 2. The retention purge job and legal holds exist. When `HOMEREACH_RETENTION_DAYS` is unset, the working periods in
-   `governance/owner-decisions.md` apply (closed referrals 2192 days). Nothing schedules the job. A state that requires longer is
-   still H0.2. No purge has been executed against a database.
+   `governance/owner-decisions.md` apply (closed referrals 2192 days). A host can run one dry-run tick
+   (`python -m homereach.scheduler`, off unless `HOMEREACH_SCHEDULER=on`). This repository does not start that process on a
+   clock, and the tick never executes a purge. A state that requires longer is still H0.2. No purge has been executed against
+   a database.
 3. An older epoch after a restore is detected automatically: the database epoch is compared with the configured floor, with the
    highest epoch this process has seen, and with the high-water file outside the database, and that shows in `/readyz`, a metric
    and alert `RecoveryEpochBehind`. A restart still notices a restored older epoch when the file is set. Still open: scheduled

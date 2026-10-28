@@ -21,7 +21,7 @@ PATTERNS: list[tuple[re.Pattern[str], str]] = [
 
 SAFE_KEYS = frozenset(
     {
-        "request_id", "correlation_id", "causation_id", "tenant", "actor", "action", "purpose", "result", "object",
+        "request_id", "correlation_id", "causation_id", "trace_id", "span_id", "tenant", "actor", "action", "purpose", "result", "object",
         "status", "code", "route", "method", "duration_ms", "model_version", "score_id", "referral_id", "appointment_id",
         "job_id", "attempt", "queue", "lag_seconds", "count",
     }

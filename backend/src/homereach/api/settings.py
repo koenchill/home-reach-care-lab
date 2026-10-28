@@ -19,6 +19,16 @@ from homereach.security.keyring import (
 
 # "production" is the only hardened value. A staging environment should also run with env=production so that it is tested
 # with the same refusals. Any other spelling (for example "prod") is rejected rather than silently running unhardened.
+def _scheduler_mode() -> str:
+    """`HOMEREACH_SCHEDULER`. Empty, 0 and off are off. 1 is on. Anything else fails at startup."""
+    raw = os.environ.get("HOMEREACH_SCHEDULER", "off").strip().lower()
+    if raw in ("", "0", "off"):
+        return "off"
+    if raw in ("1", "on"):
+        return "on"
+    return raw
+
+
 def _retention_days() -> str:
     """Unset means the working periods. A set-but-empty value stays empty, so a deployment can still refuse to purge."""
     raw = os.environ.get("HOMEREACH_RETENTION_DAYS")
@@ -129,6 +139,9 @@ class Settings:
     # Highest epoch this deployment has used, stored in a file that a database restore does not replace. Empty in local
     # development (the process memory and the floor still apply). Production requires it.
     epoch_seen_file: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EPOCH_SEEN_FILE", ""))
+    # One job tick for a host (`python -m homereach.scheduler`). Off does nothing. On reads claim files and runs one pass.
+    scheduler: str = field(default_factory=lambda: _scheduler_mode())
+    scheduler_claims: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCHEDULER_CLAIMS", ""))
     # Identity (ID-1). "dev-token" is the local HS256 port and is refused in production; "oidc" validates the organisation's
     # identity-provider tokens. Reference: docs/configuration.md and docs/adr/0004-oidc-identity.md.
     identity: str = field(default_factory=lambda: os.environ.get("HOMEREACH_IDENTITY", "dev-token"))
@@ -262,6 +275,8 @@ class Settings:
             raise RuntimeError(f"HOMEREACH_METRICS_TOKEN must be at least {MIN_PRODUCTION_KEY_BYTES} characters and not a development value")
         if self.recovery_epoch < 0:
             raise RuntimeError("recovery_epoch must not be negative")
+        if self.scheduler not in ("off", "on"):
+            raise RuntimeError("HOMEREACH_SCHEDULER must be off or on")
         if self.epoch_seen_file:
             seen_path = Path(self.epoch_seen_file)
             if not seen_path.is_absolute() or not seen_path.name or seen_path.name in (".", ".."):
