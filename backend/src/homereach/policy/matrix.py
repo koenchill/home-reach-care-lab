@@ -145,6 +145,12 @@ RULES: dict[str, Rule] = {
            description="delivers a confirmation, reschedule or cancellation notice; delivery is not acknowledgement"),
         _r("job.publish_analytical", {R.SYSTEM}, {OPERATIONS}, "phi", machine_only=True,
            description="copies the change feed into the analytical store; does not score and does not change a referral"),
+        _r("job.raise_safety", {R.SYSTEM}, {OPERATIONS}, "operational", machine_only=True,
+           description="records a lone-worker alert for a visit still checked in past its planned end; does not page anyone"),
+        _r("outcome.read", {R.RECONCILIATION_OWNER, R.OPERATIONS_LEADER}, {OPERATIONS}, "operational",
+           description="reads the reconciled outcome; no row is open, which is not a negative label"),
+        _r("outcome.record", {R.RECONCILIATION_OWNER}, {OPERATIONS}, "phi",
+           description="records one reconciled outcome; a score cannot write it; unknown stays open until this record"),
     ]
 }
 

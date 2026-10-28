@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from homereach.observability.context import parse_traceparent
 from homereach.observability.metrics import METHODS, AppMetrics
 
 log = logging.getLogger("homereach")
@@ -23,7 +24,9 @@ PROBES = frozenset({"/healthz", "/readyz", "/metrics"})
 
 
 class TelemetryMiddleware:
-    def __init__(self, app: ASGIApp, metrics: AppMetrics, clock: Callable[[], float] = time.perf_counter) -> None:
+    def __init__(
+        self, app: ASGIApp, metrics: AppMetrics, clock: Callable[[], float] = time.perf_counter
+    ) -> None:
         self.app = app
         self.metrics = metrics
         self.clock = clock
@@ -53,5 +56,22 @@ class TelemetryMiddleware:
             method = scope["method"] if scope["method"] in METHODS else "OTHER"
             self.metrics.requests.inc(method=method, route=route, status=str(status))
             self.metrics.duration.observe(elapsed, method=method, route=route)
-            log.info("request", extra={"request_id": request_id, "method": method, "route": route, "status": status,
-                                       "duration_ms": round(elapsed * 1000, 1)})
+            extra = {
+                "request_id": request_id,
+                "method": method,
+                "route": route,
+                "status": status,
+                "duration_ms": round(elapsed * 1000, 1),
+            }
+            parsed = parse_traceparent(_header(scope, "traceparent"))
+            if parsed is not None:
+                extra["trace_id"], extra["span_id"] = parsed
+            log.info("request", extra=extra)
+
+
+def _header(scope: Scope, name: str) -> str:
+    target = name.lower().encode()
+    for key, value in scope.get("headers") or ():
+        if key.lower() == target:
+            return value.decode("latin-1")
+    return ""

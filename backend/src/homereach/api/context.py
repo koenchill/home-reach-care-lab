@@ -107,13 +107,29 @@ class Ctx:
         return status, {**response, "replayed": False}
 
 
+def correlation_id(headers, request_id: str) -> str:
+    """Prefer an explicit correlation id. Otherwise a valid W3C trace id. Otherwise the request id.
+    A bad header is ignored. This does not export the span."""
+    from homereach.observability.context import parse_traceparent
+
+    named = headers.get("x-correlation-id")
+    if _correlation_ok(named):
+        return named
+    parsed = parse_traceparent(headers.get("traceparent") or "")
+    if parsed is not None and _correlation_ok(parsed[0]):
+        return parsed[0]
+    return request_id
+
+
+def _correlation_ok(value: str | None) -> bool:
+    return value is not None and len(value) <= 64 and re.match(r"^[A-Za-z0-9._-]+$", value) is not None
+
+
 def open_ctx(request: Request) -> Iterator[Ctx]:
     """FastAPI dependency: authenticate, then run the request inside a tenant-scoped transaction."""
     st = request.app.state
     principal = st.identity.authenticate(request.headers.get("authorization"))
-    corr = request.headers.get("x-correlation-id") or request.state.request_id
-    if len(corr) > 64 or not re.match(r"^[A-Za-z0-9._-]+$", corr):
-        corr = request.state.request_id
+    corr = correlation_id(request.headers, request.state.request_id)
     now = st.clock()
     with tenant_session(st.session_factory, principal.tenant_id) as s:
         # Register the subject, apply a local suspension and attach any break-glass grant in force (ID-4).

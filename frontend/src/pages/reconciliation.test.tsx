@@ -54,7 +54,9 @@ describe("reconciliation report", () => {
     expect(screen.getByRole("link", { name: "Open identity reviews" })).toHaveAttribute("href", "#/identity-reviews");
     expect(screen.getByRole("link", { name: "Reconciliation" })).toHaveAttribute("href", "#/reconciliation");
     expect(screen.getByRole("button", { name: "Record this resolution" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Record this outcome" })).toBeDisabled();
     expect(screen.getByText(/does not edit an event/)).toBeInTheDocument();
+    expect(screen.getByText(/A score cannot write it/)).toBeInTheDocument();
     expect(m.calls.filter((c) => c.method !== "GET")).toEqual([]);
     await expectNoA11yViolations();
   });
@@ -123,5 +125,34 @@ describe("reconciliation report", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Find this appointment" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Record this resolution" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Record this outcome" })).toBeDisabled();
+    expect(screen.getByText(/An outcome waits/)).toBeInTheDocument();
+  });
+
+  it("records an outcome with the version just read", async () => {
+    const m = mockFetch({
+      [REPORT]: report(),
+      "GET /api/v1/appointments/appt-1/outcome": { body: { appointment_id: "appt-1", state: "open", version: 0 } },
+      "POST /api/v1/appointments/appt-1/outcome": { body: { appointment_id: "appt-1", state: "not_completed_patient", version: 1 } },
+    });
+    const user = await signedInApp(m.fetch, HASH);
+    await screen.findByRole("heading", { name: "Reconciliation" });
+    await user.type(screen.getByLabelText("Appointment id for the outcome"), "appt-1");
+    await user.click(screen.getByRole("button", { name: "Load this outcome" }));
+    expect(await screen.findByText(/State open. Version 0/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Outcome"), "reconcile_patient_noncompletion");
+    await user.type(screen.getByLabelText(/Source reference/), "src-visit-1");
+    await user.type(screen.getByLabelText(/^Cause/), "patient_declined");
+    await user.type(screen.getByLabelText(/Why this outcome/), "the source confirmed the cancellation");
+    await user.click(screen.getByRole("button", { name: "Record this outcome" }));
+    expect(await screen.findByText("Outcome recorded. State not_completed_patient.")).toBeInTheDocument();
+    const sent = m.calls.find((c) => c.method === "POST" && c.url === "/api/v1/appointments/appt-1/outcome");
+    expect(sent?.body).toMatchObject({
+      command: "reconcile_patient_noncompletion",
+      expected_version: 0,
+      source_ref: "src-visit-1",
+      cause: "patient_declined",
+      rationale: "the source confirmed the cancellation",
+    });
   });
 });
