@@ -266,6 +266,7 @@ def _exp_view(e: M.ExperimentDef) -> dict[str, Any]:
             "primary_metric": e.primary_metric, "baseline_rate": e.baseline_rate,
             "min_detectable_effect": e.min_detectable_effect, "alpha": e.alpha, "power": e.power,
             "required_per_arm": e.required_per_arm, "approval_ref": e.approval_ref,
+            "ethics_determined": EX.ethics_determination()["decided"],
             "started_at": e.started_at.isoformat() if e.started_at else None,
             "stopped_at": e.stopped_at.isoformat() if e.stopped_at else None}
 
@@ -304,7 +305,10 @@ def start_experiment(experiment_id: str, body: StartIn, ctx: CtxDep) -> dict:
     e = _experiment(ctx, experiment_id)
     if e.status != "draft":
         raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "only a draft experiment can be started")
-    e.status, e.approval_ref, e.started_at = "running", body.approval_ref, ctx.now  # reference to a human governance record
+    if ctx.app_state.settings.env == "production":
+        raise DomainError(ProblemCode.VALIDATION_ERROR, EX.production_start_problem())
+    # The reference is stored. It is not an ethics determination (ethics_determined stays false).
+    e.status, e.approval_ref, e.started_at = "running", body.approval_ref, ctx.now
     return _exp_view(e)
 
 

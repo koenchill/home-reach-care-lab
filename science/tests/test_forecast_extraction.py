@@ -7,6 +7,7 @@ import pytest
 
 from homereach_science import extraction as X
 from homereach_science import forecast as F
+from homereach_science import metrics as MX
 
 
 # ---- capacity forecasting baseline -----------------------------------------------------------------------------
@@ -101,12 +102,28 @@ def test_low_confidence_values_are_abstentions_routed_to_a_human():
     assert r["fields"]["service"]["abstained_when_present"] == 3
 
 
+def test_unapproved_equity_attributes_are_not_features_and_risk_is_not_benefit():
+    from homereach_science.features import equity_attributes
+    from homereach_science.splits import feedback_contaminated
+
+    status = equity_attributes()
+    assert status["approved"] == [] and status["reported"] == ["language", "region"]
+    assert "age_band" in status["proposed"]
+    assert feedback_contaminated([{"appointment_id": "a", "support_before_label": True}]) == ["a"]
+    assert feedback_contaminated([{"appointment_id": "b"}]) == []
+    order = MX.rank_by_risk(np.array([0.2, 0.9, 0.4]))
+    assert list(order) == [1, 2, 0]
+    with pytest.raises(ValueError, match="not an estimate"):
+        MX.support_benefit(np.array([0.9]))
+
+
 def test_the_fictional_gold_report_is_not_an_acceptance():
     report = X.synthetic_gold_report()
     assert report["accepted"] is False
     assert report["run"]["model_pin"] == "2026-10-27"
     assert report["run"]["documents"] == 3
     assert "not accepted" in report["acceptance"]
+    assert report["ocr_connected"] is False
 
 
 def test_unpinned_models_missing_ocr_and_unverifiable_gold_are_refused():

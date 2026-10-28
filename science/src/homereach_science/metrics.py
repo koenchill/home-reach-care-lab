@@ -95,6 +95,16 @@ def bootstrap_ap(scores: np.ndarray, y: np.ndarray, n: int = 500, seed: int = 11
     return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
 
 
+def rank_by_risk(scores: np.ndarray) -> np.ndarray:
+    """Highest risk first. The order is not an estimate of how much a support action would help."""
+    return np.argsort(-np.asarray(scores, dtype=float))
+
+
+def support_benefit(_scores: np.ndarray) -> None:
+    """A risk score is not a treatment effect. There is no benefit estimate to return (Appendix A #40)."""
+    raise ValueError("a risk score is not an estimate of the benefit of a support action")
+
+
 def summary(p: np.ndarray, y: np.ndarray, reference_prevalence: float) -> dict:
     brier = float(brier_score_loss(y, p))
     ref = float(np.mean((reference_prevalence - y) ** 2))
