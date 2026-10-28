@@ -188,7 +188,9 @@ def appointment_view(a: M.Appointment) -> dict:
     return {
         "id": a.id, "referral_id": a.referral_id, "clinician_id": a.clinician_id, "start": a.start.isoformat(),
         "end": a.end.isoformat(), "timezone": a.tz, "state": a.state, "display_state": labels.get(a.state, a.state),
-        "version": a.version, "external_id": a.external_id, "lease_expires_at": a.lease_expires_at.isoformat() if a.lease_expires_at else None,
+        "version": a.version, "external_id": a.external_id,
+        "lease_expires_at": a.lease_expires_at.isoformat() if a.lease_expires_at else None,
+        "travel_minutes": a.travel_minutes,
     }
 
 

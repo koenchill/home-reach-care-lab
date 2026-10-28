@@ -38,6 +38,17 @@ def test_counts_match_the_shared_library_and_a_note_is_refused():
         travel_minutes=20, reminder_optin=1,
     )
     assert vector == {"lead_days": 2, "prior_missed": 2, "contacts_before": 1, "travel_minutes": 20, "reminder_optin": 1}
+    recorded = [*FACTS, {"patient_ref": "pt-1", "travel_minutes": 30, "occurred_at": "2026-09-05T15:00:00+00:00"}]
+    used = vector_at_cutoff(
+        recorded, patient_ref="pt-1", start=START, cutoff=CUTOFF, tz="America/New_York",
+        travel_minutes=30, reminder_optin=1,
+    )
+    assert used["travel_minutes"] == 30
+    with pytest.raises(ValueError, match="disagree"):
+        vector_at_cutoff(
+            recorded, patient_ref="pt-1", start=START, cutoff=CUTOFF, tz="America/New_York",
+            travel_minutes=20, reminder_optin=1,
+        )
     with pytest.raises(ValueError, match="rationale"):
         reject_scheduling_rows([{"rationale": "free text", "patient_ref": "pt-1"}])
     with pytest.raises(ValueError, match="outcome_cause"):

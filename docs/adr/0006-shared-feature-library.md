@@ -35,8 +35,9 @@ one place that matters:
 
 - **No hosted warehouse and no partner source.** The in-repository change feed and `analytical_fact` table are built (see the
   update below). A warehouse product and a real source still need H2.1 and H3.1. Nothing here connects to one.
-- **Travel minutes and reminder opt-in are still caller-supplied integers.** Scheduling rows do not store them. Prior misses and
-  contacts are counted from analytical facts (the update below).
+- **Reminder opt-in is still a caller-supplied integer.** No consent row stores it. Travel minutes are recorded on the
+  appointment at booking and copied onto the published fact. Prior misses and contacts are counted from analytical facts
+  (the update below).
 
 - **Score math is not shared.** Scoring (`_score`) is still implemented on both sides; the signed golden vectors in the artifact
   check it at every load. Moving it into the library would remove the last copy.
@@ -45,7 +46,8 @@ one place that matters:
 ## Update
 
 The change feed (`change_feed`) and the analytical store (`analytical_fact`) now exist in this repository, with a lag metric.
-`prior_missed_before` and `contacts_before_cutoff` in this library count those facts at a cutoff. `FEATURE_VERSION` is unchanged:
+`prior_missed_before`, `contacts_before_cutoff` and `travel_minutes_before` in this library read those facts at a cutoff.
+`FEATURE_VERSION` is unchanged:
 the five feature names and bounds are the same. Science builds a vector from the export (`homereach_science.warehouse`) and does
 not import the scheduling database. The frozen training CSV is still produced by the synthetic generator.
 

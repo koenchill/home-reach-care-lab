@@ -403,7 +403,7 @@ def test_scoring_requests_are_counted_as_scored_or_abstained():
     e = make_env()
     appt = booked(e)
     assert predict(e, appt["id"]).status_code == 201
-    assert predict(e, appt["id"], travel_minutes=10**6).status_code in (400, 422)  # outside the model's validated range
+    assert predict(e, appt["id"], prior_missed=10**6).status_code in (400, 422)  # outside the model's validated range
     c = e.app.state.metrics.score_requests
     assert c.value(outcome="scored") == 1 and c.value(outcome="abstained") == 1
 

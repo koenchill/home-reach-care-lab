@@ -166,9 +166,9 @@ def test_a_claim_issued_at_the_floor_epoch_is_refused_once_the_advance_has_been_
     ok = env.client.post(PRED, json=body(appt["id"]), headers=hdr(5))
     assert ok.status_code not in (401, 403), ok.text
     assert adv(env, 0).status_code == 200
-    stale = env.client.post(PRED, json=body(appt["id"], travel_minutes=30), headers=hdr(5))
+    stale = env.client.post(PRED, json=body(appt["id"], prior_missed=3), headers=hdr(5))
     assert stale.status_code == 403 and stale.json()["error"]["code"] == "authorization_denied"
-    fresh = env.client.post(PRED, json=body(appt["id"], travel_minutes=31), headers=hdr(6))
+    fresh = env.client.post(PRED, json=body(appt["id"], prior_missed=4), headers=hdr(6))
     assert fresh.status_code not in (401, 403), fresh.text
 
 
@@ -178,9 +178,9 @@ def test_advancing_in_the_database_fences_prediction_claims_without_any_setting_
     before = env.client.post(PRED, json=body(appt["id"]), headers=hdr(0))
     assert before.status_code not in (401, 403), before.text
     assert adv(env, 0).status_code == 200  # the "restore"
-    stale = env.client.post(PRED, json=body(appt["id"], travel_minutes=30), headers=hdr(0))
+    stale = env.client.post(PRED, json=body(appt["id"], prior_missed=3), headers=hdr(0))
     assert stale.status_code == 403 and stale.json()["error"]["code"] == "authorization_denied"
-    fresh = env.client.post(PRED, json=body(appt["id"], travel_minutes=31), headers=hdr(1))
+    fresh = env.client.post(PRED, json=body(appt["id"], prior_missed=4), headers=hdr(1))
     assert fresh.status_code not in (401, 403), fresh.text
 
 

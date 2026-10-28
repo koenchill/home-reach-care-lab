@@ -179,6 +179,8 @@ class Appointment(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     change_seq: Mapped[int] = mapped_column(Integer, default=1)
     travel_version: Mapped[str] = mapped_column(String(32), default="fixed-buffer-v1")
+    # Minutes the scheduler used for this visit. Null only on rows booked before migration 0016.
+    travel_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 

@@ -49,6 +49,7 @@ column first.
 | 0013 | `session_revocation` (back-channel logout) | Does not read the table. A session the provider has ended keeps working until the access token expires | Tell staff that ending a session at the provider no longer reaches the API until the token expires (at most the configured maximum, default one hour). The table can stay; the previous release ignores it |
 | 0014 | `evidence_record`, `change_feed`, `analytical_fact`, `notice` | Does not read the tables. No versioned evidence, no analytical copy, and no stored notice delivery. The change feed stops where this release stopped | Tell the people who publish datasets that new changes are not copied until this release is back. The tables can stay; the previous release ignores them |
 | 0015 | `outcome_record` | Does not read the table. A recorded outcome is invisible, so unknown is the only reading | Tell the reconciliation owner that recorded outcomes are not visible until this release is back. The table can stay; the previous release ignores it |
+| 0016 | `appointment.travel_minutes` | Does not read the column. A visit booked by the previous release leaves it null, and a score for that visit is refused until travel minutes are recorded | Tell the people who score visits that a booking made on the previous release has no stored travel minutes. The column can stay; the previous release ignores it |
 
 Data that must not be lost on rollback is anything in the tables above; they are never dropped by a rollback.
 

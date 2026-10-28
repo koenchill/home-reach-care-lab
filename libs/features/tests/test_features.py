@@ -89,6 +89,24 @@ def test_naive_times_are_refused():
         F.local_date(datetime(2026, 8, 10, 9, 0), NY)
 
 
+def test_travel_minutes_come_from_the_latest_fact_before_the_cutoff():
+    cutoff = datetime(2026, 10, 1, 15, tzinfo=UTC)
+    facts = [
+        {"patient_ref": "pt-1", "travel_minutes": 20, "occurred_at": "2026-09-01T15:00:00+00:00"},
+        {"patient_ref": "pt-1", "travel_minutes": 40, "occurred_at": "2026-09-02T15:00:00+00:00"},
+        {"patient_ref": "pt-1", "travel_minutes": 15, "occurred_at": "2026-10-01T15:00:00+00:00"},
+        {"patient_ref": "pt-other", "travel_minutes": 90, "occurred_at": "2026-09-02T15:00:00+00:00"},
+    ]
+    assert F.travel_minutes_before(facts, patient_ref="pt-1", cutoff=cutoff) == 40
+    assert F.travel_minutes_before(facts, patient_ref="pt-missing", cutoff=cutoff) is None
+    with pytest.raises(F.FeatureError) as e:
+        F.travel_minutes_before(
+            [{"patient_ref": "pt-1", "travel_minutes": True, "occurred_at": "2026-09-01T15:00:00+00:00"}],
+            patient_ref="pt-1", cutoff=cutoff,
+        )
+    assert e.value.code == "integer"
+
+
 def test_artifact_contract_check():
     art = {"feature_version": F.FEATURE_VERSION, "features": list(F.FEATURES), "bounds": {k: list(v) for k, v in F.BOUNDS.items()}}
     F.check_artifact_contract(art)
