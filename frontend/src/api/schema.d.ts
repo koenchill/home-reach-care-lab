@@ -1148,6 +1148,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/decision-packets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Decision Packets
+         * @description The eight decisions to start. Every status is open. This route does not perform one.
+         */
+        get: operations["decision_packets_api_v1_system_decision_packets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/degraded-modes": {
         parameters: {
             query?: never;
@@ -1180,6 +1200,26 @@ export interface paths {
          * @description The eighteen human gates. Every status is open. This route does not sign a gate.
          */
         get: operations["human_gates_api_v1_system_human_gates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/open-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Work
+         * @description The ten roadmap rows that had no implementation. Every status is open. This route does not close one.
+         */
+        get: operations["open_work_api_v1_system_open_work_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4058,6 +4098,28 @@ export interface operations {
             };
         };
     };
+    decision_packets_api_v1_system_decision_packets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     degraded_modes_api_v1_system_degraded_modes_get: {
         parameters: {
             query?: never;
@@ -4081,6 +4143,28 @@ export interface operations {
         };
     };
     human_gates_api_v1_system_human_gates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    open_work_api_v1_system_open_work_get: {
         parameters: {
             query?: never;
             header?: never;

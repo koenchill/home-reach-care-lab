@@ -354,6 +354,37 @@ export interface HumanGates {
   gates: HumanGate[];
 }
 
+/** One roadmap row whose human part is still open. This object does not close it. */
+export interface OpenWorkRow {
+  id: string;
+  repo_does: string;
+  stays_open: string;
+  status: string;
+}
+
+export interface OpenWork {
+  open_count: number;
+  signed_count: number;
+  rows: OpenWorkRow[];
+}
+
+/** One decision a person still has to make. `status` is open. This object is not that decision. */
+export interface DecisionPacket {
+  order: number;
+  gates: string;
+  who: string;
+  action: string;
+  written: string;
+  held: string;
+  status: string;
+}
+
+export interface DecisionPackets {
+  open_count: number;
+  signed_count: number;
+  packets: DecisionPacket[];
+}
+
 export interface RecoveryEpochView {
   epoch: number;
   stored: number;

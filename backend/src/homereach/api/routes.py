@@ -362,6 +362,30 @@ def human_gates(ctx: CtxDep) -> dict:
     return view()
 
 
+@router.get("/system/open-work")
+def open_work(ctx: CtxDep) -> dict:
+    """The ten roadmap rows that had no implementation. Every status is open. This route does not close one."""
+    from homereach.domain.openwork import view
+    from homereach.infra.plan import view as plan_view
+    from homereach.integration.messages import ingest
+
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    body = view()
+    body["plan"] = plan_view()
+    sample = ingest("MSH|^~\\&|SEND|FAC|RECV|FAC|20261027||ADT^A01|1|P|2.5")
+    body["sample_refusal"] = {"code": sample.code, "family": sample.family, "parsed": sample.parsed}
+    return body
+
+
+@router.get("/system/decision-packets")
+def decision_packets(ctx: CtxDep) -> dict:
+    """The eight decisions to start. Every status is open. This route does not perform one."""
+    from homereach.domain.packets import view
+
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    return view()
+
+
 @router.get("/system/recovery-epoch")
 def get_recovery_epoch(ctx: CtxDep) -> dict:
     """Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value."""

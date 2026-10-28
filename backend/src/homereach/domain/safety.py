@@ -75,6 +75,11 @@ class SafetyAlert:
         self.log.append(f"{at.isoformat()} closed by {by}: {disposition}")
 
 
+def drill_recorded() -> bool:
+    """The downtime and lone-worker drills are H4.1. This service does not record that either was run."""
+    return False
+
+
 def check_missed_checkout(
     appointment_id: str,
     clinician_id: str,

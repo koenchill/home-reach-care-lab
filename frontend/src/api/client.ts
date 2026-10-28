@@ -47,6 +47,8 @@ import type {
   VerificationIn,
   DegradedModes,
   HumanGates,
+  OpenWork,
+  DecisionPackets,
   RecoveryEpochView,
   EvaluationReport,
   ModelMonitoring,
@@ -89,6 +91,8 @@ export const ENDPOINTS = {
   job: { method: "get", path: "/api/v1/jobs/{job_id}" },
   degradedModes: { method: "get", path: "/api/v1/system/degraded-modes" },
   humanGates: { method: "get", path: "/api/v1/system/human-gates" },
+  openWork: { method: "get", path: "/api/v1/system/open-work" },
+  decisionPackets: { method: "get", path: "/api/v1/system/decision-packets" },
   recoveryEpoch: { method: "get", path: "/api/v1/system/recovery-epoch" },
   evaluation: { method: "get", path: "/api/v1/evaluation" },
   modelMonitoring: { method: "get", path: "/api/v1/monitoring/model" },
@@ -261,6 +265,10 @@ export function createClient(opts: ClientOptions) {
     degradedModes: () => request<DegradedModes>("get", ENDPOINTS.degradedModes.path),
     /** The eighteen human gates. Every status is open. This does not sign a gate. */
     humanGates: () => request<HumanGates>("get", ENDPOINTS.humanGates.path),
+    /** The ten roadmap rows that had no implementation. Every status is open. This does not close one. */
+    openWork: () => request<OpenWork>("get", ENDPOINTS.openWork.path),
+    /** The eight decisions to start. Every status is open. This does not perform one. */
+    decisionPackets: () => request<DecisionPackets>("get", ENDPOINTS.decisionPackets.path),
     /** The fencing epoch this server reports. The page does not advance it. */
     recoveryEpoch: () => request<RecoveryEpochView>("get", ENDPOINTS.recoveryEpoch.path),
     /** The generated evaluation file. Missing means it has not been generated. This does not approve a model. */

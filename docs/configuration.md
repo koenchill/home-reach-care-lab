@@ -120,7 +120,7 @@ sends the user back and expires after ten minutes. The built page's `connect-src
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `HOMEREACH_ENABLE_PILOT_PREDICTION` | `0` | `1` loads the signed model at startup; a model that fails verification stops the process |
-| `HOMEREACH_SCORE_DISPLAY_MODE` | `shadow` | `shadow` or `display`. Keep `shadow` until the gates in `human-gates.md` are signed |
+| `HOMEREACH_SCORE_DISPLAY_MODE` | `shadow` | `shadow` or `display`. Production refuses `display` while H0.6 is unsigned. The service cannot record that signature |
 | `HOMEREACH_REGISTRY_DIR` | `science/artifacts/registry` | Folder with the signed model artifact |
 | `HOMEREACH_EVALUATION_REPORT` | `docs/evaluation/report.json` | Evaluation report served with the model |
 

@@ -353,6 +353,7 @@ def test_experiment_design_rules(env):
     assert env.call("POST", f"/experiments/{e['id']}/start", "sci", json={"approval_ref": "x"}).status_code == 422
     started = env.call("POST", f"/experiments/{e['id']}/start", "sci", json={"approval_ref": "GOV-2026-014"}).json()
     assert started["status"] == "running" and started["approval_ref"] == "GOV-2026-014"
+    assert started["ethics_determined"] is False
     assert env.call("POST", f"/experiments/{e['id']}/start", "sci", json={"approval_ref": "GOV-2026-014"}).status_code == 409
     stopped = env.call("POST", f"/experiments/{e['id']}/stop", "ops", json={"rationale": "pilot complete"}).json()
     assert stopped["status"] == "stopped"

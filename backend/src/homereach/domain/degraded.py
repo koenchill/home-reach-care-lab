@@ -89,3 +89,8 @@ CATALOG: tuple[DegradedMode, ...] = (
 
 def catalog() -> list[dict]:
     return [asdict(m) for m in CATALOG]
+
+
+def recovery_targets() -> dict:
+    """Working targets from the owner record. No drill has met them, so `met` stays false (H0.8, H2.2)."""
+    return {"rpo_hours": 1, "rto_hours": 4, "pilot_requests_per_second": 10, "met": False}

@@ -24,6 +24,15 @@ def labelled(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["label_known"] == 1 and r["patient_noncompletion"] is not None]
 
 
+def feedback_contaminated(rows: list[dict]) -> list[str]:
+    """Appointments whose label could have been changed by support given before the outcome.
+
+    The synthetic generator does not set this flag. A row that does is named so it can be kept out of training.
+    A risk model must not learn from labels that the support itself changed (Appendix A #17).
+    """
+    return [str(r.get("appointment_id", "")) for r in rows if r.get("support_before_label")]
+
+
 def readiness(rows: list[dict]) -> dict[str, Any]:
     cohorts = split(rows)
     ranges = {k: (min(r["booked_date"] for r in v), max(r["booked_date"] for r in v)) for k, v in cohorts.items()}
