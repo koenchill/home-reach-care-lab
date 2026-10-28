@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass
+
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 
 _current: ContextVar[Trace | None] = ContextVar("homereach_trace", default=None)
 
@@ -38,6 +41,18 @@ def set_trace(t: Trace) -> None:
 
 def to_headers(t: Trace) -> dict[str, str]:
     return {"x-correlation-id": t.correlation_id, "x-causation-id": t.span_id}
+
+
+def parse_traceparent(value: str) -> tuple[str, str] | None:
+    """W3C `traceparent`, version 00. Returns `(trace_id, span_id)`, or None when the header is not that form.
+    An all-zero id is rejected. This does not send the span anywhere; a collector is still H2.1."""
+    match = _TRACEPARENT.fullmatch(value.strip().lower())
+    if match is None:
+        return None
+    trace_id, span_id, _flags = match.groups()
+    if trace_id == "0" * 32 or span_id == "0" * 16:
+        return None
+    return trace_id, span_id
 
 
 def from_envelope(correlation_id: str, causation_id: str | None) -> Trace:

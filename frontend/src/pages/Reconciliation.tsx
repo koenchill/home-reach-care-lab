@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
-import type { AppointmentView, ResolveIn } from "../api/types";
+import type { AppointmentView, OutcomeIn, OutcomeView, ResolveIn } from "../api/types";
 import { ErrorNotice, Loading } from "../components/ErrorNotice";
 import { formatDateTime } from "../components/format";
 import { t } from "../i18n";
@@ -84,6 +84,14 @@ export function Reconciliation() {
           <ResolveAppointment
             online={online}
             onResolved={(message) => {
+              setRecorded(message);
+              reload();
+            }}
+          />
+
+          <RecordOutcome
+            online={online}
+            onRecorded={(message) => {
               setRecorded(message);
               reload();
             }}
@@ -196,6 +204,147 @@ function ResolveAppointment({ online, onResolved }: { online: boolean; onResolve
           </p>
           <button type="submit" disabled={!online || busy || !ready}>
             {t("recon.resolve.submit")}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
+function RecordOutcome({ online, onRecorded }: { online: boolean; onRecorded: (message: string) => void }) {
+  const { client } = useSession();
+  const [appointmentId, setAppointmentId] = useState("");
+  const [loaded, setLoaded] = useState<OutcomeView | null>(null);
+  const [command, setCommand] = useState("");
+  const [encounter, setEncounter] = useState("");
+  const [evidence, setEvidence] = useState("");
+  const [sourceRef, setSourceRef] = useState("");
+  const [cause, setCause] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const completed = command === "reconcile_completed";
+  const noncompletion = command === "reconcile_patient_noncompletion" || command === "reconcile_operational_noncompletion";
+  const fieldsReady = completed
+    ? encounter.trim() !== "" && evidence.trim() !== ""
+    : noncompletion && sourceRef.trim() !== "" && cause.trim() !== "";
+  const ready = loaded !== null && fieldsReady && rationale.trim() !== "";
+
+  const lookup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || appointmentId.trim() === "") return;
+    setBusy(true);
+    setFailure(null);
+    setLoaded(null);
+    try {
+      setLoaded(await client.appointmentOutcome(appointmentId.trim()));
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("recon.outcome.lookupFailed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!online || busy || !ready || loaded === null) return;
+    setBusy(true);
+    setFailure(null);
+    const body: OutcomeIn = {
+      command,
+      rationale: rationale.trim(),
+      expected_version: loaded.version,
+      encounter_reference: completed ? encounter.trim() : null,
+      authenticated_evidence: completed ? evidence.trim() : null,
+      source_ref: noncompletion ? sourceRef.trim() : null,
+      cause: noncompletion ? cause.trim() : null,
+    };
+    try {
+      const result = await client.recordOutcome(loaded.appointment_id, body);
+      setLoaded(null);
+      setAppointmentId("");
+      setCommand("");
+      setEncounter("");
+      setEvidence("");
+      setSourceRef("");
+      setCause("");
+      setRationale("");
+      onRecorded(t("recon.outcome.recorded", { state: result.state }));
+    } catch (err) {
+      const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
+      setFailure(t("recon.outcome.failed", { message: api.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>{t("recon.outcome.title")}</h2>
+      <p>{t("recon.outcome.help")}</p>
+      {!online && <p role="status">{t("recon.outcome.offline")}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      {loaded && <p role="status">{t("recon.outcome.loaded", { id: loaded.appointment_id, state: loaded.state, version: loaded.version })}</p>}
+      <form onSubmit={(e) => void lookup(e)}>
+        <p>
+          <label>
+            {t("recon.outcome.id")} <input value={appointmentId} onChange={(e) => setAppointmentId(e.target.value)} size={40} autoComplete="off" />
+          </label>
+        </p>
+        <button type="submit" disabled={!online || busy || appointmentId.trim() === ""}>
+          {t("recon.outcome.lookup")}
+        </button>
+      </form>
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset>
+          <legend>{t("recon.outcome.title")}</legend>
+          <p>
+            <label>
+              {t("recon.outcome.command")}{" "}
+              <select value={command} onChange={(e) => setCommand(e.target.value)}>
+                <option value="">{t("recon.outcome.choose")}</option>
+                <option value="reconcile_completed">{t("recon.outcome.completed")}</option>
+                <option value="reconcile_patient_noncompletion">{t("recon.outcome.patient")}</option>
+                <option value="reconcile_operational_noncompletion">{t("recon.outcome.operational")}</option>
+              </select>
+            </label>
+          </p>
+          {completed && (
+            <>
+              <p>
+                <label>
+                  {t("recon.outcome.encounter")} <input value={encounter} onChange={(e) => setEncounter(e.target.value)} maxLength={128} size={40} autoComplete="off" />
+                </label>
+              </p>
+              <p>
+                <label>
+                  {t("recon.outcome.evidence")} <input value={evidence} onChange={(e) => setEvidence(e.target.value)} maxLength={128} size={40} autoComplete="off" />
+                </label>
+              </p>
+            </>
+          )}
+          {noncompletion && (
+            <>
+              <p>
+                <label>
+                  {t("recon.outcome.source")} <input value={sourceRef} onChange={(e) => setSourceRef(e.target.value)} maxLength={128} size={40} autoComplete="off" />
+                </label>
+              </p>
+              <p>
+                <label>
+                  {t("recon.outcome.cause")} <input value={cause} onChange={(e) => setCause(e.target.value)} maxLength={500} size={60} />
+                </label>
+              </p>
+            </>
+          )}
+          <p>
+            <label>
+              {t("recon.outcome.rationale")} <input value={rationale} onChange={(e) => setRationale(e.target.value)} maxLength={500} size={60} />
+            </label>
+          </p>
+          <button type="submit" disabled={!online || busy || !ready}>
+            {t("recon.outcome.submit")}
           </button>
         </fieldset>
       </form>

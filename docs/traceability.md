@@ -17,7 +17,7 @@ Status values:
 | Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Done | OIDC token validation and browser sign-in (authorization code with PKCE) are tested against a mock provider (ADR-0004). The development token is refused in production. A live provider and a real sign-in are still H2.1 |
 | UI | 1-4 | `frontend/` | Done | Workspace, referral detail, score panel, downtime, and session-only offline visits (`#/visits`). Nothing is written to browser storage. A store that survives a reload is not built. Live review is H1.1; clinical acceptance is H4.1 |
 | API (versioned) | 1-2 | `homereach.api`, `docs/openapi.json` | Done | |
-| Rules | 4 | `homereach.domain.*` | Done | Care-gap measures stay `draft_needs_owner` |
+| Rules | 4 | `homereach.domain.*` | Done | Care-gap measures stay `draft_needs_owner`. A reconciliation owner records one outcome per appointment. Unknown stays open. A score cannot write it |
 | DB (transactions) | 2 | `homereach.persistence`, `alembic` migrations | Done | Forced RLS verified in CI on Postgres |
 | Outbox and durable jobs | 2-3 | `persistence.models.OutboxEvent`, `integration.jobs` | Done | |
 | EHR -> Adapter -> Outbox | 3 | `integration.ports`, `mapping`, `ingest`, `fakes` | Done | FHIR-shaped adapter and a fake source are tested into the outbox. A live source is H3.1. HL7 v2 and X12 stay gap 20 until a partner supplies message types (INT-3) |
@@ -54,11 +54,11 @@ Status values:
 | 21 | Hosting no BAA; upload blocking | 1 | `api.guards`, `governance/subprocessors.md` | Done | No hosting chosen |
 | 22 | RPO/RTO, degraded modes | 2/7 | `domain.degraded`, `docs/runbooks/`, `#/degraded` | Scaffold | Staff can read the catalog. Targets are 1 hour and 4 hours (`governance/owner-decisions.md`); no drill has met them (H0.8, H2.2) |
 | 23 | Shared-device, MDM, WCAG | 2/4 | `frontend` (axe tests, in-memory token), `api.guards` | Scaffold | MDM is organizational |
-| 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md`, `retention.purge`, legal holds | Scaffold | Purge job and legal holds built and tested (dry run by default, holds win); **no periods set and job not scheduled** (H0.2/H0.3) |
+| 24 | Identity matching, representatives, retention | 2/3/4 | `integration.ingest`, `domain.clinical_review`, `governance/retention.md`, `retention.purge`, legal holds | Scaffold | Purge job and legal holds are tested. When `HOMEREACH_RETENTION_DAYS` is unset, the working periods apply (closed referrals 2192 days) and the tick can dry-run the purge. A state that requires longer is H0.2. Who holds the privacy-officer role is H0.3. Identity matching on real data is INT-6 |
 | 25 | Claims/utilization/quality unused | 0/5 | `domain.caregap` | Scaffold | Measures need owners (`draft_needs_owner`) |
 | 26 | Minors/proxies | 0 | H0.2, `domain.clinical_review` | Scaffold | Scope decision is H0.2 |
 | 27 | Single-revision conflicts | 2/4 | version checks in `persistence.services`, `domain.reservations` | Done | |
-| 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Rate limits shared across instances through the database (ADR-0007), tested on PostgreSQL; unauthenticated floods are for the edge (OPS-8). Retention period not set; reset refused in production and keeps disclosure/audit logs |
+| 28 | Idempotency retention, replay, reset, rate limits | 1 | `homereach.api`, `persistence` | Scaffold | Rate limits are shared across instances through the database (ADR-0007), tested on PostgreSQL. Unauthenticated floods are for the edge (OPS-8). Idempotency receipts use the working period of 30 days when the setting is unset. Reset is refused in production and keeps the disclosure and audit logs |
 | 29 | Stray "wallet" text | 1 | CI step in `repo-hygiene` | Done | Scans product code only (backend, frontend, science sources) |
 | 30 | Graphic corrections | 1 | `docs/architecture.md` | Done | |
 | 31 | Live prototype review | 1 | H1.1 | Human | |
@@ -90,8 +90,10 @@ Still open:
 1. No HL7 v2/X12 parser. INT-3 builds one only for message types a partner supplies, and none have been supplied. The change feed
    and the analytical store are built (INT-4).
 2. The retention purge job and legal holds exist. When `HOMEREACH_RETENTION_DAYS` is unset, the working periods in
-   `governance/owner-decisions.md` apply (closed referrals 2192 days). Nothing schedules the job. A state that requires longer is
-   still H0.2. No purge has been executed against a database.
+   `governance/owner-decisions.md` apply (closed referrals 2192 days). A host can run one dry-run tick
+   (`python -m homereach.scheduler`, off unless `HOMEREACH_SCHEDULER=on`). This repository does not start that process on a
+   clock, and the tick never executes a purge. A state that requires longer is still H0.2. No purge has been executed against
+   a database.
 3. An older epoch after a restore is detected automatically: the database epoch is compared with the configured floor, with the
    highest epoch this process has seen, and with the high-water file outside the database, and that shows in `/readyz`, a metric
    and alert `RecoveryEpochBehind`. A restart still notices a restored older epoch when the file is set. Still open: scheduled

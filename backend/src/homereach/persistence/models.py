@@ -662,6 +662,18 @@ class NoticeRow(Base):
     superseded_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class OutcomeRecord(Base):
+    """The reconciled outcome of one appointment. Missing means open: unknown is not a negative label.
+    A score does not write this row. The cause stays on the state event, not in the analytical store."""
+
+    __tablename__ = "outcome_record"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    appointment_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state: Mapped[str] = mapped_column(String(40))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
@@ -670,4 +682,5 @@ TENANT_TABLES = (
     "access_subject", "access_grant", "access_attestation", "rate_window",
     "safety_alert",
     "evidence_record", "change_feed", "analytical_fact", "notice",
+    "outcome_record",
 )

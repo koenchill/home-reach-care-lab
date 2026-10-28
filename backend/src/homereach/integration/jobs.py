@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
 from homereach.domain.machines import APPOINTMENT
-from homereach.persistence import epoch
+from homereach.persistence import epoch, safety
 from homereach.persistence import services as svc
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
@@ -220,6 +220,15 @@ def run_notices(ctx: JobContext, claim: PM.JobClaim, notifier: NoticePort, batch
                 counts["skipped"] += 1
             ev.status = "done"
     return counts
+
+
+# ---- lone-worker alerts ------------------------------------------------------------------------
+def run_safety(ctx: JobContext, claim: PM.JobClaim) -> dict[str, int]:
+    """Record alerts that are due. A second pass does not add another alert for the same visit. Nothing is paged."""
+    _authorize(ctx, claim, "job.raise_safety")
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        raised = safety.raise_due(s, ctx.sink, claim.tenant_id, ctx.now, ctx.correlation_id)
+    return {"raised": len(raised)}
 
 
 # ---- retention purge ---------------------------------------------------------------------------

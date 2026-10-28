@@ -321,6 +321,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/appointments/{appointment_id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outcome
+         * @description The reconciled outcome. No record is open. This route does not record one, and a score cannot.
+         */
+        get: operations["get_outcome_api_v1_appointments__appointment_id__outcome_get"];
+        put?: never;
+        /**
+         * Record Outcome
+         * @description Record one reconciled outcome. Unknown stays open until this. A score cannot call this.
+         */
+        post: operations["record_outcome_api_v1_appointments__appointment_id__outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/appointments/{appointment_id}/reschedule": {
         parameters: {
             query?: never;
@@ -1658,6 +1682,23 @@ export interface components {
             /** Rationale */
             rationale: string;
         };
+        /** OutcomeIn */
+        OutcomeIn: {
+            /** Authenticated Evidence */
+            authenticated_evidence?: string | null;
+            /** Cause */
+            cause?: string | null;
+            /** Command */
+            command: string;
+            /** Encounter Reference */
+            encounter_reference?: string | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Rationale */
+            rationale: string;
+            /** Source Ref */
+            source_ref?: string | null;
+        };
         /** PowerIn */
         PowerIn: {
             /**
@@ -2378,6 +2419,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CancelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_api_v1_appointments__appointment_id__outcome_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_outcome_api_v1_appointments__appointment_id__outcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutcomeIn"];
             };
         };
         responses: {

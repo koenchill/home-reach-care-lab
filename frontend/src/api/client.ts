@@ -13,6 +13,8 @@ import type {
   RescheduleResult,
   ResolveIn,
   ResolveResult,
+  OutcomeIn,
+  OutcomeView,
   CompleteVisitIn,
   NoShowIn,
   IncompleteServiceIn,
@@ -94,6 +96,8 @@ export const ENDPOINTS = {
   appointmentCancel: { method: "post", path: "/api/v1/appointments/{appointment_id}/cancel" },
   appointmentReschedule: { method: "post", path: "/api/v1/appointments/{appointment_id}/reschedule" },
   appointmentResolve: { method: "post", path: "/api/v1/appointments/{appointment_id}/resolve" },
+  appointmentOutcome: { method: "get", path: "/api/v1/appointments/{appointment_id}/outcome" },
+  appointmentOutcomeRecord: { method: "post", path: "/api/v1/appointments/{appointment_id}/outcome" },
   visitComplete: { method: "post", path: "/api/v1/visits/{appointment_id}/complete" },
   visitNoShow: { method: "post", path: "/api/v1/visits/{appointment_id}/no-show" },
   visitIncomplete: { method: "post", path: "/api/v1/visits/{appointment_id}/service-incomplete" },
@@ -274,6 +278,12 @@ export function createClient(opts: ClientOptions) {
     /** The reconciliation owner closes an unresolved exception. The reply says whether the referral is ready again. */
     resolveAppointment: (id: string, body: ResolveIn) =>
       request<ResolveResult>("post", fillWith(ENDPOINTS.appointmentResolve.path, "appointment_id", id), body),
+    /** No row is open. Reading it does not record an outcome. */
+    appointmentOutcome: (id: string) =>
+      request<OutcomeView>("get", fillWith(ENDPOINTS.appointmentOutcome.path, "appointment_id", id)),
+    /** Records one reconciled outcome. A score cannot. Unknown stays open until this. */
+    recordOutcome: (id: string, body: OutcomeIn) =>
+      request<OutcomeView>("post", fillWith(ENDPOINTS.appointmentOutcomeRecord.path, "appointment_id", id), body),
     /** Records authenticated documentation. Does not close the referral. The service accepts this only from documentation pending. */
     completeVisit: (id: string, body: CompleteVisitIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitComplete.path, "appointment_id", id), body),

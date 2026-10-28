@@ -115,6 +115,7 @@ export type CloseIn = components["schemas"]["CloseIn"];
 export type CancelIn = components["schemas"]["CancelIn"];
 export type RescheduleIn = components["schemas"]["RescheduleIn"];
 export type ResolveIn = components["schemas"]["ResolveIn"];
+export type OutcomeIn = components["schemas"]["OutcomeIn"];
 export type CompleteVisitIn = components["schemas"]["CompleteVisitIn"];
 export type NoShowIn = components["schemas"]["NoShowIn"];
 export type IncompleteServiceIn = components["schemas"]["IncompleteServiceIn"];
@@ -261,6 +262,12 @@ export interface RescheduleResult {
 }
 
 /** What `POST /appointments/{id}/resolve` returns. */
+export interface OutcomeView {
+  appointment_id: string;
+  state: string;
+  version: number;
+}
+
 export interface ResolveResult {
   appointment: AppointmentView;
   message: string;
