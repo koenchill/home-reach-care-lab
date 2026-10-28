@@ -4104,6 +4104,27 @@
         "summary": "Degraded Modes"
       }
     },
+    "/api/v1/system/human-gates": {
+      "get": {
+        "description": "The eighteen human gates. Every status is open. This route does not sign a gate.",
+        "operationId": "human_gates_api_v1_system_human_gates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Human Gates Api V1 System Human Gates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Human Gates"
+      }
+    },
     "/api/v1/system/recovery-epoch": {
       "get": {
         "description": "Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value.",

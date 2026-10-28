@@ -353,6 +353,15 @@ def release_legal_hold(hold_id: str, body: LegalHoldReleaseIn, ctx: CtxDep) -> d
     return legal_hold_view(h)
 
 
+@router.get("/system/human-gates")
+def human_gates(ctx: CtxDep) -> dict:
+    """The eighteen human gates. Every status is open. This route does not sign a gate."""
+    from homereach.domain.gates import view
+
+    ctx.authorize("workspace.read", None, PM.OPERATIONS)
+    return view()
+
+
 @router.get("/system/recovery-epoch")
 def get_recovery_epoch(ctx: CtxDep) -> dict:
     """Current fencing epoch. `stored` is authoritative; `configured_floor` can only raise the effective value."""

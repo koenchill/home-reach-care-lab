@@ -330,6 +330,23 @@ export interface DegradedModes {
   modes: DegradedMode[];
 }
 
+/** One human gate. `status` is open. This object is not a signature. */
+export interface HumanGate {
+  id: string;
+  title: string;
+  phase: string;
+  accountable_role: string;
+  status: string;
+  code_ready: string;
+  held: string;
+}
+
+export interface HumanGates {
+  open_count: number;
+  signed_count: number;
+  gates: HumanGate[];
+}
+
 export interface RecoveryEpochView {
   epoch: number;
   stored: number;
