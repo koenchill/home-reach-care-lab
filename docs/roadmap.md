@@ -74,7 +74,8 @@ hosted warehouse is not. Training and serving share feature code. The clinician 
 ## Workstream C: Clinical, legal and model governance
 
 Almost all of this is human work. The repo supplies templates and the code that consumes the decisions. Do not mark a gate
-complete from code. Each item says what the repo does once the decision exists.
+complete from code. Each item says what the repo does once the decision exists. Staff can read the eighteen gates on
+`#/human-gates`. That page does not sign one, and every row stays Open.
 
 | ID | Item | Type | Gates | What unlocks in the repo |
 | --- | --- | --- | --- | --- |
