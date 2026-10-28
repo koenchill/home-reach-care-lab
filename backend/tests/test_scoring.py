@@ -112,7 +112,8 @@ def _production_settings(keys: Path, registry: str) -> Settings:
     return Settings(env="production", database_url="postgresql+psycopg://unused/unused", allowed_origins=(),
                     key_source="files", keys_dir=str(keys), enable_pilot_prediction=True, registry_dir=registry,
                     identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
-                    oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}')
+                    oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}',
+                    epoch_seen_file="/tmp/homereach-epoch-seen")
 
 
 def test_production_app_refuses_to_start_with_demo_model(tmp_path):

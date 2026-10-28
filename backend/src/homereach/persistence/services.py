@@ -96,6 +96,12 @@ def record_event(session: Session, tenant_id: str, machine: str, entity_id: str,
         from_state=from_state, to_state=to_state, command=command, actor=actor, at=at, rationale=rationale,
         evidence=evidence, correlation_id=correlation_id, amends=amends,
     ))
+    # The change feed keeps the transition, not the rationale or the evidence text.
+    from homereach.integration.cdc import capture
+    feed = {"to_state": to_state, "command": command}
+    if from_state:
+        feed["from_state"] = from_state
+    capture(session, tenant_id, origin="state", entity=machine, entity_id=entity_id, occurred_at=at, payload=feed)
 
 
 def transition_referral(session: Session, ref: Referral, command: str, role: str, actor: str, now: datetime,
@@ -368,7 +374,8 @@ def cancel_appointment(session: Session, appt: Appointment, *, category: str, ro
     _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
     # capacity is NOT released here: only after source reconciliation (worker). Record the intent via the outbox.
     enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.change_seq}",
-                   {"appointment_id": appt.id, "category": category}, correlation_id, now=now)
+                   {"appointment_id": appt.id, "category": category, "kind": "cancellation", "change_seq": appt.change_seq},
+                   correlation_id, now=now)
     _reopen_referral_after_cancellation(session, appt, category, actor, now, rationale, correlation_id)
     return appt
 
@@ -454,7 +461,8 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
                    {"appointment_id": replacement.id, "referral_id": ref.id, "source_version": ref.source_version},
                    correlation_id, now=now)
     enqueue_outbox(session, appt.tenant_id, "schedule.notify", f"reschedule:{appt.id}:{appt.change_seq}",
-                   {"appointment_id": appt.id, "replacement_id": replacement.id, "kind": "reschedule"}, correlation_id, now=now)
+                   {"appointment_id": appt.id, "replacement_id": replacement.id, "kind": "reschedule",
+                    "change_seq": appt.change_seq}, correlation_id, now=now)
     ref.version += 1
     return appt, replacement
 
@@ -503,6 +511,8 @@ def confirm_appointment(session: Session, appt: Appointment, *, external_id: str
     apply_appointment_command(session, appt, "confirm", role, actor, now, "source acknowledged the booking",
                               {"external_id": external_id, "source_version": source_version}, correlation_id)
     _schedule_referral(session, appt, actor, role, now, correlation_id)
+    enqueue_outbox(session, appt.tenant_id, "schedule.notify", f"confirm:{appt.id}:{appt.change_seq}",
+                   {"appointment_id": appt.id, "kind": "confirmation", "change_seq": appt.change_seq}, correlation_id, now=now)
     return appt
 
 
@@ -536,7 +546,8 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
     else:
         _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
         enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.version}",
-                       {"appointment_id": appt.id, "category": "operational"}, correlation_id, now=now)
+                       {"appointment_id": appt.id, "category": "operational", "kind": "cancellation", "change_seq": appt.change_seq},
+                       correlation_id, now=now)
         _reopen_referral_after_cancellation(session, appt, "operational", actor, now, rationale, correlation_id)
     return appt
 

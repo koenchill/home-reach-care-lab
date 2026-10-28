@@ -28,14 +28,16 @@ backup, the restored value is lower than claims issued since may carry. Before r
 used (from your deployment records), then advance. Whoever issues job claims must read the new epoch and sign it into new claims.
 
 **Detection.** The API reports the situation instead of relying on someone remembering the caveat. The database is **behind** when
-its stored epoch is lower than the floor, or lower than an epoch this process has already seen:
+its stored epoch is lower than the floor, lower than an epoch this process has already seen, or lower than the high-water file:
 
 - `GET /readyz` shows `recovery_epoch: behind` (the instance stays ready: taking the API down would remove the endpoint you need to fix it).
 - `GET /api/v1/system/recovery-epoch` returns `"behind": true`.
 - `homereach_recovery_epoch_behind` is 1, and the `RecoveryEpochBehind` alert pages after 5 minutes. The API also logs an error at startup.
 
-Limits: with no floor set, a restore is noticed only by instances that were running before it (the high-water mark is in memory and
-is lost on restart). The floor from your deployment records is the durable guard, so set it. Advancing clears `behind`.
+The high-water file is `HOMEREACH_EPOCH_SEEN_FILE`. It lives outside the database backup and only rises, so a restart after a
+restore still reports `behind`. Production refuses to start without it. With the file unset (local development), a restore is
+noticed only by instances that were running before it, and the floor from your deployment records is the other durable guard.
+Advancing clears `behind` and raises the file.
 
 ## Restore
 
@@ -69,8 +71,8 @@ chain to show the check can fail. Run it yourself with `./scripts/restore-drill.
 What it proves is that the procedure and tooling work against real processes. What it does **not** prove: backups from the chosen
 backup service, point-in-time recovery, restore at production size or under traffic, that anyone can do this from the runbook under
 pressure, or any RPO or RTO (it prints its timings for a few hundred rows; they mean nothing for sizing). It also records one limit
-honestly: an API started with no floor and no memory of the lost epoch reports `ok`, which is why the floor from your deployment records
-is required.
+honestly: an API started with no floor and no high-water file reports `ok` after a restart, which is why production requires the file
+and why the floor from your deployment records is still set before workers start.
 
 ## Drill record (to complete)
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlparse
 
 from homereach.observability.logs import LOG_FORMATS
@@ -125,6 +126,9 @@ class Settings:
     # Optional FLOOR for the recovery epoch. The authoritative value lives in the database (see persistence/epoch.py);
     # this can only raise the bar, never lower it (docs/runbooks/backup-restore.md).
     recovery_epoch: int = field(default_factory=lambda: _env_int("HOMEREACH_RECOVERY_EPOCH", 0))
+    # Highest epoch this deployment has used, stored in a file that a database restore does not replace. Empty in local
+    # development (the process memory and the floor still apply). Production requires it.
+    epoch_seen_file: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EPOCH_SEEN_FILE", ""))
     # Identity (ID-1). "dev-token" is the local HS256 port and is refused in production; "oidc" validates the organisation's
     # identity-provider tokens. Reference: docs/configuration.md and docs/adr/0004-oidc-identity.md.
     identity: str = field(default_factory=lambda: os.environ.get("HOMEREACH_IDENTITY", "dev-token"))
@@ -258,6 +262,12 @@ class Settings:
             raise RuntimeError(f"HOMEREACH_METRICS_TOKEN must be at least {MIN_PRODUCTION_KEY_BYTES} characters and not a development value")
         if self.recovery_epoch < 0:
             raise RuntimeError("recovery_epoch must not be negative")
+        if self.epoch_seen_file:
+            seen_path = Path(self.epoch_seen_file)
+            if not seen_path.is_absolute() or not seen_path.name or seen_path.name in (".", ".."):
+                raise RuntimeError("HOMEREACH_EPOCH_SEEN_FILE must be an absolute path to a file")
+            if not seen_path.parent.is_dir():
+                raise RuntimeError("HOMEREACH_EPOCH_SEEN_FILE directory does not exist")
         if self.identity not in IDENTITY_MODES:
             raise RuntimeError(f"HOMEREACH_IDENTITY must be one of {', '.join(IDENTITY_MODES)}")
         raw_client = self.oidc_client_id
@@ -302,6 +312,8 @@ class Settings:
         problems.extend(self.ring_problems(rings))
         if urlparse(self.database_url).scheme.split("+")[0] not in ("postgresql", "postgres"):
             problems.append("production requires a PostgreSQL database (SQLite is for local development and tests)")
+        if not self.epoch_seen_file:
+            problems.append("production requires HOMEREACH_EPOCH_SEEN_FILE so a restart still detects an older restored epoch")
         if self.effective_rate_limit_store != "database":
             problems.append("production requires HOMEREACH_RATE_LIMIT_STORE=database (rate limits must hold across instances and restarts)")
         problems.extend(p for o in self.allowed_origins if (p := _origin_problem(o)) is not None)

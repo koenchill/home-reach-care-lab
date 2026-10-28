@@ -590,6 +590,78 @@ class SafetyAlertRow(Base):
     __table_args__ = (Index("uq_safety_alert_appointment", "tenant_id", "appointment_id", unique=True),)
 
 
+class EvidenceRecord(Base):
+    """Versioned, hashed evidence for one subject (an appointment or a referral). Append-only: a new fact is a new version
+    whose hash covers the previous hash, so a gap or an edit is visible. The body is identifiers and codes, never a note."""
+
+    __tablename__ = "evidence_record"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    subject_type: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer)
+    body: Mapped[dict] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    prev_hash: Mapped[str] = mapped_column(String(64), default="")
+    recorded_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    actor: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (Index("uq_evidence_version", "tenant_id", "subject_type", "subject_id", "version", unique=True),)
+
+
+class ChangeFeed(Base):
+    """Append-only capture of a state change, an evidence version or a notice. This is the feed, not the analytical store:
+    a row here is unpublished until a copy exists in `analytical_fact`."""
+
+    __tablename__ = "change_feed"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String(16))  # state | evidence | notice
+    entity: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[str] = mapped_column(String(64))
+    occurred_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    payload: Mapped[dict] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (Index("uq_change_feed_seq", "tenant_id", "seq", unique=True),)
+
+
+class AnalyticalFact(Base):
+    """Governed analytical store. One immutable row per published change. Training reads an export of this table and does not
+    read the scheduling tables. The payload is the same allowlist as the feed, plus identifiers the publisher copied across
+    (patient and referral) so a dataset can be built without going back to those tables."""
+
+    __tablename__ = "analytical_fact"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # the change_feed id; publishing twice is a no-op
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String(16))
+    entity: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[str] = mapped_column(String(64))
+    occurred_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    payload: Mapped[dict] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    published_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    __table_args__ = (Index("uq_analytical_seq", "tenant_id", "seq", unique=True),)
+
+
+class NoticeRow(Base):
+    """One closed-loop notice per appointment change. Delivery and acknowledgement are separate columns: a delivered row has
+    no acknowledgement until a person or a reply records one."""
+
+    __tablename__ = "notice"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    appointment_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    change_seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    source_confirmed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    patient_notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    delivery_status: Mapped[str] = mapped_column(String(16), default="not_sent")
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    acknowledged_via: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    manual_task: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    superseded_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
@@ -597,4 +669,5 @@ TENANT_TABLES = (
     "score_instance", "experiment_def", "experiment_assignment", "intervention_log", "legal_hold",
     "access_subject", "access_grant", "access_attestation", "rate_window",
     "safety_alert",
+    "evidence_record", "change_feed", "analytical_fact", "notice",
 )

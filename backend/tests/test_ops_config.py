@@ -26,6 +26,7 @@ def prod(**changes) -> Settings:
         "key_source": "files", "keys_dir": shared_key_dir(),
         "identity": "oidc", "oidc_issuer": "https://idp.example.org", "oidc_audience": "homereach-api",
         "oidc_jwks_url": "https://idp.example.org/jwks.json", "oidc_role_map": ROLE_MAP,
+        "epoch_seen_file": "/tmp/homereach-epoch-seen",
     }
     return Settings(**{**base, **changes})
 
@@ -58,6 +59,8 @@ def test_valid_production_settings_pass():
     ({"allowed_origins": ("https://127.0.0.1",)}, "local address"),
     ({"allowed_origins": ("https://*.example.org",)}, "plain https origin"),
     ({"allowed_origins": ("https://app.example.org/path",)}, "plain https origin"),
+    ({"epoch_seen_file": ""}, "HOMEREACH_EPOCH_SEEN_FILE"),
+    ({"epoch_seen_file": "epoch-seen"}, "absolute path"),
 ])
 def test_production_refuses_unsafe_settings(change, message):
     with pytest.raises(RuntimeError, match=message):

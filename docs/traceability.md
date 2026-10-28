@@ -14,17 +14,17 @@ Status values:
 
 | Node / edge | Phase | Where | Status | Note |
 | --- | --- | --- | --- | --- |
-| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Scaffold | OIDC token validation built and tested against a mock provider (ADR-0004); dev token port is refused in production; browser sign-in (authorization code with PKCE) built and tested against a fake token endpoint; no live provider or real sign-in yet (H2.1) |
-| UI | 1-4 | `frontend/` | Scaffold | Workspace, referral detail, score panel, downtime; no offline cache yet; H1.1, H4.1 |
+| Staff, Identity -> UI, Identity -> API | 2 | `homereach.policy`, `homereach.api.auth` | Done | OIDC token validation and browser sign-in (authorization code with PKCE) are tested against a mock provider (ADR-0004). The development token is refused in production. A live provider and a real sign-in are still H2.1 |
+| UI | 1-4 | `frontend/` | Done | Workspace, referral detail, score panel, downtime, and session-only offline visits (`#/visits`). Nothing is written to browser storage. A store that survives a reload is not built. Live review is H1.1; clinical acceptance is H4.1 |
 | API (versioned) | 1-2 | `homereach.api`, `docs/openapi.json` | Done | |
 | Rules | 4 | `homereach.domain.*` | Done | Care-gap measures stay `draft_needs_owner` |
 | DB (transactions) | 2 | `homereach.persistence`, `alembic` migrations | Done | Forced RLS verified in CI on Postgres |
 | Outbox and durable jobs | 2-3 | `persistence.models.OutboxEvent`, `integration.jobs` | Done | |
-| EHR -> Adapter -> Outbox | 3 | `integration.ports`, `mapping`, `ingest`, `fakes` | Scaffold | Fake source only; real source is H3.1. HL7 v2 and X12 are not built |
-| Worker -> EHR, Worker -> Store | 4 | `integration.jobs`, `integration.ports` | Scaffold | Fake scheduler/evidence store; write access is H4.2 |
-| DB -> CDC -> Warehouse, Store -> Warehouse | 2/5 | `science/` dataset generator | Scaffold | **CDC pipeline is not built**; science uses a synthetic generator |
+| EHR -> Adapter -> Outbox | 3 | `integration.ports`, `mapping`, `ingest`, `fakes` | Done | FHIR-shaped adapter and a fake source are tested into the outbox. A live source is H3.1. HL7 v2 and X12 stay gap 20 until a partner supplies message types (INT-3) |
+| Worker -> EHR, Worker -> Store | 4 | `integration.jobs`, `integration.evidence` | Done | Fake scheduler writeback is tested. The worker appends versioned hashed evidence in this database and that evidence is published to the analytical store. Real scheduler write access is H4.2 |
+| DB -> CDC -> Warehouse, Store -> Warehouse | 2/5 | `integration.cdc`, `analytical_fact` | Done | Change feed and analytical store are tested on synthetic data, with a lag metric. Science reads that export, not the scheduling tables. A hosted warehouse and a real source are H2.1 and H3.1 |
 | Warehouse -> Science -> Evaluation -> Registry | 5 | `science/`, `docs/evaluation/` | Done | Synthetic only; independent approval is H5.1 |
-| Registry -> Scoring, API <-> Scoring | 5-6 | `homereach.scoring`, `api.scoring_routes`, ADR-0003 | Scaffold | Shadow by default; synthetic model cannot pass rollout gates |
+| Registry -> Scoring, API <-> Scoring | 5-6 | `homereach.scoring`, `api.scoring_routes`, ADR-0003 | Done | Shadow by default. The synthetic model cannot pass rollout gates, and display mode stays off until H5.1 |
 | API/Worker -> Telemetry | 2 | `homereach.audit`, `homereach.observability` | Done | |
 
 ## Appendix A gaps (#1-45)
@@ -41,10 +41,10 @@ Status values:
 | 8 | Breach, patient rights, protected data, info blocking, subprocessors | 0/2 | `docs/runbooks/breach-response.md`, `docs/governance/subprocessors.md` | Scaffold | Drafts; no vendors; deadlines for legal |
 | 9 | Payer/EVV applicability | 0 | H0.2, `domain.evv` | Scaffold | Rule code exists; applicability is H0.2 |
 | 10 | Safety check-in, downtime | 4 | `domain.safety`, downtime export, `runbooks/downtime.md`, `runbooks/lone-worker.md` | Scaffold | Drill is H4.1 |
-| 11 | Offline clinician view | 4 | `domain.offline`, `POST /offline-sync` | Scaffold | Server side only; UI keeps no offline data |
+| 11 | Offline clinician view | 4 | `domain.offline`, `frontend/src/offline`, `#/visits` | Done | Session-only. The clinician loads visits under a lease and queues check-in, check-out and a short note in memory. A reload drops unsent events. A store that survives a reload is not built (H4.1) |
 | 12 | Expiry handling, DST | 2/4 | `domain.readiness`, `domain.scheduling`, `domain.timeutil` | Done | |
 | 13 | Outreach consent/quiet hours | 4 | `domain.outreach` | Done | |
-| 14 | Analytical store, shared features | 2/5 | `libs/features`, `science.features`, `scoring.artifact` | Scaffold | Shared feature library built; training and serving import it and a parity test covers every training row (ADR-0006). **No CDC or analytical store yet** |
+| 14 | Analytical store, shared features | 2/5 | `libs/features`, `integration.cdc`, `science.warehouse` | Done | Shared feature library, parity test, change feed, analytical store and `homereach_cdc_lag_seconds` (ADR-0006). Misses and contacts are counted from exported facts. A hosted warehouse and a real source are H2.1 and H3.1 |
 | 15 | Calibration slope, decision curve, operating point | 1/5 | `science.metrics` | Done | |
 | 16 | Generator disclosure | 1 | `science.generate`, model card | Done | |
 | 17 | Repeat patients, proxies, feedback loops | 5 | `science.splits`, `science.modelcard` | Scaffold | Real-data review needed |
@@ -65,13 +65,13 @@ Status values:
 | 32 | Authorization matrix + negative tests | 2 | `homereach.policy`, `tests/test_policy_audit_observability.py` | Done | |
 | 33 | Cross-system state machine, source of truth, precedence | 0/2/3/4 | `domain.statemachine`, `domain.machines`, `integration.ingest` | Done | |
 | 34 | Proxy authority, clinical-review protocol | 4 | `domain.clinical_review` | Done | Protocol content needs clinical approval |
-| 35 | Offline whitelist, lease, safe mode | 4 | `domain.offline` | Scaffold | Server side only |
+| 35 | Offline whitelist, lease, safe mode | 4 | `domain.offline`, `frontend/src/offline` | Done | The UI and the server allow only check-in, check-out and a short note, and only while the lease is valid. Booking, scores and the other denied actions stay off. Nothing is written to browser storage. A persistent store is not built (H4.1) |
 | 36 | Browser caches, local-data purge | 2/4 | `api.guards` (no-store), `frontend` | Done | No offline data stored client-side |
 | 37 | Score instance lifecycle | 5/6 | `persistence.scores`, `api.scoring_routes` | Done | |
 | 38 | Shared-resource reservations | 4 | `domain.reservations` | Done | |
-| 39 | Closed-loop notifications, lone-worker | 4 | `domain.notifications`, `domain.safety`, `runbooks/lone-worker.md` | Scaffold | Drill is H4.1 |
+| 39 | Closed-loop notifications, lone-worker | 4 | `domain.notifications`, `integration.notices`, `runbooks/lone-worker.md` | Done | The worker records confirmation, reschedule and cancellation notices. Delivery is not acknowledgement. A failed delivery opens a manual task. The lone-worker drill is still H4.1 |
 | 40 | Risk ranking vs. benefit | 5/6 | `science.experiment`, `scoring.experiment` | Scaffold | Needs real pilot |
-| 41 | Recovery fencing | 2/7 | `runbooks/backup-restore.md`, claim expiry | Scaffold | Signed epoch enforced in API and workers; stored in the DB (`persistence.epoch`), advanced via audited admin endpoint. Restore-from-older-backup needs the floor step |
+| 41 | Recovery fencing | 2/7 | `persistence.epoch`, `runbooks/backup-restore.md` | Done | Signed epoch in the database, optional floor, and a high-water file outside the database (`HOMEREACH_EPOCH_SEEN_FILE`, required in production) so a restart still detects an older restored epoch. Scheduled backups and the drill in the target environment are H2.2 |
 | 42 | Audit integrity, correlation | 2 | `homereach.audit`, `persistence.audit_sink` | Done | |
 | 43 | Artifact provenance | 2 | CI SBOM per component, hashed lockfiles, `pip-audit`, pinned actions, `scoring.artifact` signature | Scaffold | Dependencies and workflow actions are locked and scanned; the committed model artifact is dev-signed (production refuses it); key ids and rotation built (ADR-0005; keys from mounted files, none in the environment in production); real KMS is H2.1 |
 | 44 | API breaking-change policy | 2/7 | `docs/governance/api-lifecycle.md`, openapi and type drift CI | Done | Structural breaking-change check against the base branch in CI (`api.openapi_compat`) |
@@ -87,14 +87,15 @@ audit chain; job claims carry a signed recovery epoch that the API and workers e
 
 Still open:
 
-1. No CDC pipeline, no HL7 v2/X12 parser.
+1. No HL7 v2/X12 parser. INT-3 builds one only for message types a partner supplies, and none have been supplied. The change feed
+   and the analytical store are built (INT-4).
 2. The retention purge job and legal holds exist. When `HOMEREACH_RETENTION_DAYS` is unset, the working periods in
    `governance/owner-decisions.md` apply (closed referrals 2192 days). Nothing schedules the job. A state that requires longer is
    still H0.2. No purge has been executed against a database.
-3. An older epoch after a restore is detected automatically: the database epoch is compared with the configured floor and with the
-   highest epoch this process has seen, and that shows in `/readyz`, a metric and alert `RecoveryEpochBehind`. Still open: a durable
-   record of that highest epoch (it is memory on one process), scheduled backups, and a restore drill in the target environment
-   (H2.2).
+3. An older epoch after a restore is detected automatically: the database epoch is compared with the configured floor, with the
+   highest epoch this process has seen, and with the high-water file outside the database, and that shows in `/readyz`, a metric
+   and alert `RecoveryEpochBehind`. A restart still notices a restored older epoch when the file is set. Still open: scheduled
+   backups, and a restore drill in the target environment (H2.2).
 
 The remaining work toward production is organised in [roadmap.md](roadmap.md).
 

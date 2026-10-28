@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 
 from homereach.audit import fullpass
 from homereach.audit.chain import Checkpoint
+from homereach.integration import cdc
 from homereach.integration.reports import (
     overdue_identity_reviews,
     overdue_quarantined_events,
@@ -80,6 +81,7 @@ class Measurements:
             measured["audit_chain_lock_timeout"] = True  # counted in this process as requests wait; no database read
             measured.update(self._operations(now))
             measured.update(self._epoch())
+            self._cdc(now)
             measured.update(self._retention())
             measured.update(self._audit(t, now))
             measured.update(self._model(now, t))
@@ -177,6 +179,28 @@ class Measurements:
         m.epoch_behind.set(1.0 if status.behind else 0.0)
         m.epoch_stored.set(status.stored)
         return {"recovery_epoch_behind": True}
+
+    def _cdc(self, now: datetime) -> None:
+        """Age of the oldest change the analytical store does not have yet. Unreadable is absent, not a healthy zero."""
+        m = self.m
+        m.cdc_lag.clear()
+        m.cdc_unpublished.clear()
+        try:
+            with self._st.session_factory() as s:
+                tenants = list(s.execute(select(M.Tenant.id)).scalars())
+            waiting = 0
+            oldest: datetime | None = None
+            for tenant in tenants:
+                with tenant_session(self._st.session_factory, tenant) as s:
+                    count, earliest = cdc.unpublished(s, tenant)
+                waiting += count
+                if earliest is not None and (oldest is None or earliest < oldest):
+                    oldest = earliest
+        except Exception as exc:
+            log.error("metrics: change feed could not be read (%s)", type(exc).__name__)
+            return
+        m.cdc_unpublished.set(waiting)
+        m.cdc_lag.set(0.0 if oldest is None else max(0.0, (now - _aware(oldest)).total_seconds()))
 
     # ---- retention purge -------------------------------------------------------------------------------------------
     def _retention(self) -> dict[str, bool]:

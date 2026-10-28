@@ -22,8 +22,9 @@ from homereach.policy import matrix as PM
 from homereach.retention.purge import RetentionPolicy, run_purge
 from homereach.security.keyring import BaseRing
 
+from . import cdc, evidence, notices
 from .ingest import IngestResult, ingest_batch
-from .ports import SchedulerPort, SourceAdapter
+from .ports import NoticePort, SchedulerPort, SourceAdapter
 
 MAX_WRITEBACK_ATTEMPTS = 5
 
@@ -102,9 +103,16 @@ def run_writebacks(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort
             if res.status == "confirmed" and res.external_id and res.source_version is not None:
                 svc.confirm_appointment(s, appt, external_id=res.external_id, source_version=res.source_version,
                                         actor=actor, now=ctx.now, correlation_id=ev.correlation_id)
+                evidence.put(s, appt.tenant_id, "appointment", appt.id, {
+                    "appointment_id": appt.id, "kind": "writeback_confirmed", "external_id": res.external_id,
+                    "source_version": res.source_version,
+                }, actor, ctx.now)
                 ev.status = "done"
                 rep.confirmed += 1
             elif res.status == "rejected":
+                evidence.put(s, appt.tenant_id, "appointment", appt.id, {
+                    "appointment_id": appt.id, "kind": "writeback_rejected",
+                }, actor, ctx.now)
                 t = APPOINTMENT.apply(appt.state, "cancel_operational", R.SYSTEM, {"reason": res.reason or "rejected by source"})
                 prev = appt.state
                 appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, ctx.now
@@ -149,7 +157,7 @@ def expire_leases(ctx: JobContext, claim: PM.JobClaim) -> int:
 
 def run_reconcile(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort) -> dict[str, int]:
     """Ask the authoritative scheduler what actually happened; record a finding. Humans resolve; nothing is auto-released."""
-    _authorize(ctx, claim, "job.reconcile")
+    principal = _authorize(ctx, claim, "job.reconcile")
     out = {"remote_found": 0, "remote_absent": 0, "still_unknown": 0, "unchanged": 0}
     with tenant_session(ctx.factory, claim.tenant_id) as s:
         for appt in s.execute(select(Appointment).where(
@@ -165,8 +173,53 @@ def run_reconcile(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort)
             s.add(ReconciliationFinding(id=svc.new_id("rf"), tenant_id=appt.tenant_id, appointment_id=appt.id, kind=kind,
                                         detail={"external_id": res.external_id, "source_version": res.source_version},
                                         created_at=ctx.now))
+            body = {"appointment_id": appt.id, "kind": kind}
+            if res.external_id:
+                body["external_id"] = res.external_id
+            evidence.put(s, appt.tenant_id, "appointment", appt.id, body, principal.subject, ctx.now)
             out[kind] += 1
     return out
+
+
+def run_publish(ctx: JobContext, claim: PM.JobClaim, batch: int = 100) -> int:
+    """Copy the change feed into the analytical store. Scheduling tables are read only to attach identifiers."""
+    _authorize(ctx, claim, "job.publish_analytical")
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        return cdc.publish(s, claim.tenant_id, ctx.now, batch)
+
+
+def run_notices(ctx: JobContext, claim: PM.JobClaim, notifier: NoticePort, batch: int = 20) -> dict[str, int]:
+    """Deliver confirmation, reschedule and cancellation notices. A delivered notice is not an acknowledgement."""
+    _authorize(ctx, claim, "job.send_notice")
+    with tenant_session(ctx.factory, claim.tenant_id) as s:
+        ids = list(s.execute(select(OutboxEvent.id).where(
+            OutboxEvent.tenant_id == claim.tenant_id, OutboxEvent.topic.in_(("schedule.notify", "schedule.cancel")),
+            OutboxEvent.status == "pending", OutboxEvent.available_at <= ctx.now).order_by(OutboxEvent.created_at).limit(batch)
+        ).scalars())
+    counts = {"delivered": 0, "failed": 0, "suppressed": 0, "skipped": 0}
+    for oid in ids:
+        with tenant_session(ctx.factory, claim.tenant_id) as s:
+            ev = s.get(OutboxEvent, oid)
+            if ev is None:
+                continue
+            kind = str(ev.payload.get("kind") or ("cancellation" if ev.topic == "schedule.cancel" else "confirmation"))
+            if kind not in notices.KINDS:
+                ev.status, ev.last_error = "dead", "unknown notice kind"
+                counts["skipped"] += 1
+                continue
+            change_seq = int(ev.payload.get("change_seq") or 1)
+            row = notices.open_notice(s, claim.tenant_id, ev.payload["appointment_id"], change_seq, kind, ctx.now)
+            if row.delivery_status == "not_sent":
+                status = notifier.deliver(ev.idempotency_key, {
+                    "appointment_id": row.appointment_id, "change_seq": row.change_seq, "kind": row.kind,
+                })
+                notices.apply_delivery(row, status, ctx.now)
+                notices.capture_delivery(s, row, ctx.now)
+                counts[status] = counts.get(status, 0) + 1
+            else:
+                counts["skipped"] += 1
+            ev.status = "done"
+    return counts
 
 
 # ---- retention purge ---------------------------------------------------------------------------
