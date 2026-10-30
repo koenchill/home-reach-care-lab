@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from homereach.domain import readiness as RD
 from homereach.domain import roles as R
 from homereach.domain import scheduling as S
+from homereach.domain.clinical_review import assert_in_scope
 from homereach.domain.errors import DomainError, ProblemCode
 from homereach.domain.machines import APPOINTMENT, REFERRAL
 from homereach.domain.timeutil import local_to_utc
@@ -307,7 +308,9 @@ def _bump_capacity_day(session: Session, tenant_id: str, clinician_id: str, day:
 
 def book_appointment(session: Session, *, tenant_id: str, referral_id: str, clinician_id: str, start: datetime,
                      expected_referral_version: int, actor: str, role: str, rationale: str, now: datetime,
-                     correlation_id: str, travel: S.TravelTimes | None = None) -> Appointment:
+                     correlation_id: str, travel: S.TravelTimes | None = None, is_minor: bool = False,
+                     acting_through_proxy: bool = False) -> Appointment:
+    assert_in_scope(is_minor=is_minor, acting_through_proxy=acting_through_proxy)
     if not rationale.strip():
         raise DomainError(ProblemCode.MISSING_EVIDENCE, "a rationale is required")
     ref = get_referral(session, tenant_id, referral_id)
@@ -404,10 +407,12 @@ def _reopen_referral_after_cancellation(session: Session, appt: Appointment, cat
 
 def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id: str, start: datetime,
                            expected_referral_version: int, role: str, actor: str, now: datetime, rationale: str,
-                           correlation_id: str, travel: S.TravelTimes | None = None) -> tuple[Appointment, Appointment]:
+                           correlation_id: str, travel: S.TravelTimes | None = None, is_minor: bool = False,
+                           acting_through_proxy: bool = False) -> tuple[Appointment, Appointment]:
     """Replace a source-confirmed visit with a new pending reservation. Does not close the referral and does not record
     completed care. The referral stays scheduled. Capacity for the previous visit is released only after source reconciliation.
     """
+    assert_in_scope(is_minor=is_minor, acting_through_proxy=acting_through_proxy)
     if not rationale.strip():
         raise DomainError(ProblemCode.MISSING_EVIDENCE, "a rationale is required")
     ref = get_referral(session, appt.tenant_id, appt.referral_id)

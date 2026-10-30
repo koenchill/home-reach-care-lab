@@ -67,7 +67,7 @@ The disclosure log has to cover the six years in 45 CFR 164.528. Keeping the row
 until the ethics decision (H6.1). A paper downtime log is destroyed 30 days after it has been entered back. Redacted logs and
 telemetry are kept 366 days; a log that is found to contain an identifier follows the 2192-day floor.
 
-A state that requires longer than six years after close is still H0.2. Raise `closed_referral` before any real data in that state.
+A state that requires longer than six years after close is still H0.2. The service refuses a `closed_referral` period longer than 2192 days while that decision is unset.
 An execution uses `--approval-ref owner-decisions-2026-10-23`. Nothing here has been executed against a database.
 
 ### Hosting

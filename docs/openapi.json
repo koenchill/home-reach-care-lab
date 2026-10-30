@@ -84,6 +84,11 @@
       "BookIn": {
         "additionalProperties": false,
         "properties": {
+          "acting_through_proxy": {
+            "default": false,
+            "title": "Acting Through Proxy",
+            "type": "boolean"
+          },
           "clinician_id": {
             "title": "Clinician Id",
             "type": "string"
@@ -91,6 +96,11 @@
           "expected_referral_version": {
             "title": "Expected Referral Version",
             "type": "integer"
+          },
+          "is_minor": {
+            "default": false,
+            "title": "Is Minor",
+            "type": "boolean"
           },
           "rationale": {
             "maxLength": 500,
@@ -929,6 +939,11 @@
       "RescheduleIn": {
         "additionalProperties": false,
         "properties": {
+          "acting_through_proxy": {
+            "default": false,
+            "title": "Acting Through Proxy",
+            "type": "boolean"
+          },
           "clinician_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -942,6 +957,11 @@
           "expected_version": {
             "title": "Expected Version",
             "type": "integer"
+          },
+          "is_minor": {
+            "default": false,
+            "title": "Is Minor",
+            "type": "boolean"
           },
           "rationale": {
             "maxLength": 500,

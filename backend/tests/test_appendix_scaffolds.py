@@ -13,7 +13,12 @@ from homereach.domain.clinical_review import assert_in_scope, population_scope
 from homereach.domain.degraded import recovery_targets
 from homereach.domain.device import policy
 from homereach.domain.errors import DomainError
-from homereach.domain.evv import EvvRecordReference, state_confirmation_recorded, submission_allowed
+from homereach.domain.evv import (
+    EvvRecordReference,
+    evv_applies,
+    state_confirmation_recorded,
+    submission_allowed,
+)
 from homereach.domain.rights import claim_information_blocking_exception, fulfill, open_request
 from homereach.domain.safety import drill_recorded
 from homereach.infra.plan import view as plan_view
@@ -55,6 +60,7 @@ def test_evv_is_not_submitted_and_minors_are_out_of_scope():
         },
     )
     assert record.complete
+    assert evv_applies("Medicaid", "PCS", True, True) is False
     assert submission_allowed(record, "Medicaid", "PCS", True) is False
     assert population_scope() == {"minors": None, "proxies": None}
     assert_in_scope(is_minor=False, acting_through_proxy=False)

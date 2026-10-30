@@ -42,6 +42,16 @@ STANDARD_DAYS: dict[str, int] = {
 }
 
 
+def _closed_referral_limit() -> int:
+    """2192 unless H0.2 has recorded a longer period. It has not."""
+    from homereach.domain.openwork import scope
+
+    recorded = scope()["retention_longer_than_working"]
+    if isinstance(recorded, int) and not isinstance(recorded, bool):
+        return recorded
+    return STANDARD_DAYS["closed_referral"]
+
+
 def standard_env_value() -> str:
     """The JSON an unset `HOMEREACH_RETENTION_DAYS` stands for. Keys are sorted so the string is stable."""
     return json.dumps(STANDARD_DAYS, sort_keys=True, separators=(",", ":"))
@@ -59,6 +69,11 @@ class RetentionPolicy:
                 raise ValueError(f"unknown retention class: {k}")
             if isinstance(v, bool) or not isinstance(v, int) or v < 1:
                 raise ValueError(f"retention days for {k} must be a whole number of at least 1")
+        requested = self.days.get("closed_referral")
+        if requested is not None and requested > _closed_referral_limit():
+            raise ValueError(
+                f"a closed-referral period longer than {_closed_referral_limit()} days is not recorded (H0.2)"
+            )
 
     @staticmethod
     def from_env_value(raw: str | None) -> RetentionPolicy:

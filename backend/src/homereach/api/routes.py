@@ -90,6 +90,8 @@ class BookIn(Strict):
     start: AwareDatetime
     expected_referral_version: int
     rationale: str = Field(min_length=1, max_length=500)
+    is_minor: bool = False
+    acting_through_proxy: bool = False
 
 
 class CancelIn(Strict):
@@ -104,6 +106,8 @@ class RescheduleIn(Strict):
     rationale: str = Field(min_length=1, max_length=500)
     expected_version: int
     expected_referral_version: int
+    is_minor: bool = False
+    acting_through_proxy: bool = False
 
 
 class CheckInIn(Strict):
@@ -562,7 +566,8 @@ def book(body: BookIn, ctx: CtxDep, response: Response, idempotency_key: Annotat
         appt = svc.book_appointment(
             ctx.session, tenant_id=ctx.tenant, referral_id=body.referral_id, clinician_id=body.clinician_id, start=body.start,
             expected_referral_version=body.expected_referral_version, actor=ctx.actor, role=ctx.role_for({R.COORDINATOR, R.SCHEDULER}),
-            rationale=body.rationale, now=ctx.now, correlation_id=ctx.correlation_id)
+            rationale=body.rationale, now=ctx.now, correlation_id=ctx.correlation_id, is_minor=body.is_minor,
+            acting_through_proxy=body.acting_through_proxy)
         job = ctx.session.execute(select(M.OutboxEvent).where(
             M.OutboxEvent.tenant_id == ctx.tenant, M.OutboxEvent.idempotency_key == f"book:{appt.id}:1")).scalars().one()
         return 202, {"appointment": appointment_view(appt), "job": {"id": job.id, "status": job.status},
@@ -619,7 +624,8 @@ def reschedule(appointment_id: str, body: RescheduleIn, ctx: CtxDep, idempotency
             ctx.session, appt, clinician_id=body.clinician_id, start=body.start,
             expected_referral_version=body.expected_referral_version,
             role=ctx.role_for({R.COORDINATOR, R.SCHEDULER}), actor=ctx.actor, now=ctx.now,
-            rationale=body.rationale, correlation_id=ctx.correlation_id)
+            rationale=body.rationale, correlation_id=ctx.correlation_id, is_minor=body.is_minor,
+            acting_through_proxy=body.acting_through_proxy)
         return 200, {
             "appointment": appointment_view(old),
             "replacement": appointment_view(replacement),

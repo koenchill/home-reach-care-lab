@@ -71,6 +71,22 @@ def test_hl7_and_x12_are_refused_without_a_parsed_field():
         assert ingest(raw).code == "unsupported_message"
 
 
+def test_a_partner_field_is_kept_only_when_the_list_names_it(monkeypatch):
+    from homereach.integration.permissions import stored_partner_fields
+
+    assert stored_partner_fields({"language": "en", "note": "x"}) == {}
+    monkeypatch.setattr(
+        "homereach.integration.permissions.partner",
+        lambda: {"agreement_signed": True, "permitted_fields": ["language"], "approved": True, "candidates": []},
+    )
+    assert stored_partner_fields({"language": "en", "note": "x"}) == {"language": "en"}
+    monkeypatch.setattr(
+        "homereach.integration.permissions.partner",
+        lambda: {"agreement_signed": False, "permitted_fields": ["language"], "approved": False, "candidates": []},
+    )
+    assert stored_partner_fields({"language": "en"}) == {}
+
+
 def test_the_partner_field_list_is_empty_and_ezra_enchill_owns_the_charter():
     fields = partner()
     assert (

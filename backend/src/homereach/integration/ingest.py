@@ -37,6 +37,7 @@ from homereach.persistence.models import (
 )
 
 from .mapping import MATERIAL, MappingError, ParsedEvent, parse_event, payload_hash
+from .permissions import stored_partner_fields
 from .ports import SourceAdapter
 
 JOB_ACTOR = "job:ingest"
@@ -270,7 +271,8 @@ def ingest_batch(session: Session, adapter: SourceAdapter, tenant_id: str, now: 
             payload: dict[str, Any] = {"reason_code": p.fields.get("reason_code")}
         elif existing is None:
             _create_referral(session, tenant_id, system, p, intake_team, now, correlation_id, res)
-            payload = {k: v for k, v in p.fields.items() if k != "windows"} | {"window_count": len(p.fields["windows"])}
+            payload = {k: v for k, v in p.fields.items() if k != "windows"} | {
+                "window_count": len(p.fields["windows"]), "partner_fields": stored_partner_fields(raw.body)}
         else:
             if existing.state in TERMINAL_REFERRAL:
                 _store(session, tenant_id, system, p.source_ref, p.source_version, p.event_type, h, {}, "superseded",
@@ -286,7 +288,7 @@ def ingest_batch(session: Session, adapter: SourceAdapter, tenant_id: str, now: 
                 continue
             kind, changed = _apply_update(session, existing, p, now, correlation_id, res)
             reason = f"{kind} update"
-            payload = {"changed": changed}
+            payload = {"changed": changed, "partner_fields": stored_partner_fields(raw.body)}
         _store(session, tenant_id, system, p.source_ref, p.source_version, p.event_type, h, payload, "applied", reason,
                raw.cursor, now)
         res.applied += 1

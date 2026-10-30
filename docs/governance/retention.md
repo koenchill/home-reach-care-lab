@@ -1,7 +1,7 @@
 # Retention, purge and local-data rules (Appendix A #24, #36)
 
 Status: **working periods adopted; gates still open.** The periods below are the owner's working rule (`owner-decisions.md`).
-H0.2 stays open: a state that requires longer than six years has not been chosen, and no compliance officer has signed. H0.3 is complete for the incident response owner and does not set that period.
+H0.2 stays open: a state that requires longer than six years has not been chosen, and no compliance officer has signed. The service refuses a closed-referral period longer than 2192 days while that decision is unset. H0.3 is complete for the incident response owner and does not set that period.
 
 | Data | Where | Period | Owner | Code behaviour today |
 | --- | --- | --- | --- | --- |

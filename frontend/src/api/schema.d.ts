@@ -1472,10 +1472,20 @@ export interface components {
         };
         /** BookIn */
         BookIn: {
+            /**
+             * Acting Through Proxy
+             * @default false
+             */
+            acting_through_proxy: boolean;
             /** Clinician Id */
             clinician_id: string;
             /** Expected Referral Version */
             expected_referral_version: number;
+            /**
+             * Is Minor
+             * @default false
+             */
+            is_minor: boolean;
             /** Rationale */
             rationale: string;
             /** Referral Id */
@@ -1809,12 +1819,22 @@ export interface components {
         };
         /** RescheduleIn */
         RescheduleIn: {
+            /**
+             * Acting Through Proxy
+             * @default false
+             */
+            acting_through_proxy: boolean;
             /** Clinician Id */
             clinician_id: string;
             /** Expected Referral Version */
             expected_referral_version: number;
             /** Expected Version */
             expected_version: number;
+            /**
+             * Is Minor
+             * @default false
+             */
+            is_minor: boolean;
             /** Rationale */
             rationale: string;
             /**

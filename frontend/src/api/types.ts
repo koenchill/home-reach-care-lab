@@ -55,6 +55,8 @@ export interface ReconciliationReport {
   appointments_by_state: Record<string, number>;
   unresolved: { appointment_id: string; age_hours: number; sla_breached: boolean; latest_finding: string | null }[];
   identity_reviews_pending: number;
+  source_owner_signed: boolean;
+  outcome_linkage: string;
   note: string;
 }
 
