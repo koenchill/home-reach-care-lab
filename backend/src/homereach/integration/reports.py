@@ -92,5 +92,7 @@ def counts_report(session: Session, tenant_id: str, now: datetime) -> dict[str, 
             for a in unresolved
         ],
         "identity_reviews_pending": int(pending_identity),
+        "source_owner_signed": False,
+        "outcome_linkage": "this_service",
         "note": "unresolved appointments hold capacity and are excluded from completed-care reporting",
     }

@@ -135,6 +135,7 @@ describe("referral detail and booking", () => {
   it("books with one idempotency key per slot and never calls a pending booking confirmed", async () => {
     const m = mockFetch({ ...detailRoutes, "POST /api/v1/appointments": { status: 202, body: BOOKED }, "GET /api/v1/referrals/S-101/support-score": err(404, "score_unavailable") });
     const user = await signedInApp(m.fetch, "#/referrals/S-101");
+    expect(await screen.findByText("A minor or a proxy is not booked. That scope is not decided.")).toBeInTheDocument();
     const btn = await screen.findByRole("button", { name: /^Book / });
     await user.click(btn);
     const status = await screen.findByText(/Pending external reservation/);

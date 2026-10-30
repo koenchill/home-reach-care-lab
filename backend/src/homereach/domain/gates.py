@@ -31,8 +31,8 @@ GATES: tuple[Gate, ...] = (
     ),
     Gate(
         "H0.2", "Payer mix, EVV applicability, minors/proxy scope", "0", "Compliance/legal",
-        "EVV applies only for Medicaid, a category in scope, an in-home visit, and a state confirmation that this service "
-        "does not set.",
+        "EVV stays off. A caller-supplied confirmation does not switch it on. Booking and reschedule refuse a minor or a "
+        "proxy. A closed-referral period longer than 2192 days is refused.",
         "Payer mix, minors, and proxy scope are not decided. A longer retention period for one state is not recorded here.",
     ),
     Gate(
@@ -87,7 +87,9 @@ GATES: tuple[Gate, ...] = (
     ),
     Gate(
         "H3.1", "Source-owner sign-off on counts and outcome linkage", "3", "Source owner",
-        "The reconciliation report shows this service's counts. The source adapter is a fake.",
+        "The reconciliation report shows this service's counts, says the source owner has not signed, and limits outcome "
+        "linkage to this service. The source adapter is a fake. A partner field is stored only when the permitted list "
+        "names it, and that list is empty.",
         "No source owner has signed the counts. Outcome linkage to a real source is not built.",
     ),
     Gate(

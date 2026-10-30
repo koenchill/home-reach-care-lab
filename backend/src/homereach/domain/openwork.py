@@ -69,7 +69,8 @@ ROWS: tuple[Row, ...] = (
     ),
     Row(
         "INT-1",
-        "The fields the FHIR-shaped mapper already accepts are listed as candidates.",
+        "The fields the FHIR-shaped mapper already accepts are listed as candidates. Ingest stores a partner field "
+        "only when the permitted list names it, and that list is empty.",
         "No agreement is signed and the permitted field list is empty. This list does not approve a field.",
     ),
     Row(
@@ -89,8 +90,9 @@ ROWS: tuple[Row, ...] = (
     ),
     Row(
         "GOV-2",
-        "EVV stays off unless a state confirmation is passed in by the caller, and this module does not pass one. "
-        "Payer mix, minors, and proxy scope are unset.",
+        "EVV stays off. A caller-supplied confirmation does not switch it on. Booking and reschedule refuse a minor "
+        "or a proxy. A closed-referral period longer than 2192 days is refused. Payer mix, minors, and proxy scope "
+        "are unset.",
         "Those decisions are not recorded. Retention is not lengthened.",
     ),
     Row(

@@ -36,6 +36,12 @@ export function Reconciliation() {
             </button>
           </p>
           <p>{t("recon.asOf", { at: formatDateTime(report.as_of) })}</p>
+          <p>{report.source_owner_signed ? t("recon.source.signed") : t("recon.source.unsigned")}</p>
+          <p>
+            {report.outcome_linkage === "this_service"
+              ? t("recon.outcomeLinkage")
+              : t("recon.outcomeLinkage.other", { linkage: String(report.outcome_linkage) })}
+          </p>
           {report.note && <p>{report.note}</p>}
 
           <h2>{t("recon.inbound")}</h2>

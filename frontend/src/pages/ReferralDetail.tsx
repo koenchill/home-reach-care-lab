@@ -93,6 +93,7 @@ export function ReferralDetail({ id }: { id: string }) {
 
       <h2>{t("detail.slots")}</h2>
       <p>{t("detail.slots.note")}</p>
+      <p>{t("detail.book.scope")}</p>
       {!online && <p role="status">{t("detail.book.offline")}</p>}
       {booked && (
         <p role="status">

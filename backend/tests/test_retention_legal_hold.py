@@ -66,6 +66,9 @@ def test_policy_has_no_defaults_and_rejects_bad_values():
     for bad in ('{"audit_event": 30}', '{"outbox_event": 0}', '{"outbox_event": true}', '{"outbox_event": 1.5}', "[1]"):
         with pytest.raises(ValueError):
             RetentionPolicy.from_env_value(bad)
+    assert RetentionPolicy({"closed_referral": 2192}).days["closed_referral"] == 2192
+    with pytest.raises(ValueError, match="H0.2"):
+        RetentionPolicy.from_env_value('{"closed_referral": 2193}')
 
 
 def test_an_unset_period_setting_uses_the_working_periods(monkeypatch: pytest.MonkeyPatch):

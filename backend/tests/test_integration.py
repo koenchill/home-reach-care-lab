@@ -69,6 +69,14 @@ def inbound(env: Env) -> list[M.InboundEvent]:
 
 
 # ---- ingestion ----------------------------------------------------------------------------------------------------
+def test_an_applied_event_stores_no_partner_field(env):
+    src = FakeSource()
+    src.publish(event("SR-PF"))
+    ingest(env, src)
+    applied = [e for e in inbound(env) if e.status == "applied"]
+    assert len(applied) == 1 and applied[0].payload["partner_fields"] == {}
+
+
 def test_created_event_becomes_referral_in_validation_and_cursor_advances(env):
     src = FakeSource()
     src.publish(event("SR-1"))
@@ -426,4 +434,5 @@ def test_reconciliation_report_lists_discrepancies_and_unresolved_with_sla(env):
     assert rep["referral_discrepancies"]["created_at_source_missing_locally"] == []
     assert [u["appointment_id"] for u in rep["unresolved"]] == [a["id"]]
     assert rep["unresolved"][0]["sla_breached"] is False
+    assert rep["source_owner_signed"] is False and rep["outcome_linkage"] == "this_service"
     assert env.call("GET", "/reconciliation/report", "ops").status_code == 200

@@ -25,6 +25,8 @@ function report(over: Partial<ReconciliationReport> = {}): { body: Reconciliatio
       appointments_by_state: { source_confirmed: 2, unresolved: 1 },
       unresolved: [{ appointment_id: "appt-1", age_hours: 50.5, sla_breached: true, latest_finding: "timeout" }],
       identity_reviews_pending: 2,
+      source_owner_signed: false,
+      outcome_linkage: "this_service",
       note: "unresolved appointments hold capacity and are excluded from completed-care reporting",
       ...over,
     },
@@ -38,6 +40,8 @@ describe("reconciliation report", () => {
     expect(await screen.findByRole("heading", { name: "Reconciliation" })).toBeInTheDocument();
     expect(screen.getByText(`As of ${formatDateTime("2026-10-26T14:00:00+00:00")}.`)).toBeInTheDocument();
     expect(screen.getByText("unresolved appointments hold capacity and are excluded from completed-care reporting")).toBeInTheDocument();
+    expect(screen.getByText("The source owner has not signed these counts.")).toBeInTheDocument();
+    expect(screen.getByText("These counts are this service's counts. They are not linked to a real source.")).toBeInTheDocument();
     expect(screen.getByText("Inbound events counted: 5.")).toBeInTheDocument();
     expect(screen.getByText("Dead letter: 1.")).toBeInTheDocument();
     const inbound = screen.getByRole("table", { name: "Inbound events" });

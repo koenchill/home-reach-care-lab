@@ -18,16 +18,25 @@ SIX_ELEMENTS = (
 )
 
 
-def evv_applies(
+def rule_applies(
     payer_program: str, service_category: str, requires_in_home_visit: bool, state_confirmed: bool
 ) -> bool:
-    """Conservative: only when program is Medicaid, category in scope, in-home, AND state/plan scope was confirmed."""
+    """Statutory shape only. A true result is not a submission and does not record a state confirmation."""
     return (
         payer_program.lower() == "medicaid"
         and service_category in EVV_SERVICE_CATEGORIES
         and requires_in_home_visit
         and state_confirmed
     )
+
+
+def evv_applies(
+    payer_program: str, service_category: str, requires_in_home_visit: bool, state_confirmed: bool
+) -> bool:
+    """H0.2 has not recorded a confirmation. A caller-supplied true does not switch this on."""
+    if not state_confirmation_recorded():
+        return False
+    return rule_applies(payer_program, service_category, requires_in_home_visit, state_confirmed)
 
 
 @dataclass(frozen=True)

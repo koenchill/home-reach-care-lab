@@ -57,8 +57,8 @@ PACKETS: tuple[Packet, ...] = (
         "Compliance/legal",
         "Decide the payer mix, whether EVV applies, the scope for minors and proxies, and whether any state needs "
         "retention longer than 2192 days.",
-        "EVV rule code exists and stays off until a state confirmation. Unset retention uses 2192 days for a closed "
-        "referral.",
+        "EVV stays off, and a caller-supplied confirmation does not switch it on. Booking and reschedule refuse a "
+        "minor or a proxy. A closed-referral period longer than 2192 days is refused.",
         "Payer mix, minors, and proxy scope are not decided. This list does not lengthen retention.",
     ),
     Packet(
@@ -66,8 +66,10 @@ PACKETS: tuple[Packet, ...] = (
         "INT-1, H3.1",
         "Data steward + source owner",
         "Choose the source partner, approve the permitted field list, and sign the agreement. Then sign the daily counts.",
-        "This service's daily counts are on the reconciliation page. The adapter in tests is a fake.",
-        "No partner and no field list. This list does not connect a source.",
+        "This service's daily counts are on the reconciliation page and say the source owner has not signed. A "
+        "partner field is stored only when the permitted list names it, and that list is empty. The adapter in tests "
+        "is a fake.",
+        "No partner and no field list. No source owner has signed the counts. This list does not connect a source.",
     ),
     Packet(
         6,

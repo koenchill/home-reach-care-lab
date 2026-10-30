@@ -198,6 +198,31 @@ def test_booking_returns_202_pending_never_confirmed(env):
         assert len(ev) == 1 and ev[0].rationale
 
 
+def test_booking_and_reschedule_refuse_a_minor_or_a_proxy(env):
+    slot = env.first_slot("S-101", "C-1")
+    version = env.call("GET", "/referrals/S-101").json()["version"]
+    base = {"referral_id": "S-101", "clinician_id": slot["clinician_id"], "start": slot["start"],
+            "expected_referral_version": version, "rationale": "Patient selected a feasible slot."}
+    minor = env.call("POST", "/appointments", json={**base, "is_minor": True}, headers={"idempotency-key": "minor-key-000001"})
+    assert minor.status_code == 422 and "H0.2" in minor.text
+    proxy = env.call("POST", "/appointments", json={**base, "acting_through_proxy": True},
+                     headers={"idempotency-key": "proxy-key-000001"})
+    assert proxy.status_code == 422 and "H0.2" in proxy.text
+    with env.session() as s:
+        assert s.execute(select(func.count()).select_from(M.Appointment)).scalar() == 0
+    booked = env.book("S-101", slot).json()["appointment"]
+    _confirm_for_real(env, booked["id"])
+    view = env.call("GET", f"/appointments/{booked['id']}").json()
+    scheduled = env.call("GET", "/referrals/S-101").json()
+    other = next(s for s in env.call("GET", "/referrals/S-101/slots").json()["slots"] if s["clinician_id"] == "C-2")
+    refused = env.call("POST", f"/appointments/{booked['id']}/reschedule", "sched", json={
+        "clinician_id": other["clinician_id"], "start": other["start"], "rationale": "patient asked for a later day",
+        "expected_version": view["version"], "expected_referral_version": scheduled["version"], "is_minor": True,
+    }, headers={"idempotency-key": "reschedule-minor-01"})
+    assert refused.status_code == 422 and "H0.2" in refused.text
+    assert env.call("GET", f"/appointments/{booked['id']}").json()["state"] == "source_confirmed"
+
+
 def test_replay_returns_original_result_with_no_second_effect(env):
     slot = env.first_slot("S-101", "C-1")
     first = env.book("S-101", slot, key="replay-key-00001").json()

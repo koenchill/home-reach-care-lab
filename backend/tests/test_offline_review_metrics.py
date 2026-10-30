@@ -13,7 +13,7 @@ from homereach.domain.clinical_review import (
     open_review,
 )
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.domain.evv import EvvRecordReference, evv_applies
+from homereach.domain.evv import EvvRecordReference, evv_applies, rule_applies
 from homereach.domain.metrics import (
     ReferralFact,
     booking_label,
@@ -146,10 +146,11 @@ def test_representative_authority_expired_revoked_disputed_block_actions():
 
 # ---- evv ----------------------------------------------------------------------------------------
 def test_evv_is_not_blanket():
-    assert evv_applies("Medicaid", "PCS", True, True)
-    assert not evv_applies("Medicaid", "PCS", True, False)  # state scope unconfirmed
-    assert not evv_applies("commercial", "PCS", True, True)
-    assert not evv_applies("Medicaid", "telehealth", True, True)
+    assert rule_applies("Medicaid", "PCS", True, True)
+    assert not rule_applies("Medicaid", "PCS", True, False)  # state scope unconfirmed
+    assert not rule_applies("commercial", "PCS", True, True)
+    assert not rule_applies("Medicaid", "telehealth", True, True)
+    assert evv_applies("Medicaid", "PCS", True, True) is False  # a caller cannot switch it on
     rec = EvvRecordReference("A1", None, {"service_type": "PCS", "date": "2026-10-20"})
     assert not rec.complete and "location" in rec.missing_elements()
 
