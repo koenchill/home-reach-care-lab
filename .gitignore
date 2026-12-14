@@ -28,8 +28,8 @@ frontend/coverage/
 *.key
 
 # Generated science artifacts are rebuilt by CI; the frozen registry artifact is committed explicitly
-science/artifacts/*.csv
-science/artifacts/tmp/
+app/science/artifacts/*.csv
+app/science/artifacts/tmp/
 
 # OS / editor
 .DS_Store

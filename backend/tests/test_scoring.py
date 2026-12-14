@@ -30,7 +30,7 @@ from homereach.scoring.artifact import (
 from .apihelp import JOB_KEY, NOW, TENANT, Env
 from .keyfiles import EPOCH_SEEN_FILE, make_key_dir
 
-REG = str(Path(__file__).resolve().parents[2] / "science" / "artifacts" / "registry")
+REG = str(Path(__file__).resolve().parents[2] / "app" / "science" / "artifacts" / "registry")
 PRED = "/internal/v1/predictions"
 
 

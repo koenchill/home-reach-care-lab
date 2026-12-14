@@ -2,7 +2,7 @@
 
 The synthetic training data is the reference: every row records the booking date, the visit date and the features the model was
 fitted on. Here each row is re-derived the way serving derives them from raw timestamps, at the awkward hour of the day, and must
-come out identical. The reverse direction (training uses the shared library, not a copy) is tested in science/tests."""
+come out identical. The reverse direction (training uses the shared library, not a copy) is tested in app/science/tests."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from homereach.scoring.artifact import REGISTRY_FILE, LoadedModel, ModelLoadErro
 
 from .apihelp import NOW
 
-SCIENCE = Path(__file__).resolve().parents[2] / "science" / "artifacts"
+SCIENCE = Path(__file__).resolve().parents[2] / "app" / "science" / "artifacts"
 NY = "America/New_York"
 
 

@@ -10,7 +10,7 @@ updates:
     open-pull-requests-limit: 5
     labels: [dependencies]
   - package-ecosystem: pip
-    directory: /science
+    directory: /app/science
     target-branch: dev
     schedule: { interval: weekly }
     open-pull-requests-limit: 3

@@ -93,7 +93,7 @@ try {
     Open-Up
     if ($Build -or -not (Quiet { docker image inspect $Image }) -or $LASTEXITCODE -ne 0) {
         Write-Host "== build"
-        Dk build --build-context "features=$(Join-Path $root 'libs/features')" -t $Image (Join-Path $root "backend")
+        Dk build --build-context "features=$(Join-Path $root 'app/features')" -t $Image (Join-Path $root "backend")
     }
 
     Write-Host "== environment"

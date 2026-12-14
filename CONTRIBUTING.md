@@ -35,11 +35,11 @@ your own database. If you run pytest yourself, set `HOMEREACH_TEST_PG_URL` to a 
 
 ## Shared feature library
 
-`libs/features` holds the model's feature definitions (names, order, bounds, how lead time is counted, input checks). `science` trains on it and `backend` serves with it, and it has no third-party dependencies, so it is installed with `--no-deps` next to each. Changing it changes the feature contract: bump `FEATURE_VERSION`, retrain, and expect the service to refuse the old model (by design). Run `pytest ../libs/features/tests` after a change.
+`app/features` holds the model's feature definitions (names, order, bounds, how lead time is counted, input checks). `science` trains on it and `backend` serves with it, and it has no third-party dependencies, so it is installed with `--no-deps` next to each. Changing it changes the feature contract: bump `FEATURE_VERSION`, retrain, and expect the service to refuse the old model (by design). Run `pytest ../app/features/tests` after a change.
 
 ## Dependencies
 
-`backend/` and `science/` install from hashed lockfiles (`requirements.lock`), so every build uses the same versions. When you
+`backend/` and `app/science/` install from hashed lockfiles (`requirements.lock`), so every build uses the same versions. When you
 change `dependencies` or the `dev` extra in a `pyproject.toml`, regenerate that package's lock (needs [uv](https://docs.astral.sh/uv/)):
 
 ```powershell
@@ -57,7 +57,7 @@ Install locally the same way CI does:
 
 ```powershell
 pip install --require-hashes -r requirements.lock
-pip install --no-deps -e ../libs/features -e .
+pip install --no-deps -e ../app/features -e .   # from backend/; from app/science use ../features
 ```
 
 ## Human gates

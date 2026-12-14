@@ -16,7 +16,7 @@ one place that matters:
 
 ## Decision
 
-1. **`libs/features` (`homereach_features`) is the only definition.** Names, order, bounds, audit-only and forbidden columns,
+1. **`app/features` (`homereach_features`) is the only definition.** Names, order, bounds, audit-only and forbidden columns,
    `lead_days`, `validate_vector`, and the contract fingerprint. Standard library only. `science` re-exports it (it adds only the
    numpy matrix helper), and `backend` imports it directly.
 2. **Lead time is whole calendar days in the visit's own time zone** (`local_date`, then `lead_days`). Never UTC dates, never
@@ -25,11 +25,11 @@ one place that matters:
    (including order) and bounds with the library's. A mismatch refuses to load, after the signature check and before the
    golden-vector check. A retrained model needs a matching service, and the reverse.
 4. **Tested from both sides.** `backend/tests/test_feature_parity.py` re-derives every one of the 2,500 synthetic training rows the
-   way serving does, from timestamps at 23:30, and requires an identical vector. `science/tests` require that science uses the
+   way serving does, from timestamps at 23:30, and requires an identical vector. `app/science/tests` require that science uses the
    library's own objects and that its rows agree with the library's `lead_days`. The library has its own tests, run in the
    `science` CI job.
 5. **Packaging.** It is installed with `--no-deps` next to each consumer. The container build gets it as a named build context
-   (`docker build --build-context features=libs/features backend`), so the image's build context stays `backend/`.
+   (`docker build --build-context features=app/features backend`), so the image's build context stays `backend/`.
 
 ## What this does not do
 

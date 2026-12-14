@@ -2,7 +2,7 @@
 # Apt Referral Platform API. SYNTHETIC DATA ONLY; this image is not approved for real patient data (docs/human-gates.md).
 #
 # Build context is backend/, plus the shared feature library (INT-4) as a named context:
-#   docker build --build-context features=libs/features -t homereach-api backend
+#   docker build --build-context features=app/features -t homereach-api backend
 # The base image is pinned by digest. Dependabot (docker ecosystem) proposes new digests; CI smoke-tests every one.
 
 ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
