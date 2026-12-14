@@ -2,7 +2,7 @@
 
 Status: **vendors selected; no agreement and no account.** Hosting and identity are the owner's working choice
 (`owner-decisions.md`). Microsoft offers a HIPAA business associate agreement for in-scope Azure services and for Entra ID.
-**None is signed, and no subscription or tenant exists** (H0.3, H2.1 Open). Protected health information must not be sent to any
+**None is signed, and no subscription or tenant exists** (H2.1 Open). H0.3 is complete for the incident response owner and does not sign these agreements. Protected health information must not be sent to any
 service until that agreement is signed.
 
 | Service | Purpose | Data classes it would touch | Agreement in place | Region | Approved by / date |

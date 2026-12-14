@@ -11,7 +11,7 @@ not apply a plan, sign an agreement, accept a gold set, or record final acceptan
 | INT-1 | The fields the FHIR-shaped mapper already accepts are listed as candidates. | No agreement is signed and the permitted field list is empty. This list does not approve a field. |
 | INT-3 | HL7 v2 and X12 text is refused. The reply names the family and returns no fields. | No partner has supplied a message type, so no dialect is built. An unknown segment is not guessed. |
 | INT-8 | A rules extractor and a fictional gold set produce a report. The report says it is not accepted. | No person has accepted the accuracy. No OCR provider is connected. |
-| GOV-1 | The seven charter tasks are readable, and each owner is TBD. | Intended use is not approved. This list does not name an owner. |
+| GOV-1 | The seven charter tasks are readable, and Ezra Enchill, percythedragonslayer@gmail.com, owns each one. | Intended use for real patients is not approved. Care-gap measures stay draft_needs_owner. |
 | GOV-2 | EVV stays off unless a state confirmation is passed in by the caller, and this module does not pass one. Payer mix, minors, and proxy scope are unset. | Those decisions are not recorded. Retention is not lengthened. |
 | GOV-5 | Metric definitions run on synthetic facts. The baseline quarter is recorded as not captured. | The synthetic reference is not a baseline. Subgroup attributes beyond language and region are not approved. |
 | GOV-6 | Production refuses to start with score display set to display. | The FDA CDS review is not signed. This service cannot record that signature. Display stays shadow. |

@@ -1,7 +1,7 @@
 # Retention, purge and local-data rules (Appendix A #24, #36)
 
 Status: **working periods adopted; gates still open.** The periods below are the owner's working rule (`owner-decisions.md`).
-H0.2 and H0.3 stay open: a state that requires longer than six years has not been chosen, and no compliance officer has signed.
+H0.2 stays open: a state that requires longer than six years has not been chosen, and no compliance officer has signed. H0.3 is complete for the incident response owner and does not set that period.
 
 | Data | Where | Period | Owner | Code behaviour today |
 | --- | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ Built and tested, with a command line entry (`python -m homereach.retention`; dr
 
 ## Follow-ups (not done)
 
-- A state that requires longer than 2192 days, and a compliance signature (H0.2, H0.3). The working periods stand until then.
+- A state that requires longer than 2192 days, and a compliance signature (H0.2). The working periods stand until then.
 - Scheduling the job and running a first dry run in a real environment, reviewed by the privacy officer. The command exists
   (`python -m homereach.retention`, see `../runbooks/retention-purge.md`); a scheduler is the hosting platform's (H2.1).
 - Decide whether erasure of the audit chain, the disclosure log and the score display log is ever allowed. The job deliberately never does it.

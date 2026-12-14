@@ -1,8 +1,8 @@
 """The eighteen human gates (`docs/human-gates.md`).
 
 The document is the status record. This module repeats each row so the API and the staff page can read it, and so a test
-can refuse a drift between the two. Nothing here signs a gate. `is_signed` stays false while every row in the document
-is Open. A signature is a named person and a date in that document, not a request to this service.
+can refuse a drift between the two. A signature is a named person and a date in that document, not a request to this service.
+H0.1 and H0.3 are the signed rows.
 """
 
 from __future__ import annotations
@@ -24,9 +24,10 @@ GATES: tuple[Gate, ...] = (
     Gate(
         "H0.1", "Decision charter, intended use, decision owners", "0",
         "Process/product lead + clinical lead",
-        "The charter template lists each task, the only action a prediction may trigger, and the booking-outcome label. "
-        "Care-gap measures stay draft_needs_owner.",
-        "Owners are unassigned. This list does not name an owner and does not approve an intended use.",
+        "The charter names Ezra Enchill, percythedragonslayer@gmail.com, on every task. Care-gap measures stay "
+        "draft_needs_owner.",
+        "This signature names the charter owner. It does not approve an intended use for real patients or adopt a licensed "
+        "care-gap measure.",
     ),
     Gate(
         "H0.2", "Payer mix, EVV applicability, minors/proxy scope", "0", "Compliance/legal",
@@ -37,8 +38,10 @@ GATES: tuple[Gate, ...] = (
     Gate(
         "H0.3", "Source partner selected; data permissions and BAAs", "0", "Data steward + privacy/security",
         "The subprocessor register names Azure East US and Microsoft Entra ID. Working retention periods apply when the "
-        "setting is unset.",
-        "No agreement is signed, no account exists, and the privacy-officer role holder is not named.",
+        "setting is unset. On 2026-10-28 Ezra Enchill, percythedragonslayer@gmail.com, was recorded as the incident "
+        "response owner.",
+        "This signature records the incident response owner. It does not sign an agreement, create an account, select a "
+        "source partner, or name a privacy officer.",
     ),
     Gate(
         "H0.4", "One quarter of baseline metrics captured", "0", "Operations + applied scientist",
@@ -128,23 +131,37 @@ GATES: tuple[Gate, ...] = (
 
 BY_ID: dict[str, Gate] = {g.id: g for g in GATES}
 
+# The Status column in docs/human-gates.md. A signature is a name and a date, nothing else.
+SIGNED: dict[str, tuple[str, str]] = {
+    "H0.1": ("Ezra Enchill", "2026-10-28"),
+    "H0.3": ("Ezra Enchill", "2026-10-28"),
+}
+
 
 def is_signed(gate_id: str) -> bool:
-    """False for every known gate. The document's Status column is the only record of a signature."""
+    """True only when the document names an approver and a date for that gate."""
     if gate_id not in BY_ID:
         raise KeyError(gate_id)
-    return False
+    return gate_id in SIGNED
+
+
+def status_label(gate_id: str) -> str:
+    signed = SIGNED.get(gate_id)
+    if signed is None:
+        return "open"
+    name, day = signed
+    return f"Complete, {name}, {day}"
 
 
 def view() -> dict:
-    """What staff read. `signed_count` is 0 because `is_signed` is false for every row."""
+    """What staff read. Two rows are signed. The other sixteen stay open."""
     gates = [
         {
             "id": g.id,
             "title": g.title,
             "phase": g.phase,
             "accountable_role": g.accountable_role,
-            "status": "open",
+            "status": status_label(g.id),
             "code_ready": g.code_ready,
             "held": g.held,
         }

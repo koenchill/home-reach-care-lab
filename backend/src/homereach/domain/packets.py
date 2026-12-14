@@ -36,8 +36,9 @@ PACKETS: tuple[Packet, ...] = (
         "Privacy/security",
         "Name the incident owner and a real privacy officer. Write those names in the status record with a date. "
         "priv-1 and tadm-1 are synthetic subject ids, not those people.",
-        "The federal breach clocks are written. The synthetic subjects are priv-1 and tadm-1.",
-        "The incident owner is unnamed. A privacy officer has not reviewed the clocks. This list does not name a person.",
+        "The federal breach clocks are written. The synthetic subjects are priv-1 and tadm-1. On 2026-10-28 "
+        "Ezra Enchill, percythedragonslayer@gmail.com, was recorded as the incident response owner.",
+        "The privacy officer is not named and has not reviewed the clocks. This list does not name that officer.",
     ),
     Packet(
         3,
@@ -45,8 +46,10 @@ PACKETS: tuple[Packet, ...] = (
         "Process/product lead + clinical lead",
         "Fill the decision charter with an owner for each task, including care-gap measures and monitoring thresholds, "
         "and record the intended use.",
-        "The charter template lists each task and the only action a prediction may trigger.",
-        "Owners stay TBD. Care-gap measures stay draft_needs_owner. This list does not approve an intended use.",
+        "The charter names Ezra Enchill, percythedragonslayer@gmail.com, on every task, and records the only action a "
+        "prediction may trigger.",
+        "Care-gap measures stay draft_needs_owner. This list does not approve an intended use for real patients. "
+        "Monitoring thresholds stay unsigned.",
     ),
     Packet(
         4,
