@@ -15,7 +15,7 @@ from homereach.api.settings import Settings
 from homereach.persistence import schema_version as sv
 
 from .apihelp import Env
-from .keyfiles import shared_key_dir
+from .keyfiles import EPOCH_SEEN_FILE, shared_key_dir
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
@@ -103,7 +103,7 @@ def prod_settings() -> Settings:
                     key_source="files", keys_dir=shared_key_dir(),
                     identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
                     oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}',
-                    epoch_seen_file="/tmp/homereach-epoch-seen")
+                    epoch_seen_file=EPOCH_SEEN_FILE)
 
 
 def test_production_refuses_to_start_when_schema_is_not_at_head():
