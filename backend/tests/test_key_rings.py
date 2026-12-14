@@ -13,7 +13,7 @@ from homereach.api.settings import KEY_ENV_VARS, Settings
 from homereach.security import keyring as kr
 from homereach.security.keyring import KeyRing, KeyringError, as_ring
 
-from .keyfiles import key_text, make_key_dir, manifest
+from .keyfiles import EPOCH_SEEN_FILE, key_text, make_key_dir, manifest
 
 K1, K2, K3 = b"1" * 32, b"2" * 32, b"3" * 32
 
@@ -227,7 +227,7 @@ def prod(tmp_path: Path, **changes) -> Settings:
     base = dict(env="production", database_url="postgresql+psycopg://svc@db.internal/homereach", allowed_origins=(),
                 identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
                 oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map=ROLE_MAP,
-                key_source="files", keys_dir=str(tmp_path), epoch_seen_file="/tmp/homereach-epoch-seen")
+                key_source="files", keys_dir=str(tmp_path), epoch_seen_file=EPOCH_SEEN_FILE)
     return Settings(**{**base, **changes})
 
 

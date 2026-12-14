@@ -9,7 +9,7 @@ import pytest
 
 from homereach.api.settings import Settings
 
-from .keyfiles import shared_key_dir
+from .keyfiles import EPOCH_SEEN_FILE, shared_key_dir
 
 BACKEND = Path(__file__).resolve().parents[1]
 DOC = BACKEND.parent / "docs" / "configuration.md"
@@ -26,7 +26,7 @@ def prod(**changes) -> Settings:
         "key_source": "files", "keys_dir": shared_key_dir(),
         "identity": "oidc", "oidc_issuer": "https://idp.example.org", "oidc_audience": "homereach-api",
         "oidc_jwks_url": "https://idp.example.org/jwks.json", "oidc_role_map": ROLE_MAP,
-        "epoch_seen_file": "/tmp/homereach-epoch-seen",
+        "epoch_seen_file": EPOCH_SEEN_FILE,
     }
     return Settings(**{**base, **changes})
 
