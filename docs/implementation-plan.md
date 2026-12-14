@@ -16,7 +16,7 @@ Legend: **[code]** delivered by this repository, **[human]** needs an accountabl
 - Exit: approved intended use, data permissions, one quarter of baseline metrics. [human]
 
 ## Phase 1 - Synthetic prototype closeout
-- Label redefinition, generator disclosure, calibration slope/intercept + reliability bins, Brier skill, decision curve, operating point. [code: `science/`]
+- Label redefinition, generator disclosure, calibration slope/intercept + reliability bins, Brier skill, decision curve, operating point. [code: `app/science/`]
 - Selection rule resolved: select on average precision at support capacity; Brier reported as secondary (ADR-0002). [code]
 - API: idempotency retention, original-result replay, owner-only reset, 429 + Retry-After, pilot-only prediction flag, upload/raw-note blocking, synthetic banner. [code: `backend/`]
 - Copy correction (no wallet/blockchain), graphic/flow corrections reflected in `docs/architecture.md`. [code]

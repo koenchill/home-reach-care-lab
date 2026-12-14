@@ -23,7 +23,7 @@ Status values:
 | EHR -> Adapter -> Outbox | 3 | `integration.ports`, `mapping`, `ingest`, `fakes` | Done | FHIR-shaped adapter and a fake source are tested into the outbox. A live source is H3.1. HL7 v2 and X12 stay gap 20 until a partner supplies message types (INT-3) |
 | Worker -> EHR, Worker -> Store | 4 | `integration.jobs`, `integration.evidence` | Done | Fake scheduler writeback is tested. The worker appends versioned hashed evidence in this database and that evidence is published to the analytical store. Real scheduler write access is H4.2 |
 | DB -> CDC -> Warehouse, Store -> Warehouse | 2/5 | `integration.cdc`, `analytical_fact` | Done | Change feed and analytical store are tested on synthetic data, with a lag metric. Science reads that export, not the scheduling tables. A hosted warehouse and a real source are H2.1 and H3.1 |
-| Warehouse -> Science -> Evaluation -> Registry | 5 | `science/`, `docs/evaluation/` | Done | Synthetic only; independent approval is H5.1 |
+| Warehouse -> Science -> Evaluation -> Registry | 5 | `app/science/`, `docs/evaluation/` | Done | Synthetic only; independent approval is H5.1 |
 | Registry -> Scoring, API <-> Scoring | 5-6 | `homereach.scoring`, `api.scoring_routes`, ADR-0003 | Done | Shadow by default. The synthetic model cannot pass rollout gates, and display mode stays off until H5.1 |
 | API/Worker -> Telemetry | 2 | `homereach.audit`, `homereach.observability` | Done | |
 
@@ -44,7 +44,7 @@ Status values:
 | 11 | Offline clinician view | 4 | `domain.offline`, `frontend/src/offline`, `#/visits` | Done | Session-only. The clinician loads visits under a lease and queues check-in, check-out and a short note in memory. A reload drops unsent events. A store that survives a reload is not built (H4.1) |
 | 12 | Expiry handling, DST | 2/4 | `domain.readiness`, `domain.scheduling`, `domain.timeutil` | Done | |
 | 13 | Outreach consent/quiet hours | 4 | `domain.outreach` | Done | |
-| 14 | Analytical store, shared features | 2/5 | `libs/features`, `integration.cdc`, `science.warehouse` | Done | Shared feature library, parity test, change feed, analytical store and `homereach_cdc_lag_seconds` (ADR-0006). Misses and contacts are counted from exported facts. A hosted warehouse and a real source are H2.1 and H3.1 |
+| 14 | Analytical store, shared features | 2/5 | `app/features`, `integration.cdc`, `science.warehouse` | Done | Shared feature library, parity test, change feed, analytical store and `homereach_cdc_lag_seconds` (ADR-0006). Misses and contacts are counted from exported facts. A hosted warehouse and a real source are H2.1 and H3.1 |
 | 15 | Calibration slope, decision curve, operating point | 1/5 | `science.metrics` | Done | |
 | 16 | Generator disclosure | 1 | `science.generate`, model card | Done | |
 | 17 | Repeat patients, proxies, feedback loops | 5 | `science.splits`, `science.modelcard` | Done | Readiness fails when a patient id repeats across cohorts. A row with support before the label is named and kept out of a clean set. Suspected proxies stay pending review. A real-data review is still H0.5 |

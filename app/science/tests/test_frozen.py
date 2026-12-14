@@ -10,7 +10,7 @@ from homereach_science.generate import generate
 from homereach_science.registry import verify_artifact
 
 SCIENCE = Path(__file__).resolve().parents[1]
-ROOT = SCIENCE.parent
+ROOT = SCIENCE.parents[1]
 ART = SCIENCE / "artifacts"
 
 

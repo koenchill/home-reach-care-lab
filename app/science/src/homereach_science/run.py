@@ -18,7 +18,7 @@ from .modelcard import render
 from .registry import build_artifact, canonical, verify_artifact
 
 SCIENCE = Path(__file__).resolve().parents[2]
-ROOT = SCIENCE.parent
+ROOT = SCIENCE.parents[1]
 
 
 def _write(path: Path, text: str) -> None:

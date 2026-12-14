@@ -29,7 +29,7 @@ def env():
 NY = ZoneInfo("America/New_York")
 CUTOFF = datetime(2026, 10, 1, 15, tzinfo=NY)
 START = datetime(2026, 10, 3, 9, tzinfo=NY)
-# The same facts are counted in science/tests/test_warehouse.py. A miss or a contact at the cutoff is not included.
+# The same facts are counted in app/science/tests/test_warehouse.py. A miss or a contact at the cutoff is not included.
 FACTS = [
     {"patient_ref": "pt-1", "command": "mark_no_show", "occurred_at": "2026-09-01T15:00:00+00:00", "origin": "state"},
     {"patient_ref": "pt-1", "command": "cancel_patient", "occurred_at": "2026-09-02T15:00:00+00:00", "origin": "state"},
