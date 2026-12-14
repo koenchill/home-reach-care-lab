@@ -16,8 +16,8 @@ a production healthcare system or a certified medical device.
 | Path | Purpose |
 | --- | --- |
 | `backend/` | Python domain core, versioned FastAPI, authorization matrix, integration, scoring (`homereach` package) |
-| `science/` | Synthetic data generator, baseline experiment, evaluation report, model card, registry artifact export |
-| `libs/features/` | The one definition of the model's input features, imported by both `science` and `backend` (see [ADR-0006](docs/adr/0006-shared-feature-library.md)) |
+| `app/science/` | Synthetic data generator, baseline experiment, evaluation report, model card, registry artifact export |
+| `app/features/` | The one definition of the model's input features, imported by both `science` and `backend` (see [ADR-0006](docs/adr/0006-shared-feature-library.md)) |
 | `frontend/` | React + TypeScript coordination workspace (generated from the OpenAPI contract) |
 | `docs/` | Implementation plan, traceability, [roadmap to production](docs/roadmap.md), governance, runbooks, ADRs |
 | `.github/workflows/` | CI: backend, science, frontend, security checks |
@@ -61,7 +61,7 @@ flowchart TD
 ```
 
 This is the design, not a description of what is running. The nodes are built and tested against synthetic data and fake
-external systems. The analytical store is the `analytical_fact` table, filled from the change feed; `science/` reads that export
+external systems. The analytical store is the `analytical_fact` table, filled from the change feed; `app/science/` reads that export
 and still generates the frozen training set itself. A hosted warehouse is not deployed. The real identity provider, EHR/referral
 source, remote evidence store and hosting are placeholders pending human gates. Status per node is in
 [docs/traceability.md](docs/traceability.md).
@@ -229,13 +229,13 @@ update the other document.
 # backend
 cd backend
 python -m venv .venv ; .\.venv\Scripts\Activate.ps1
-pip install -e ../libs/features -e ".[dev]"
+pip install -e ../app/features -e ".[dev]"
 pytest
 uvicorn homereach.api.app:create_app --factory --reload
 
 # science (reproduce the baseline experiment and registry artifact)
-cd ../science
-pip install -e ../libs/features -e ".[dev]"
+cd ../app/science
+pip install -e ../features -e ".[dev]"
 pytest
 python -m homereach_science.run --out artifacts
 

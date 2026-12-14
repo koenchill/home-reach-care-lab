@@ -15,7 +15,7 @@ from homereach.security import keyring as kr
 from .apihelp import NOW
 from .keyfiles import issuer_dir, make_key_dir
 
-REG = Path(__file__).resolve().parents[2] / "science" / "artifacts" / "registry"
+REG = Path(__file__).resolve().parents[2] / "app" / "science" / "artifacts" / "registry"
 APPROVAL = {"status": "approved", "approved_by": "reviewer-1", "approved_at": "2026-10-01T00:00:00+00:00"}
 
 

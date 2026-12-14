@@ -168,7 +168,7 @@ def test_artifact_signature_is_checked_with_the_key_named_in_the_artifact():
     import json
     from pathlib import Path
 
-    art = json.loads((Path(__file__).resolve().parents[2] / "science/artifacts/registry/booking_model.json").read_text(encoding="utf-8"))
+    art = json.loads((Path(__file__).resolve().parents[2] / "app/science/artifacts/registry/booking_model.json").read_text(encoding="utf-8"))
     assert art["signature"]["key_id"] == ART.DEV_KEY_ID
     ART.verify(art, ART.DEV_SIGNING_KEY)  # single key: unchanged behaviour
     ART.verify(art, KeyRing("artifact", [(ART.DEV_KEY_ID, ART.DEV_SIGNING_KEY), ("other", K1)], "other"))  # named, verify-only

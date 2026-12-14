@@ -124,7 +124,7 @@ class Settings:
     audit_full_pass: str = field(default_factory=lambda: os.environ.get("HOMEREACH_AUDIT_FULL_PASS", "scrape"))
     audit_full_pass_max_age_hours: int = field(default_factory=lambda: _env_int("HOMEREACH_AUDIT_FULL_PASS_MAX_AGE_HOURS", 12))
     evaluation_report: str = field(default_factory=lambda: os.environ.get("HOMEREACH_EVALUATION_REPORT", "docs/evaluation/report.json"))
-    registry_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_REGISTRY_DIR", "science/artifacts/registry"))
+    registry_dir: str = field(default_factory=lambda: os.environ.get("HOMEREACH_REGISTRY_DIR", "app/science/artifacts/registry"))
     enable_pilot_prediction: bool = field(default_factory=lambda: os.environ.get("HOMEREACH_ENABLE_PILOT_PREDICTION", "0") == "1")
     # shadow: scores are computed and stored but never shown; display: eligible roles may view (still subject to holdout/validity)
     score_display_mode: str = field(default_factory=lambda: os.environ.get("HOMEREACH_SCORE_DISPLAY_MODE", "shadow"))

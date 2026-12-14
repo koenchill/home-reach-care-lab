@@ -18,7 +18,7 @@ Include the affected path or endpoint, the steps to reproduce on synthetic data,
 
 - Authorization, tenant isolation (row-level security), audit-chain, idempotency and job-claim logic in `backend/`.
 - The request guards (body limits, forbidden identifier keys, origin checks).
-- Supply-chain issues in the locked dependencies (`backend/requirements.lock`, `science/requirements.lock`, `frontend/package-lock.json`).
+- Supply-chain issues in the locked dependencies (`backend/requirements.lock`, `app/science/requirements.lock`, `frontend/package-lock.json`).
 
 ## What is out of scope
 

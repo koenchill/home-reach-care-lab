@@ -79,7 +79,7 @@ function Cleanup {
 try {
     Cleanup
     Write-Host "== build"
-    Dk build --build-context "features=$(Join-Path $root 'libs/features')" -t $Image (Join-Path $root "backend")
+    Dk build --build-context "features=$(Join-Path $root 'app/features')" -t $Image (Join-Path $root "backend")
 
     Write-Host "== image contents"
     $uid = (Quiet { docker run --rm --entrypoint id $Image -u }).Trim()
