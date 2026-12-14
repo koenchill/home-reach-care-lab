@@ -28,7 +28,7 @@ from homereach.scoring.artifact import (
 )
 
 from .apihelp import JOB_KEY, NOW, TENANT, Env
-from .keyfiles import make_key_dir
+from .keyfiles import EPOCH_SEEN_FILE, make_key_dir
 
 REG = str(Path(__file__).resolve().parents[2] / "science" / "artifacts" / "registry")
 PRED = "/internal/v1/predictions"
@@ -113,7 +113,7 @@ def _production_settings(keys: Path, registry: str) -> Settings:
                     key_source="files", keys_dir=str(keys), enable_pilot_prediction=True, registry_dir=registry,
                     identity="oidc", oidc_issuer="https://idp.example.org", oidc_audience="homereach-api",
                     oidc_jwks_url="https://idp.example.org/jwks.json", oidc_role_map='{"coordinators": "coordinator"}',
-                    epoch_seen_file="/tmp/homereach-epoch-seen")
+                    epoch_seen_file=EPOCH_SEEN_FILE)
 
 
 def test_production_app_refuses_to_start_with_demo_model(tmp_path):
