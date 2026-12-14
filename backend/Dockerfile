@@ -32,6 +32,10 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONFAULTHANDLER=1
+# The digest-pinned base can lag Debian security fixes (the Trivy gate in CI fails on fixed HIGH findings), so apply them at build time.
+RUN apt-get update \
+ && apt-get -y --no-install-recommends upgrade \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 homereach \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin homereach
 COPY --from=build /opt/venv /opt/venv
