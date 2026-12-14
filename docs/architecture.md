@@ -29,11 +29,12 @@ flowchart TD
 
 ## AWS deployment and AI application (target mapping, not provisioned)
 
-How the logical nodes above would land on AWS, using the services named in [ADR-0001](adr/0001-stack-and-boundaries.md).
+How the logical nodes above would land on AWS, laid out to the [AWS Well-Architected Framework](https://aws.amazon.com/architecture/well-architected/)
+and using the services named in [ADR-0001](adr/0001-stack-and-boundaries.md) plus the standard landing-zone controls around them.
 **Documentation only: no AWS environment exists, no BAA is signed, and no real patient data may ever enter it.** Dashed grey boxes are
 external parties or decisions that are still open ([human gates](human-gates.md)). The README carries a copy of both diagrams.
 
-### 1. AWS infrastructure
+### 1. AWS infrastructure (multi-account, multi-AZ, tiered subnets)
 
 ```mermaid
 flowchart TB
@@ -42,26 +43,47 @@ flowchart TB
     EHR["Approved EHR or referral source<br/>H0.3: not approved"]
     LLM["OCR or LLM provider<br/>INT-8: none chosen"]
 
-    subgraph AWS["AWS account (one region)"]
-        Edge["CloudFront and AWS WAF<br/>TLS, rate rules"]
-        Static["S3: frontend build<br/>(React workspace)"]
-        ALB["Application Load Balancer"]
+    subgraph ORG["AWS Organizations: one account per concern, guardrails by SCP"]
+        direction TB
 
-        subgraph VPC["Private VPC subnets"]
-            API["ECS Fargate: domain API<br/>authz, readiness rules, scoring"]
-            DB[("RDS PostgreSQL<br/>Multi-AZ, tenant scope, outbox")]
-            Queue["SQS queue and DLQ<br/>durable jobs"]
-            Worker["ECS Fargate: workers<br/>reconciliation and actions"]
+        subgraph SEC["Security and log-archive accounts"]
+            Trail["CloudTrail and AWS Config<br/>organization-wide, immutable S3"]
+            Guard["GuardDuty and Security Hub"]
+            SIEM["SIEM"]
         end
 
-        subgraph Stores["Versioned storage, encrypted with KMS"]
-            Evidence["S3: evidence storage"]
-            Analytics[("Analytical store<br/>change feed export")]
-            Registry["S3: model registry<br/>signed artifacts"]
-        end
+        subgraph PROD["Production workload account: one region, 2 or more AZs"]
+            direction TB
+            Edge["Route 53, CloudFront,<br/>AWS WAF and Shield, ACM TLS"]
+            Static["S3: frontend build<br/>origin access control"]
 
-        Secrets["Secrets Manager and KMS<br/>key rings, signing keys"]
-        Obs["CloudWatch redacted logs<br/>audit trail to SIEM"]
+            subgraph VPC["VPC: three subnet tiers across AZs"]
+                direction TB
+                subgraph PUB["Public subnets"]
+                    ALB["Application Load Balancer<br/>HTTPS only"]
+                    NAT["NAT gateways<br/>egress to approved sources only"]
+                end
+                subgraph APP["Private application subnets"]
+                    API["ECS Fargate: domain API<br/>auto scaling, least-privilege task role"]
+                    Worker["ECS Fargate: workers<br/>auto scaling, least-privilege task role"]
+                end
+                subgraph DATA["Isolated data subnets: no internet route"]
+                    DB[("RDS PostgreSQL<br/>Multi-AZ, encrypted, point-in-time recovery")]
+                end
+                VPCE["VPC endpoints<br/>S3, ECR, SQS, KMS, Secrets Manager, Logs"]
+            end
+
+            subgraph REG["Regional managed services"]
+                Queue["SQS queue and DLQ"]
+                Evidence["S3: evidence storage"]
+                Analytics[("S3: analytical store<br/>change feed export")]
+                Registry["S3: model registry<br/>signed artifacts"]
+                ECR["ECR: scanned images<br/>pinned by digest"]
+                Secrets["Secrets Manager and KMS<br/>customer-managed keys"]
+                Logs["CloudWatch<br/>redacted logs, alarms on SLIs"]
+                Backup["AWS Backup<br/>encrypted, cross-region copy"]
+            end
+        end
     end
 
     Staff --> Edge
@@ -76,33 +98,52 @@ flowchart TB
     Queue --> Worker
     Worker --> DB
     Worker --> Evidence
-    Worker <-.->|scoped adapter| EHR
-    Worker -.->|optional, gated| LLM
+    Worker --> NAT
+    NAT <-.->|scoped adapter| EHR
+    NAT -.->|optional, gated| LLM
 
     DB --> Analytics
     Evidence --> Analytics
     Registry --> API
+    ECR -.-> APP
+    APP -.->|AWS APIs stay on the AWS network| VPCE
+    Secrets -.-> APP
+    DB -.-> Backup
 
-    Secrets -.-> API
-    Secrets -.-> Worker
-    API --> Obs
-    Worker --> Obs
+    APP --> Logs
+    Logs --> SIEM
+    PROD -.->|audit and config events| Trail
+    Trail --> Guard
 
     classDef external stroke-dasharray: 5 5,fill:#f4f4f4,stroke:#777,color:#333
     classDef compute fill:#fff3e0,stroke:#e08a00,color:#222
     classDef data fill:#e3f2fd,stroke:#1e6fb8,color:#222
+    classDef net fill:#fce4ec,stroke:#c2185b,color:#222
     classDef sec fill:#e8f5e9,stroke:#2e7d32,color:#222
     class IdP,EHR,LLM external
-    class API,Worker,Queue,Edge,ALB compute
-    class DB,Analytics,Evidence,Registry,Static data
-    class Secrets,Obs sec
+    class API,Worker,Queue,ECR compute
+    class DB,Analytics,Evidence,Registry,Static,Backup data
+    class Edge,ALB,NAT,VPCE net
+    class Secrets,Logs,Trail,Guard,SIEM sec
 ```
 
-- **Request path:** staff sign in with the identity provider, then reach the API through CloudFront, WAF and the load balancer. The API
-  and workers sit in private subnets and the database accepts connections only from them.
+- **Request path:** staff sign in with the identity provider, then reach the API through CloudFront, WAF and the load balancer. Only the
+  load balancer and NAT gateways sit in public subnets. The API and workers are in private subnets and the database is in isolated subnets
+  that accept connections only from the application tier.
 - **Work path:** a domain write and its outbox row commit in one PostgreSQL transaction. Jobs fan out through SQS (with a dead-letter
-  queue) to workers, which call the source system through the scoped adapter and store versioned evidence in S3.
-- **Security path:** KMS and Secrets Manager hold the key rings. Logs and audit events are redacted before they leave the services.
+  queue) to workers, which call the source system through the scoped adapter and store versioned evidence in S3. Calls to AWS services
+  go through VPC endpoints, so that traffic does not cross the internet.
+- **Security path:** KMS and Secrets Manager hold the key rings. Logs and audit events are redacted before they leave the services, then
+  flow to a separate security account that the workload account cannot modify.
+
+| Well-Architected pillar | Practice shown above |
+| --- | --- |
+| Security | Separate accounts with SCP guardrails; WAF and Shield at the edge; TLS everywhere; three subnet tiers with no internet route to data; VPC endpoints; customer-managed KMS keys; Secrets Manager; least-privilege task roles; org-wide CloudTrail, Config and GuardDuty; S3 public access blocked |
+| Reliability | Two or more AZs; RDS Multi-AZ with point-in-time recovery; auto-scaled stateless tasks; SQS with a DLQ; AWS Backup with a cross-region copy (see the [restore runbook](runbooks)) |
+| Operational excellence | Everything defined as code before it is applied; scanned, digest-pinned images from ECR; CI gates on lockfiles, vulnerabilities and the API contract; alarms on the SLIs in `homereach.observability.slo` |
+| Performance efficiency | CloudFront in front of static assets; Fargate sized per task and scaled on load; the open-loop harness in `scripts/load_test.py` sets the targets |
+| Cost optimization | VPC endpoints cut NAT data charges; S3 lifecycle rules on evidence and logs; right-size tasks from load-test results; one region until a recovery objective says otherwise |
+| Sustainability | Managed, shared services over self-run servers; scale to the observed load rather than the peak |
 
 ### 2. AI application lifecycle
 
