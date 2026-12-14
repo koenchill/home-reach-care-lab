@@ -5,7 +5,7 @@
 #   docker build --build-context features=libs/features -t homereach-api backend
 # The base image is pinned by digest. Dependabot (docker ecosystem) proposes new digests; CI smoke-tests every one.
 
-ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
+ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # ---- build: hashed runtime dependencies and the package, in a virtualenv we copy across ----------------------------
 FROM ${PYTHON_IMAGE} AS build
@@ -32,6 +32,10 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONFAULTHANDLER=1
+# The digest-pinned base can lag Debian security fixes (the Trivy gate in CI fails on fixed HIGH findings), so apply them at build time.
+RUN apt-get update \
+ && apt-get -y --no-install-recommends upgrade \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 homereach \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin homereach
 COPY --from=build /opt/venv /opt/venv

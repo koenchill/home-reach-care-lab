@@ -9,6 +9,9 @@ from pathlib import Path
 
 from homereach.security.keyring import PURPOSES, add_key, add_public_key
 
+# Production settings need an absolute path in an existing directory; "/tmp/..." is neither on Windows.
+EPOCH_SEEN_FILE = str(Path(tempfile.gettempdir()) / "homereach-epoch-seen")
+
 
 def issuer_dir(root: Path) -> Path:
     """Where the claim issuer's private key lives for a production-shaped key directory (never inside `root`)."""
