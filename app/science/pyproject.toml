@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Synthetic, reproducible baseline experiment, evaluation report, model card and signed registry artifact for Apt Referral Platform."
 requires-python = ">=3.12"
 # Exact pins: the frozen dataset digest and artifact digest must reproduce bit-for-bit across machines.
-dependencies = ["numpy==2.5.4", "scikit-learn==1.9.1"]
+dependencies = ["numpy==2.5.4", "scikit-learn==1.10.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "pip-audit>=2.7", "cyclonedx-bom>=4.5"]
