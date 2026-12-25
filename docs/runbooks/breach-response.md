@@ -1,7 +1,8 @@
 # Runbook: suspected exposure of protected data
 
-Status: **draft, unapproved.** The incident owner is not named (H0.3). The federal notification floors are recorded as unreviewed
-working rules in `../governance/owner-decisions.md`. A privacy officer has not reviewed them. A state or a contract can be shorter.
+Status: **draft, unapproved.** The incident response owner is Ezra Enchill, percythedragonslayer@gmail.com, recorded 2026-10-28.
+The privacy officer is not named (H0.3). The federal notification floors are recorded as unreviewed working rules in
+`../governance/owner-decisions.md`. A privacy officer has not reviewed them. A state or a contract can be shorter.
 This runbook does not decide that any event is a breach, and the service does not send these notices.
 
 ## Detect
@@ -12,7 +13,7 @@ redaction-test failures in CI, secrets scan failure in `repo-hygiene`.
 
 ## Contain (first hour)
 
-1. Name an incident lead and open a private incident record. Do not paste protected data into tickets or chat.
+1. The recorded incident response owner is Ezra Enchill (percythedragonslayer@gmail.com). Open a private incident record. Do not paste protected data into tickets or chat.
 2. Revoke the affected principal's sessions at the identity provider (H2.1). Rotate the `job` key if a machine claim may be exposed (`key-rotation.md`: for a suspected compromise, remove the old key at once).
 3. Set `enable_pilot_prediction=false` if the scoring path is implicated (see `model-rollback.md`).
 4. Preserve evidence: snapshot the audit chain and verify its hash links before any restore or cleanup.

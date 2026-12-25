@@ -7,14 +7,19 @@ Decisions the owner recorded on 2026-10-23, including the working retention, hos
 `governance/owner-decisions.md`. They do not close any row below. No agreement is signed, no account or directory exists, and no
 drill has met the restore targets.
 
+On 2026-10-28 Ezra Enchill (percythedragonslayer@gmail.com) signed H0.1 as the charter owner and H0.3 as the incident
+response owner. The H0.1 signature does not approve an intended use for real patients or adopt a licensed care-gap measure.
+The H0.3 signature does not sign a business associate agreement, create an account, select a source partner, or name a privacy
+officer. The privacy officer is not named. The other sixteen rows stay Open.
+
 The eight to start, and the person who does each one, are in `governance/first-eight.md`. Staff read that list on `#/decisions`.
 The page does not sign a row below.
 
 | ID | Gate | Phase | Accountable role | Status |
 | --- | --- | --- | --- | --- |
-| H0.1 | Decision charter, intended use, decision owners | 0 | Process/product lead + clinical lead | Open |
+| H0.1 | Decision charter, intended use, decision owners | 0 | Process/product lead + clinical lead | Complete, Ezra Enchill, 2026-10-28 |
 | H0.2 | Payer mix, EVV applicability, minors/proxy scope | 0 | Compliance/legal | Open |
-| H0.3 | Source partner selected; data permissions and BAAs | 0 | Data steward + privacy/security | Open |
+| H0.3 | Source partner selected; data permissions and BAAs | 0 | Data steward + privacy/security | Complete, Ezra Enchill, 2026-10-28 |
 | H0.4 | One quarter of baseline metrics captured | 0 | Operations + applied scientist | Open |
 | H0.5 | Subgroup attribute approval | 0 | Privacy + clinical lead | Open |
 | H0.6 | FDA CDS intended-use review (Jan 2026 guidance) | 0 / 5 / 7 | Regulatory/legal | Open |

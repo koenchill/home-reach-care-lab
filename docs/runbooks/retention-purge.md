@@ -1,7 +1,7 @@
 # Runbook: scheduled retention purge
 
 Status: **draft, unapproved. Never run in a real environment.** Owner: privacy officer (`priv-1`), with platform operations.
-The working periods apply when `HOMEREACH_RETENTION_DAYS` is unset (`../governance/owner-decisions.md`). H0.2 and H0.3 stay open.
+The working periods apply when `HOMEREACH_RETENTION_DAYS` is unset (`../governance/owner-decisions.md`). H0.2 stays open. H0.3 is complete for the incident response owner and does not set a longer retention period.
 
 ## What runs
 
@@ -56,7 +56,7 @@ fresh claim will do (a container platform's scheduled job, or a cron entry on th
 
 ## First real execution
 
-1. The working approval reference is `owner-decisions-2026-10-23`. A state that requires longer than 2192 days, or a compliance signature, still has to raise the periods first (H0.2, H0.3, GOV-3).
+1. The working approval reference is `owner-decisions-2026-10-23`. A state that requires longer than 2192 days, or a compliance signature, still has to raise the periods first (H0.2, GOV-3).
 2. Leave `HOMEREACH_RETENTION_DAYS` unset to use the working periods, or set it to the JSON object. The API also reads it, and only to check that it parses at startup.
 3. Run a dry run in staging; the privacy officer reads the counts and the `blocked` reasons and confirms holds are respected.
 4. Take a verified backup first (`backup-restore.md`). A restore must not bring purged data back without purging again.
