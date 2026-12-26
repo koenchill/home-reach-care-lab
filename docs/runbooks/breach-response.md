@@ -7,7 +7,7 @@ This runbook does not decide that any event is a breach, and the service does no
 ## Detect
 
 Signals available in this repo: audit chain verification failure, unexpected rows in `access_disclosure_log`
-(`GET /api/v1/patients/{patient_ref}/disclosures`, or the staff page `#/disclosures`), repeated `authorization_denied` or `forbidden_field` problem codes,
+(data sent out, downtime exports and emergency access; `GET /api/v1/patients/{patient_ref}/disclosures`, or the staff page `#/disclosures`), repeated `authorization_denied` or `forbidden_field` problem codes,
 redaction-test failures in CI, secrets scan failure in `repo-hygiene`.
 
 ## Contain (first hour)
@@ -19,7 +19,11 @@ redaction-test failures in CI, secrets scan failure in `repo-hygiene`.
 
 ## Assess
 
-- Use the disclosure log and audit chain to list which patients' records were read, by whom, and when.
+- **Who read what:** use the audit chain. It records every authorized and refused read and command, with the person, the time and, for a
+  single record, its id. Ordinary reads are **not** in the disclosure log, so an empty disclosure log does not show that nobody looked.
+- **What left the service, or was opened under emergency access:** use the disclosure log, by patient reference. The page and the API say
+  what it covers. An entry is written just before data is sent, so it can exist for a send that then failed. When two records of one
+  patient are linked, the entries move to the reference that is kept. The entries start with the release that began writing them.
 - Determine whether data was identifiable, encrypted, and actually acquired or viewed.
 - Record the facts and the decision with the legal reviewer. Do not conclude "no breach" without that review.
 

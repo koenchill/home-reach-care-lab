@@ -14,7 +14,7 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.persistence import access, revocation
+from homereach.persistence import access, disclosures, revocation
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
 from homereach.persistence.models import IdempotencyReceipt
@@ -79,6 +79,10 @@ class Ctx:
             if grant_id:
                 access.record_use(self.session, grant_id, self.now)
             self.app_state.metrics.break_glass_uses.inc()
+            patient = disclosures.patient_of(self.session, self.tenant, resource.kind, resource.id) if resource else None
+            if patient is not None:
+                disclosures.record(self.session, tenant_id=self.tenant, patient_ref=patient, disclosed_to=disclosures.EMERGENCY,
+                                   purpose=purpose, by=self.actor, at=self.now)
         sink.append(self.session, kind=k, actor=self.actor, tenant=self.tenant, action=action, purpose=purpose,
                     result=decision.audit["result"], correlation_id=self.correlation_id,
                     object=decision.audit.get("object"), details=details)

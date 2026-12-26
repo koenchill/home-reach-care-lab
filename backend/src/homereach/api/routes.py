@@ -17,6 +17,7 @@ from homereach.domain import offline as OFF
 from homereach.domain import readiness as RD
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import disclosures as DL
 from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence import services as svc
@@ -826,13 +827,15 @@ def get_job(job_id: str, ctx: CtxDep) -> dict:
 @router.get("/patients/{patient_ref}/disclosures")
 def disclosures(patient_ref: str, ctx: CtxDep, cursor: str | None = None,
                 limit: int = Query(LIST_PAGE_DEFAULT, ge=1, le=LIST_PAGE_MAX)) -> dict:
-    """Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is."""
+    """Oldest first. The list is only complete when `next_cursor` is null; follow it until it is. `recorded` and `not_recorded` say what
+    the log covers: an empty list does not show that nothing was disclosed."""
     ctx.authorize("disclosures.read", None, PM.PRIVACY, details={"patient_ref": patient_ref})
     mine = and_(M.AccessDisclosureLog.tenant_id == ctx.tenant, M.AccessDisclosureLog.patient_ref == patient_ref)
     rows, nxt = _keyset(ctx, select(M.AccessDisclosureLog).where(mine), (M.AccessDisclosureLog.at, M.AccessDisclosureLog.id), mine,
                         cursor, limit)
     return {"patient_ref": patient_ref, "items": [{"disclosed_to": r.disclosed_to, "purpose": r.purpose, "at": r.at.isoformat(),
-                                                    "by": r.by} for r in rows], "next_cursor": nxt}
+                                                    "by": r.by} for r in rows], "next_cursor": nxt,
+            "recorded": list(DL.RECORDED), "not_recorded": list(DL.NOT_RECORDED)}
 
 
 @router.get("/export/downtime-schedule")
@@ -844,6 +847,10 @@ def downtime_schedule(ctx: CtxDep, hours: int = Query(36, ge=1, le=72)) -> dict:
         M.Appointment.start >= ctx.now, M.Appointment.start <= end).order_by(M.Appointment.start)).scalars().all()
     rows = [{"time_local": a.start.astimezone(NY).strftime("%a %b %d %H:%M %Z"), "clinician_id": a.clinician_id,
              "referral_id": a.referral_id, "state": a.state, "appointment_id": a.id} for a in appts]
+    patients = ctx.session.execute(select(M.Referral.patient_ref).where(
+        M.Referral.tenant_id == ctx.tenant, M.Referral.id.in_({a.referral_id for a in appts}))).scalars()
+    DL.record_patients(ctx.session, patients, tenant_id=ctx.tenant, disclosed_to=DL.DOWNTIME_EXPORT, purpose=PM.OPERATIONS,
+                       by=ctx.actor, at=ctx.now)
     printable = "\n".join(f"{r['time_local']} | {r['clinician_id']} | {r['referral_id']} | {r['state']}" for r in rows)
     return {"generated_at": ctx.now.isoformat(), "timezone": "America/New_York", "rows": rows, "printable": printable,
             "fallback": "Use phone/paper check-in and cancellation; back-enter via offline sync after recovery.",
@@ -940,8 +947,12 @@ def decide_identity(review_id: str, body: IdentityDecisionIn, ctx: CtxDep) -> di
     ref = svc.get_referral(ctx.session, ctx.tenant, review.referral_id)
     ctx.authorize("identity.review", svc.referral_resource(ref), PM.TREATMENT)
     ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
-    decide_identity_review(ctx.session, review, body.decision, ctx.actor, ctx.role_for({R.COORDINATOR}), ctx.now,
-                           body.rationale, ctx.correlation_id)
+    moved = decide_identity_review(ctx.session, review, body.decision, ctx.actor, ctx.role_for({R.COORDINATOR}), ctx.now,
+                                   body.rationale, ctx.correlation_id)
+    if moved:  # a legal hold and a disclosure entry now name another patient reference; the chain says who caused that
+        ctx.app_state.audit_sink.append(
+            ctx.session, kind="decision", actor=ctx.actor, tenant=ctx.tenant, action="identity.review", purpose=PM.TREATMENT,
+            result="linked", correlation_id=ctx.correlation_id, object=f"identity_review:{review.id}", details=moved)
     return {"id": review.id, "status": review.status, "referral": referral_view(ref, ctx.now)}
 
 

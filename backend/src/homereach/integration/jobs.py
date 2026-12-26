@@ -4,15 +4,17 @@ keyed by an idempotency key, so a crash between the remote call and our commit i
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.persistence import epoch, safety
+from homereach.persistence import disclosures, epoch, safety
 from homereach.persistence import services as svc
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
@@ -26,6 +28,7 @@ from .ingest import IngestResult, ingest_batch
 from .ports import NoticePort, SchedulerPort, SourceAdapter
 
 MAX_WRITEBACK_ATTEMPTS = 5
+log = logging.getLogger("homereach.jobs")
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,7 @@ def run_writebacks(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort
             ).scalars())
         for oid in ids:
             one = WritebackReport()
+            _log_disclosure(ctx, claim.tenant_id, oid, disclosures.SCHEDULER, actor)
             try:
                 with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction per event
                     work(ctx, s, oid, actor, scheduler, one)
@@ -104,6 +108,25 @@ def run_writebacks(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort
                 one = WritebackReport(skipped=1)
             rep.add(one)
     return rep
+
+
+def _log_disclosure(ctx: JobContext, tenant_id: str, oid: str, to: str, actor: str) -> None:
+    """Commit the disclosure entry before anything is sent, so a crash after the remote call cannot leave a disclosure unrecorded. If this
+    fails, nothing is sent. An event that will not be sent, because the visit has changed since, is left out."""
+    try:
+        with tenant_session(ctx.factory, tenant_id) as s:
+            ev = s.get(OutboxEvent, oid)
+            appt = s.get(Appointment, ev.payload["appointment_id"]) if ev is not None and ev.status == "pending" else None
+            ref = s.get(Referral, appt.referral_id) if appt is not None else None
+            if ev is None or appt is None or ref is None:
+                return
+            if (ev.topic == "schedule.writeback" and appt.state != "reservation_pending") or (
+                    ev.topic == "schedule.cancel_source" and not appt.awaiting_source_release):
+                return
+            disclosures.record_once(s, f"dl-{ev.id}", tenant_id=tenant_id, patient_ref=ref.patient_ref, disclosed_to=to,
+                                    purpose=PM.TREATMENT, by=actor, at=ctx.now)
+    except IntegrityError:
+        log.info("the disclosure entry was already written by another worker")
 
 
 def _take(s: Session, *where) -> OutboxEvent | None:
@@ -257,7 +280,7 @@ def run_publish(ctx: JobContext, claim: PM.JobClaim, batch: int = 100) -> int:
 
 def run_notices(ctx: JobContext, claim: PM.JobClaim, notifier: NoticePort, batch: int = 20) -> dict[str, int]:
     """Deliver confirmation, reschedule and cancellation notices. A delivered notice is not an acknowledgement."""
-    _authorize(ctx, claim, "job.send_notice")
+    actor = _authorize(ctx, claim, "job.send_notice").subject
     with tenant_session(ctx.factory, claim.tenant_id) as s:
         ids = list(s.execute(select(OutboxEvent.id).where(
             OutboxEvent.tenant_id == claim.tenant_id, OutboxEvent.topic.in_(("schedule.notify", "schedule.cancel")),
@@ -265,6 +288,7 @@ def run_notices(ctx: JobContext, claim: PM.JobClaim, notifier: NoticePort, batch
         ).scalars())
     counts = {"delivered": 0, "failed": 0, "suppressed": 0, "skipped": 0}
     for oid in ids:
+        _log_disclosure(ctx, claim.tenant_id, oid, disclosures.NOTICE_SERVICE, actor)
         with tenant_session(ctx.factory, claim.tenant_id) as s:
             ev = s.get(OutboxEvent, oid)
             if ev is None:

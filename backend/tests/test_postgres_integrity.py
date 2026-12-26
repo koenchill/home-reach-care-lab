@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import select, text
+from sqlalchemy import event, func, select, text
 
 from homereach.integration.fakes import FakeScheduler
 from homereach.integration.jobs import run_writebacks
@@ -21,7 +21,7 @@ from homereach.persistence.audit_sink import CHAIN_LOCK_KEY
 
 from .apihelp import NOW, Env
 from .test_integration import claim, jc
-from .test_postgres import BACKEND, PG_URL, pg  # noqa: F401  (the fixture)
+from .test_postgres import BACKEND, PG_URL, _app_role, pg  # noqa: F401  (the fixture)
 
 pytestmark = pytest.mark.skipif(not PG_URL, reason="HOMEREACH_TEST_PG_URL not set")
 
@@ -29,6 +29,24 @@ pytestmark = pytest.mark.skipif(not PG_URL, reason="HOMEREACH_TEST_PG_URL not se
 def _env() -> Env:
     e = Env(url=PG_URL)
     e.init()
+    return e
+
+
+def _plain_role_env(engine) -> Env:
+    """The service connected as a role that row-level security applies to. The test's own sessions name the tenant, as the jobs do."""
+    _app_role(engine)
+    e = Env(url=f"{PG_URL}?options=-c%20role%3Dapp_rls")
+    factory = e.app.state.session_factory
+
+    def session():
+        s = factory()
+        event.listen(s, "after_begin", lambda _s, _t, conn: conn.execute(text("SELECT set_config('app.tenant_id', 't1', true)")))
+        return s
+
+    e.session = session
+    e.init()
+    with factory() as s:
+        assert s.execute(select(func.count()).select_from(M.Referral)).scalar() == 0  # hidden without a tenant, so the policy applies
     return e
 
 
@@ -174,3 +192,27 @@ def test_a_visit_cancelled_while_the_scheduler_is_answering_stays_cancelled(pg):
         assert s.get(M.Referral, "S-101").state == "ready"
     assert run_writebacks(jc(e), claim("job.writeback_schedule"), scheduler).released == 1
     assert scheduler.remote == {}  # the booking the source made while the visit was being cancelled is gone there too
+
+
+def test_disclosures_holds_and_the_purge_work_for_a_role_that_row_level_security_applies_to(pg):  # noqa: F811
+    """The CI user is a superuser, which skips row-level security, so the whole path runs as a plain role."""
+    from . import test_disclosures_and_holds as D
+
+    e = _plain_role_env(pg)
+    held, other = D._with_everything(e, "S-900"), D._with_everything(e, "S-901")
+    assert sorted(i["disclosed_to"] for i in D.log_of(e, "pt-S-900")["items"]) == ["notice delivery service", "source scheduler"]
+    assert D.hold(e, "patient", "pt-S-900").status_code == 201
+    D.close_old(e, "S-900")
+    D.close_old(e, "S-901")
+    rep = D.purge(e, D.ALL, dry_run=False, now=NOW + timedelta(days=400))
+    assert rep.counts["closed_referral"] == 1 and rep.blocked["legal_hold"] == 4  # the referral, two events and one receipt
+    kept = D._left(e, {held})
+    assert kept["outbox_event"] == 2 and kept["idempotency_receipt"] == 1 and kept["appointment"] == 1
+    assert D._left(e, {other, "S-901"}) == {"access_disclosure_log": 2}
+
+
+def test_a_hold_follows_a_linked_patient_for_a_role_that_row_level_security_applies_to(pg):  # noqa: F811
+    from . import test_disclosures_and_holds as D
+
+    e = _plain_role_env(pg)
+    D.test_a_legal_hold_and_the_disclosure_log_follow_a_linked_patient(e)

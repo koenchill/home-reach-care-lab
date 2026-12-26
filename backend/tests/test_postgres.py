@@ -46,6 +46,7 @@ def _app_role(engine) -> None:
             "THEN CREATE ROLE app_rls NOLOGIN; END IF; END $$")
         c.exec_driver_sql("GRANT USAGE ON SCHEMA public TO app_rls")
         c.exec_driver_sql("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_rls")
+        c.exec_driver_sql("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_rls")
 
 
 def test_booking_flow_works_on_postgres(pg):

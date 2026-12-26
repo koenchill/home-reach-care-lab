@@ -785,7 +785,8 @@ export interface paths {
         };
         /**
          * Disclosures
-         * @description Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is.
+         * @description Oldest first. The list is only complete when `next_cursor` is null; follow it until it is. `recorded` and `not_recorded` say what
+         *     the log covers: an empty list does not show that nothing was disclosed.
          */
         get: operations["disclosures_api_v1_patients__patient_ref__disclosures_get"];
         put?: never;

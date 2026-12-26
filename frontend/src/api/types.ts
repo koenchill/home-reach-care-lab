@@ -71,6 +71,9 @@ export interface DisclosurePage {
   patient_ref: string;
   items: DisclosureItem[];
   next_cursor: string | null;
+  /** What the log covers and what it does not. */
+  recorded: string[];
+  not_recorded: string[];
 }
 
 export interface QueueItem {

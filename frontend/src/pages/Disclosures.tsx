@@ -17,8 +17,8 @@ interface More {
 }
 
 /** One patient's disclosure log. The page cannot know the caller's role from an opaque token, so it shows what the API returns
- *  and the API's refusal. There is no directory: the reference is one the service already uses. The accounting is complete only
- *  when `next_cursor` is null. */
+ *  and the API's refusal. There is no directory: the reference is one the service already uses. The list is complete only when
+ *  `next_cursor` is null, and the page always says what the log covers, because an empty list proves nothing by itself. */
 export function Disclosures() {
   const { client } = useSession();
   const online = useOnline();
@@ -112,6 +112,18 @@ export function Disclosures() {
               </button>
             </p>
           )}
+          <h2>{t("disc.recorded")}</h2>
+          <ul>
+            {first.recorded.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <h2>{t("disc.notRecorded")}</h2>
+          <ul>
+            {first.not_recorded.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </>
       )}
     </section>

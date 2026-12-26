@@ -5,9 +5,9 @@ H0.2 and H0.3 stay open: a state that requires longer than six years has not bee
 
 | Data | Where | Period | Owner | Code behaviour today |
 | --- | --- | --- | --- | --- |
-| Referral and scheduling records | database | 2192 days after close | compliance | Row-level security per tenant. Closed referrals (with their appointments, verifications, scores, state history, source events) are purged only by the retention job (class `closed_referral`) |
+| Referral and scheduling records | database | 2192 days after close | compliance | Row-level security per tenant. Closed and completed referrals, with everything listed under *Closed referral purge* below, are purged only by the retention job (class `closed_referral`) |
 | Audit chain | `audit_event` | at least 2192 days, kept in practice | privacy/security | Hash-chained; never edited or deleted by the app |
-| Access/disclosure log | `access_disclosure_log` | at least 2192 days, kept in practice | privacy | Viewable per patient on `#/disclosures`. The accounting is complete only when `next_cursor` is null. There is no patient directory. Append-only; workspace reset keeps it. Covers the six-year accounting in 45 CFR 164.528 |
+| Access/disclosure log | `access_disclosure_log` | at least 2192 days, kept in practice | privacy | Written for each booking, cancellation and notice sent out (just before it is sent), each patient on a downtime export, and each record opened under emergency access. Viewable per patient on `#/disclosures`, which also lists what the log leaves out. The list is complete only when `next_cursor` is null. There is no patient directory. Entries are never deleted, and workspace reset keeps them; an identity link moves them to the reference that is kept. Kept long enough for the six-year accounting in 45 CFR 164.528; whether these events are the right ones for it is **not reviewed** by a privacy officer (H0.3) |
 | Idempotency receipts | database | 30 days after the receipt expires | platform | Keyed; replay returns the stored result. Purgeable by the retention job (class `idempotency_receipt`) |
 | Score instances, display log | database | instances with the referral; display log at least 2192 days | applied scientist | Immutable; invalidated, not deleted. Score instances go only with their closed referral; the display log is never purged by the job |
 | Experiment assignments and interventions | database | not set; ethics decision (H6.1) | statistician | Append-only. A referral with any experiment record is never purged by the job (`research_records`) |
@@ -43,10 +43,13 @@ Built and tested, with a command line entry (`python -m homereach.retention`; dr
   experiment assignments or interventions.
 - **Legal holds** (privacy officer only): the staff page `#/legal-holds`, or `POST /api/v1/legal-holds`, places a hold for the whole tenant, one patient, or one
   referral, with an opaque matter reference (no free text or identifiers). Releasing it (`POST /api/v1/legal-holds/{id}/release`, or the form on that page) needs a release
-  reference. Holds are never deleted. An active hold always wins, and the job reports how many records it kept and why. The page shows what the API returns and does not show the rationale again.
-- **Closed referral purge** removes the referral, its appointments, verifications, identity reviews, reconciliation findings,
-  score instances, state history, and the source events for its source reference. Patient identity tokens are removed only if the
-  patient has no other referral and no hold. A referral with an active appointment is kept.
+  reference. Holds are never deleted. An active hold always wins, and the job reports how many records it kept and why. A patient or referral hold also keeps the receipts and outbox events that name a held referral or one of its visits. When an identity review links two records of one patient, a patient hold moves to the reference that is kept, and the audit chain records how many holds and disclosure entries moved. The page shows what the API returns and does not show the rationale again.
+- **Closed referral purge** covers referrals that were closed **or completed** longer ago than the period. It removes the referral, its
+  appointments, verifications, identity reviews, reconciliation findings, score instances, state history, evidence, notices, outcomes,
+  lone-worker alerts, device notes, change feed and analytical copies, and the source events for its source reference. Using the closed
+  period for completed referrals is a working choice that a compliance officer has not reviewed (H0.2). Patient identity tokens are removed only if the
+  patient has no other referral and no hold. A referral with an active appointment, or
+  one whose cancelled visit the source may still hold, is kept.
 
 ## Follow-ups (not done)
 

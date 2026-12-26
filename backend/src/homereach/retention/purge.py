@@ -10,10 +10,13 @@ Classes:
 
 * `idempotency_receipt`: receipts whose expiry passed more than N days ago.
 * `outbox_event`: events with status done/dead created more than N days ago.
-* `closed_referral`: referrals closed more than N days ago, with their appointments, verifications, identity reviews,
-  reconciliation findings, score instances, state history, and the source events for that source reference. A referral with any
+* `closed_referral`: referrals closed or completed more than N days ago, with everything kept about them and their visits: appointments,
+  verifications, identity reviews, reconciliation findings, score instances, state history, evidence, notices, outcomes, lone-worker
+  alerts, device notes, the change feed and its analytical copies, and the source events for that source reference. A referral with any
   experiment assignment or intervention record is skipped (`research_records`): research data follows the ethics decision.
-  Patient identity tokens are removed only when no other referral still uses that patient and no hold covers the patient."""
+  Patient identity tokens are removed only when no other referral still uses that patient and no hold covers the patient.
+
+A patient or referral hold also keeps the receipts and outbox events that name a held referral or one of its visits."""
 
 from __future__ import annotations
 
@@ -21,8 +24,9 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from homereach.persistence import models as M
@@ -108,30 +112,57 @@ def run_purge(session: Session, tenant: str, policy: RetentionPolicy, now: datet
             rep.skipped[cls] = "tenant_legal_hold"
         return rep
 
+    held = _held_ids(session, tenant, held_patients, held_referrals)
     if "idempotency_receipt" in policy.days:
         cut = _cutoff(now, policy.days["idempotency_receipt"])
-        cond = (M.IdempotencyReceipt.tenant_id == tenant, M.IdempotencyReceipt.expires_at < cut)
-        rep.counts["idempotency_receipt"] = session.execute(
-            select(func.count()).select_from(M.IdempotencyReceipt).where(*cond)).scalar_one()
-        if not dry_run:
-            session.execute(delete(M.IdempotencyReceipt).where(*cond))
+        _purge_copies(session, M.IdempotencyReceipt, (M.IdempotencyReceipt.subject, M.IdempotencyReceipt.key), M.IdempotencyReceipt.response,
+                      (M.IdempotencyReceipt.tenant_id == tenant, M.IdempotencyReceipt.expires_at < cut), held, rep)
 
     if "outbox_event" in policy.days:
         cut = _cutoff(now, policy.days["outbox_event"])
-        cond = (M.OutboxEvent.tenant_id == tenant, M.OutboxEvent.status.in_(("done", "dead")), M.OutboxEvent.created_at < cut)
-        rep.counts["outbox_event"] = session.execute(select(func.count()).select_from(M.OutboxEvent).where(*cond)).scalar_one()
-        if not dry_run:
-            session.execute(delete(M.OutboxEvent).where(*cond))
+        _purge_copies(session, M.OutboxEvent, (M.OutboxEvent.id,), M.OutboxEvent.payload,
+                      (M.OutboxEvent.tenant_id == tenant, M.OutboxEvent.status.in_(("done", "dead")), M.OutboxEvent.created_at < cut),
+                      held, rep)
 
     if "closed_referral" in policy.days:
         _purge_closed_referrals(session, tenant, now, policy.days["closed_referral"], held_patients, held_referrals, rep)
     return rep
 
 
+def _held_ids(session: Session, tenant: str, held_patients: set[str], held_referrals: set[str]) -> set[str]:
+    """The held referrals and their visits. A referral id is kept even when no such referral is stored any more."""
+    if not held_patients and not held_referrals:
+        return set()
+    refs = held_referrals | set(session.execute(select(M.Referral.id).where(
+        M.Referral.tenant_id == tenant, M.Referral.patient_ref.in_(held_patients))).scalars())
+    return refs | set(session.execute(select(M.Appointment.id).where(
+        M.Appointment.tenant_id == tenant, M.Appointment.referral_id.in_(refs))).scalars())
+
+
+def _names(value: Any, ids: set[str]) -> bool:
+    if isinstance(value, dict):
+        return any(_names(v, ids) for v in value.values())
+    if isinstance(value, list):
+        return any(_names(v, ids) for v in value)
+    return isinstance(value, str) and value in ids
+
+
+def _purge_copies(session: Session, model: Any, key: tuple, body: Any, cond: tuple, held: set[str], rep: PurgeReport) -> None:
+    """Delete the rows that meet `cond`, except those whose `body` names something under a hold."""
+    if held:
+        keep = [tuple(row[:-1]) for row in session.execute(select(*key, body).where(*cond)) if _names(row[-1], held)]
+        rep.blocked["legal_hold"] += len(keep)
+        if keep:
+            cond = (*cond, tuple_(*key).not_in(keep))
+    rep.counts[model.__tablename__] = session.execute(select(func.count()).select_from(model).where(*cond)).scalar_one()
+    if not rep.dry_run:
+        session.execute(delete(model).where(*cond))
+
+
 def _purge_closed_referrals(session: Session, tenant: str, now: datetime, days: int, held_patients: set[str],
                             held_referrals: set[str], rep: PurgeReport) -> None:
     cand = list(session.execute(select(M.Referral).where(
-        M.Referral.tenant_id == tenant, M.Referral.state == "closed",
+        M.Referral.tenant_id == tenant, M.Referral.state.in_(("closed", "completed")),
         M.Referral.state_entered_at < _cutoff(now, days))).scalars())
     research_units = set(session.execute(select(M.ExperimentAssignment.unit_id).where(
         M.ExperimentAssignment.tenant_id == tenant)).scalars()) | set(session.execute(select(M.InterventionLog.unit_id).where(
@@ -143,7 +174,8 @@ def _purge_closed_referrals(session: Session, tenant: str, now: datetime, days: 
         elif ref.id in research_units:
             rep.blocked["research_records"] += 1
         elif session.execute(select(M.Appointment.id).where(
-                M.Appointment.referral_id == ref.id, M.Appointment.state.in_(M.ACTIVE_APPT_STATES))).first():
+                M.Appointment.referral_id == ref.id,
+                or_(M.Appointment.state.in_(M.ACTIVE_APPT_STATES), M.Appointment.awaiting_source_release))).first():
             rep.blocked["active_appointment"] += 1
         else:
             doomed.append(ref)
@@ -157,6 +189,11 @@ def _purge_closed_referrals(session: Session, tenant: str, now: datetime, days: 
     if appts:
         session.execute(delete(M.ReconciliationFinding).where(M.ReconciliationFinding.appointment_id.in_(appts)))
     session.execute(delete(M.ScoreInstance).where(M.ScoreInstance.referral_id.in_(ids)))
+    for model, column in ((M.ChangeFeed, M.ChangeFeed.entity_id), (M.AnalyticalFact, M.AnalyticalFact.entity_id),
+                          (M.EvidenceRecord, M.EvidenceRecord.subject_id), (M.NoticeRow, M.NoticeRow.appointment_id),
+                          (M.OutcomeRecord, M.OutcomeRecord.appointment_id), (M.SafetyAlertRow, M.SafetyAlertRow.appointment_id),
+                          (M.OfflineEvent, M.OfflineEvent.appointment_id)):
+        session.execute(delete(model).where(model.tenant_id == tenant, column.in_(entities)))
     if appts:
         session.execute(delete(M.Appointment).where(M.Appointment.id.in_(appts)))
     session.execute(delete(M.Verification).where(M.Verification.referral_id.in_(ids)))
