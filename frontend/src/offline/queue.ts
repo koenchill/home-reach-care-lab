@@ -57,6 +57,7 @@ export class OfflineQueue {
   #now: () => number;
   #lease: { token: string; endsAt: number; allowed: Set<string> } | null = null;
   #ended = false;
+  #oneByOne = false;
   #visits: Visit[] = [];
   #events: QueuedEvent[] = [];
   #problems: Problem[] = [];
@@ -139,8 +140,13 @@ export class OfflineQueue {
   canRecord(action: OfflineAction, appointmentId: string): boolean {
     const state = this.#lease && !this.#ended && this.#now() < this.#lease.endsAt ? this.effectiveState(appointmentId) : null;
     if (state === null || !this.#lease?.allowed.has(action)) return false;
+    return this.#fits(action, state);
+  }
+
+  /** A disputed ("unresolved") visit is only listed while the clinician is still checked in, so they can check out of it. */
+  #fits(action: OfflineAction, state: string): boolean {
     if (action === "check_in") return state === "source_confirmed";
-    if (action === "check_out") return state === "checked_in";
+    if (action === "check_out") return state === "checked_in" || state === "unresolved";
     return true;
   }
 
@@ -150,8 +156,7 @@ export class OfflineQueue {
     if (!this.#lease.allowed.has(action)) throw new OfflineError("not_allowed");
     const visit = this.#visits.find((v) => v.appointment_id === appointmentId);
     if (!visit) throw new OfflineError("unknown_visit");
-    const state = this.effectiveState(appointmentId);
-    if ((action === "check_in" && state !== "source_confirmed") || (action === "check_out" && state !== "checked_in")) throw new OfflineError("bad_state");
+    if (!this.#fits(action, this.effectiveState(appointmentId) ?? visit.state)) throw new OfflineError("bad_state");
     let payload: QueuedEvent["payload"] = {};
     if (action === "visit_note") {
       const note = (text ?? "").trim();
@@ -176,7 +181,15 @@ export class OfflineQueue {
   /** The next events to send, with the lease they were recorded under. Null when there is nothing to send. */
   nextBatch(): { leaseToken: string; deviceId: string; events: QueuedEvent[] } | null {
     if (!this.#lease || this.#events.length === 0) return null;
-    return { leaseToken: this.#lease.token, deviceId: this.deviceId, events: this.#events.slice(0, MAX_BATCH).map((e) => ({ ...e, payload: { ...e.payload } })) };
+    const size = this.#oneByOne ? 1 : MAX_BATCH;
+    return { leaseToken: this.#lease.token, deviceId: this.deviceId, events: this.#events.slice(0, size).map((e) => ({ ...e, payload: { ...e.payload } })) };
+  }
+
+  /** The server refused a whole batch without saying which event it was about. Send the events one at a time until the queue is empty,
+   *  so that only the event at fault is set aside and the others still arrive. */
+  sendOneByOne(): void {
+    this.#oneByOne = true;
+    this.#emit();
   }
 
   /** Apply the server's per-event answers. Accepted events leave the queue and move the visit forward. A conflict or rejection is kept
@@ -191,6 +204,7 @@ export class OfflineQueue {
       } else if (r.status === "accepted" || r.status === "accepted_unverified") {
         const next = AFTER[e.action];
         const visit = this.#visits.find((v) => v.appointment_id === e.appointment_id);
+        // Checking out of a disputed visit does not settle the dispute on the server, but the device has nothing more to do with it.
         if (next && visit) visit.state = next;
       } else {
         this.#problems.push({ event: e, status: r.status, code: r.code, detail: r.detail });
@@ -215,6 +229,7 @@ export class OfflineQueue {
   }
 
   #afterQueueChange(): void {
+    if (this.#events.length === 0) this.#oneByOne = false;
     if (this.#events.length === 0 && this.#ended) this.#lease = null; // nothing left to send under an ended lease
     this.#emit();
   }
@@ -229,6 +244,7 @@ export class OfflineQueue {
     this.#clearTimer();
     this.#lease = null;
     this.#ended = false;
+    this.#oneByOne = false;
     this.#visits = [];
     this.#events = [];
     this.#problems = [];

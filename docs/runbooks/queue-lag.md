@@ -15,9 +15,12 @@ event waiting out a retry back-off does not count as lag. `homereach_outbox_even
    (`run_writebacks`) and check why it stopped.
 2. Is one event holding the line? Retries back off and an event goes `dead` after repeated failure, so a growing `dead` count is a
    failing dependency (usually the scheduling system). Check `degraded-modes.md` for the source row.
-3. Lease expiry: `expire_leases` releases held slots. If it has stopped, held capacity stays blocked; run it.
+3. Lease expiry: `expire_leases` moves a booking the source never answered to `unresolved`. It does not free the time; the reconciliation
+   owner does (`reconciliation.md`). If it has stopped, those bookings wait with no owner; run it.
 4. After the dependency recovers, dead events are **not** retried automatically. A person reviews them with the source owner first:
    replaying a write-back that already succeeded creates a duplicate booking. Idempotency keys protect most cases; do not rely on that.
+   A dead `schedule.cancel_source` event means the source refused or never answered a cancellation. The time stays held. Cancel the
+   booking in the source system; the next `job.reconcile` pass frees the time and marks the event done.
 
 ## Never
 

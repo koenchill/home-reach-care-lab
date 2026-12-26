@@ -44,8 +44,19 @@ class LookupResult:
     detail: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class CancelResult:
+    status: str  # cancelled | absent (the source has no such booking) | rejected | unavailable (transient; outcome unknown)
+    reason: str = ""
+
+
 class SchedulerPort(Protocol):
     def writeback(self, idempotency_key: str, appointment: dict[str, Any]) -> WritebackResult: ...
+
+    def cancel(self, idempotency_key: str, booking: dict[str, Any]) -> CancelResult:
+        """Cancel the booking made under `booking["booking_key"]`. The same idempotency key returns the same outcome. After
+        `cancelled` or `absent`, a connector must not let a late writeback with that booking key create the booking."""
+        ...
 
     def lookup(self, idempotency_key: str) -> LookupResult: ...
 

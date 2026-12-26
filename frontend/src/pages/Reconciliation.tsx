@@ -81,6 +81,36 @@ export function Reconciliation() {
             </table>
           )}
 
+          <h2>{t("recon.held")}</h2>
+          <p className="hint">{t("recon.held.help")}</p>
+          {report.awaiting_source_release.length === 0 ? (
+            <p>{t("recon.held.none")}</p>
+          ) : (
+            <table>
+              <caption>{t("recon.held")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("recon.col.appointment")}</th>
+                  <th scope="col">{t("recon.col.start")}</th>
+                  <th scope="col">{t("recon.col.state")}</th>
+                  <th scope="col">{t("recon.col.person")}</th>
+                  <th scope="col">{t("recon.col.finding")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.awaiting_source_release.map((row) => (
+                  <tr key={row.appointment_id}>
+                    <th scope="row">{row.appointment_id}</th>
+                    <td>{formatDateTime(row.start)}</td>
+                    <td>{row.state}</td>
+                    <td>{row.needs_person ? t("recon.yes") : t("recon.no")}</td>
+                    <td>{row.latest_finding ?? t("common.none")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
           <ResolveAppointment
             online={online}
             onResolved={(message) => {

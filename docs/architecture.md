@@ -1,38 +1,112 @@
 # Logical architecture
 
 ```mermaid
-flowchart TD
-    Staff["Authorized care staff"] --> Identity["Corporate identity and role policy"]
-    Identity --> UI["Coordination workspace"]
-    UI --> API["Versioned domain API"]
+flowchart TB
+    subgraph PEOPLE["1 · People and sign-in"]
+        Staff["Care staff"]
+        Identity["Sign-in and permissions<br/>who may see or do what"]
+    end
+
+    subgraph DESK["2 · The daily work"]
+        UI["Staff workspace<br/>the screens people use"]
+        API["Front desk of the system<br/>checks every request"]
+        Rules["Booking rules<br/>is the referral ready, who is free"]
+    end
+
+    subgraph RECORDS["3 · Records and follow-up"]
+        DB[("Main records")]
+        Outbox["To-do list<br/>work waiting to be done"]
+        Worker["Background helpers<br/>send, retry and double-check"]
+        Store[("Proof of what happened")]
+    end
+
+    subgraph PARTNER["4 · Outside partner"]
+        EHR["Referral source<br/>hospital or clinic system"]
+        Adapter["Translator<br/>reads only what is allowed"]
+    end
+
+    subgraph LEARNING["5 · Learning from past visits"]
+        CDC["Copy of each change"]
+        Warehouse[("Reporting records")]
+        Science["Study data"]
+        Evaluation["Test results<br/>and clinical review"]
+        Registry["Approved prediction models"]
+        Scoring["Prediction helper<br/>advice only"]
+    end
+
+    Telemetry["6 · Health checks and activity log<br/>private details removed"]
+
+    Staff --> Identity
+    Identity --> UI
+    UI --> API
     Identity --> API
-    API --> Rules["Readiness and scheduling rules"]
-    Rules --> DB["PostgreSQL transactions"]
-    DB --> Outbox["Outbox and durable jobs"]
-    EHR["Approved EHR or referral source"] --> Adapter["Scoped source adapter"]
+    API --> Rules
+    Rules --> DB
+    DB --> Outbox
+    EHR --> Adapter
     Adapter --> Outbox
-    Outbox --> Worker["Reconciliation and action workers"]
+    Outbox --> Worker
     Worker --> EHR
-    Worker --> Store["Versioned evidence storage"]
-    DB --> CDC["Change data capture"]
-    CDC --> Warehouse["Governed analytical store"]
+    Worker --> Store
+    DB --> CDC
+    CDC --> Warehouse
     Store --> Warehouse
-    Warehouse --> Science["Point-in-time ML datasets"]
-    Science --> Evaluation["Evaluation and clinical review"]
-    Evaluation --> Registry["Approved model registry"]
-    Registry --> Scoring["Bounded scoring service"]
+    Warehouse --> Science
+    Science --> Evaluation
+    Evaluation --> Registry
+    Registry --> Scoring
     API --> Scoring
     Scoring --> API
-    API --> Telemetry["Redacted telemetry, audit and SIEM"]
+    API --> Telemetry
     Worker --> Telemetry
+
+    classDef people fill:#e8f1fb,stroke:#1e6fb8,color:#1b2a3a
+    classDef desk fill:#e6f6f1,stroke:#1f8a70,color:#1b2a3a
+    classDef records fill:#fff4e0,stroke:#d98200,color:#1b2a3a
+    classDef partner fill:#f4f4f4,stroke:#777777,color:#1b2a3a,stroke-dasharray:5 5
+    classDef learning fill:#f1ebfb,stroke:#6a3fb5,color:#1b2a3a
+    classDef watch fill:#fdeaf0,stroke:#c2185b,color:#1b2a3a
+    class Staff,Identity people
+    class UI,API,Rules desk
+    class DB,Outbox,Worker,Store records
+    class EHR,Adapter partner
+    class CDC,Warehouse,Science,Evaluation,Registry,Scoring learning
+    class Telemetry watch
+
+    style PEOPLE fill:#f6faff,stroke:#1e6fb8,color:#1e6fb8
+    style DESK fill:#f4fbf8,stroke:#1f8a70,color:#1f8a70
+    style RECORDS fill:#fffaf0,stroke:#d98200,color:#9a5b00
+    style PARTNER fill:#fbfbfb,stroke:#777777,color:#555555
+    style LEARNING fill:#f9f6fe,stroke:#6a3fb5,color:#6a3fb5
 ```
+
+The labels are in plain words, because the README shows the same diagram to people who are not engineers. The technical names:
+
+| Plain label | What it is |
+| --- | --- |
+| Sign-in and permissions | Corporate identity provider and the role policy (`homereach.policy`, `homereach.api.auth`) |
+| Staff workspace | React application (`frontend/`) |
+| Front desk of the system | Versioned domain API (`homereach.api`) |
+| Booking rules | Readiness and scheduling rules (`homereach.domain`) |
+| Main records | PostgreSQL transactions (`homereach.persistence`) |
+| To-do list | Outbox and durable jobs |
+| Background helpers | Reconciliation and action workers (`homereach.integration.jobs`) |
+| Proof of what happened | Versioned evidence storage |
+| Referral source, Translator | Approved EHR or referral source, and the scoped source adapter |
+| Copy of each change | Change data capture |
+| Reporting records | Governed analytical store |
+| Study data, Test results, Approved prediction models | Point-in-time ML datasets, evaluation and clinical review, approved model registry |
+| Prediction helper | Bounded scoring service |
+| Health checks and activity log | Redacted telemetry, audit and SIEM |
 
 ## AWS deployment and AI application (target mapping, not provisioned)
 
 How the logical nodes above would land on AWS, laid out to the [AWS Well-Architected Framework](https://aws.amazon.com/architecture/well-architected/)
 and using the services named in [ADR-0001](adr/0001-stack-and-boundaries.md) plus the standard landing-zone controls around them.
 **Documentation only: no AWS environment exists, no BAA is signed, and no real patient data may ever enter it.** Dashed grey boxes are
-external parties or decisions that are still open ([human gates](human-gates.md)). The README carries a copy of both diagrams.
+external parties or decisions that are still open ([human gates](human-gates.md)). The README shows a
+plain picture of the first diagram: [aws-architecture.png](aws-architecture.png), drawn from [aws-architecture.drawio](aws-architecture.drawio),
+which opens in draw.io. Change the diagram below and that file together.
 
 ### 1. AWS infrastructure (multi-account, multi-AZ, tiered subnets)
 

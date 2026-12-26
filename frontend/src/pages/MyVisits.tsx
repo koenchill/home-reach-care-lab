@@ -203,6 +203,7 @@ export function MyVisits() {
             {snap.problems.map((p) => (
               <li key={p.event.client_event_id}>
                 {t("visits.problem", { ...describe(p.event), detail: p.detail })}{" "}
+                {p.event.payload.text && <span>{t("visits.problem.note", { text: p.event.payload.text })} </span>}
                 <button type="button" onClick={() => offline.dismissProblem(p.event.client_event_id)}>
                   {t("visits.dismiss", describe(p.event))}
                 </button>

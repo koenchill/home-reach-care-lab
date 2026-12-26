@@ -9,7 +9,7 @@ conflict resolution is never used: the server's current state is authoritative a
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from .errors import DomainError, ProblemCode
@@ -75,6 +75,11 @@ class ServerAppointmentView:
     assignee: str
     assignment_version: int
     version: int
+    open_check_in: bool = False  # the clinician checked in and has not checked out, whatever the state is now
+
+    @property
+    def can_check_out(self) -> bool:
+        return self.state == "checked_in" or (self.state == "unresolved" and self.open_check_in)
 
 
 @dataclass(frozen=True)
@@ -94,13 +99,24 @@ def sync_queue(
     now: datetime,
     revoked_users: frozenset[str] = frozenset(),
     seen_event_ids: frozenset[str] = frozenset(),
+    reused_event_ids: frozenset[str] = frozenset(),
 ) -> list[SyncItemResult]:
-    """Validate each queued event server-side. Returns a per-item result; original timestamps are never altered."""
+    """Validate each queued event server-side. Returns a per-item result; original timestamps are never altered.
+
+    `seen_event_ids` were stored earlier with the same content, so they are accepted again without effect. `reused_event_ids` were stored
+    with different content: refusing them is the only way not to lose the new event silently. An id twice in one batch counts once."""
     ordered = sorted(events, key=lambda ev: ev.occurred_at)  # validate in the order things happened on the device
     server = dict(server)  # evolving local copy: an accepted check_in makes a later check_out valid
-    by_id: dict[str, SyncItemResult] = {}
     results: list[SyncItemResult] = []
+    handled: set[str] = set()
     for e in ordered:
+        if e.client_event_id in handled:
+            continue
+        handled.add(e.client_event_id)
+        if e.client_event_id in reused_event_ids:
+            results.append(SyncItemResult(e.client_event_id, "conflict", ProblemCode.IDEMPOTENCY_KEY_REUSE,
+                                          "this event id was already used for a different event", e.occurred_at))
+            continue
         if e.client_event_id in seen_event_ids:
             results.append(SyncItemResult(e.client_event_id, "accepted", None, "duplicate replay ignored", e.occurred_at))
             continue
@@ -133,7 +149,7 @@ def sync_queue(
             results.append(SyncItemResult(e.client_event_id, "conflict", ProblemCode.ILLEGAL_TRANSITION,
                                           f"cannot check in from {view.state}", e.occurred_at))
             continue
-        if e.action == "check_out" and view.state != "checked_in":
+        if e.action == "check_out" and not view.can_check_out:
             results.append(SyncItemResult(e.client_event_id, "conflict", ProblemCode.ILLEGAL_TRANSITION,
                                           f"cannot check out from {view.state}", e.occurred_at))
             continue
@@ -141,14 +157,19 @@ def sync_queue(
             results.append(SyncItemResult(e.client_event_id, "rejected", ProblemCode.VALIDATION_ERROR,
                                           "note exceeds offline limit", e.occurred_at))
             continue
+        if e.action == "visit_note" and not str(e.payload.get("text") or "").strip():
+            results.append(SyncItemResult(e.client_event_id, "rejected", ProblemCode.VALIDATION_ERROR,
+                                          "note is empty", e.occurred_at))
+            continue
         # Valid against current server state; remains an UNVERIFIED clinician-reported fact until the
         # authoritative record (documentation / EVV) is linked.
         results.append(SyncItemResult(e.client_event_id, "accepted_unverified", None,
                                       "validated against current assignment and state", e.occurred_at))
         if e.action == "check_in":
-            server[e.appointment_id] = ServerAppointmentView("checked_in", view.assignee, view.assignment_version, view.version)
-        elif e.action == "check_out":
-            server[e.appointment_id] = ServerAppointmentView("documentation_pending", view.assignee, view.assignment_version, view.version)
+            server[e.appointment_id] = replace(view, state="checked_in", open_check_in=True)
+        elif e.action == "check_out":  # an open exception stays open: checking out does not resolve it
+            after = "unresolved" if view.state == "unresolved" else "documentation_pending"
+            server[e.appointment_id] = replace(view, state=after, open_check_in=False)
     by_id = {r.client_event_id: r for r in results}
     return [by_id[e.client_event_id] for e in events]
 

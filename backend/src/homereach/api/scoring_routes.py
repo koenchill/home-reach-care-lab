@@ -31,12 +31,11 @@ from homereach.scoring import monitoring as MON
 from homereach.scoring.artifact import LoadedModel
 
 from .auth import decode_claim
-from .context import Ctx, open_ctx
+from .context import Ctx, CtxDep
 
 PILOT = {"x-pilot-only": True, "x-synthetic-demo-model": True}
 router = APIRouter(prefix="/api/v1")
 internal_router = APIRouter(prefix="/internal/v1")
-CtxDep = Annotated[Ctx, Depends(open_ctx)]
 
 UNAVAILABLE = "no support score is available for this referral"
 CAVEATS = [
@@ -119,7 +118,7 @@ def open_job_ctx(request: Request) -> Iterator[Ctx]:
         yield Ctx(request, s, principal, now, corr)
 
 
-JobDep = Annotated[Ctx, Depends(open_job_ctx)]
+JobDep = Annotated[Ctx, Depends(open_job_ctx, scope="function")]
 
 
 def _model(ctx: Ctx) -> LoadedModel:

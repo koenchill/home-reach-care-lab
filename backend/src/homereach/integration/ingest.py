@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from homereach.domain import roles as R
@@ -28,10 +28,12 @@ from homereach.persistence import scores
 from homereach.persistence import services as svc
 from homereach.persistence.models import (
     ACTIVE_APPT_STATES,
+    AccessDisclosureLog,
     Appointment,
     IdentityReview,
     InboundEvent,
     IngestCursor,
+    LegalHold,
     PatientIdentity,
     Referral,
 )
@@ -297,8 +299,30 @@ def ingest_batch(session: Session, adapter: SourceAdapter, tenant_id: str, now: 
 
 
 # ---- identity review decisions (human) ---------------------------------------------------------
+def _move_patient(session: Session, tenant: str, old: str, new: str) -> dict[str, int]:
+    """Everything that names the patient follows the link. A legal hold left on the old reference would protect nothing, and a disclosure
+    left there would be missing from the patient's accounting."""
+    if old == new:
+        return {}
+    moved = 0
+    for r in session.execute(select(Referral).where(Referral.tenant_id == tenant, Referral.patient_ref == old)).scalars():
+        r.patient_ref = new
+        moved += 1
+    counts = {"referrals": moved}
+    for name, model, column, *where in (
+        ("identities", PatientIdentity, PatientIdentity.patient_ref),
+        ("legal_holds", LegalHold, LegalHold.scope_ref, LegalHold.scope_kind == "patient"),
+        ("disclosures", AccessDisclosureLog, AccessDisclosureLog.patient_ref),
+        ("open_reviews", IdentityReview, IdentityReview.candidate_patient_ref, IdentityReview.status == "pending"),
+    ):
+        done = session.execute(update(model).where(model.tenant_id == tenant, column == old, *where).values({column.key: new}))
+        counts[name] = done.rowcount
+    return counts
+
+
 def decide_identity_review(session: Session, review: IdentityReview, decision: str, actor: str, role: str, now: datetime,
-                           rationale: str, correlation_id: str) -> IdentityReview:
+                           rationale: str, correlation_id: str) -> dict[str, int]:
+    """Returns how many records of each kind now name the surviving patient (empty when nothing was linked)."""
     if review.status != "pending":
         raise DomainError(ProblemCode.VERSION_CONFLICT, "this identity review was already decided")
     if decision not in ("link", "distinct"):
@@ -311,6 +335,7 @@ def decide_identity_review(session: Session, review: IdentityReview, decision: s
     if decision == "distinct" and review.reason == "identifier_conflict":
         raise DomainError(ProblemCode.VALIDATION_ERROR,
                           "the source issued this identifier to the existing patient; correct it at the source or link")
+    moved: dict[str, int] = {}
     if decision == "link":
         old = ref.patient_ref
         ident = session.execute(select(PatientIdentity).where(
@@ -318,9 +343,7 @@ def decide_identity_review(session: Session, review: IdentityReview, decision: s
             PatientIdentity.identifier_token == review.identifier_token)).scalars().first()
         if ident is not None:
             ident.patient_ref = review.candidate_patient_ref
-        for r in session.execute(select(Referral).where(Referral.tenant_id == review.tenant_id,
-                                                        Referral.patient_ref == old)).scalars():
-            r.patient_ref = review.candidate_patient_ref
+        moved = _move_patient(session, review.tenant_id, old, review.candidate_patient_ref)
     review.status = "linked" if decision == "link" else "distinct"
     review.decided_by, review.decided_at, review.rationale = actor, now, rationale[:500]
     if ref.state == "received":
@@ -328,7 +351,7 @@ def decide_identity_review(session: Session, review: IdentityReview, decision: s
                                 f"identity review decided: {review.status}", None, correlation_id)
     else:
         ref.hold_reason = None
-    return review
+    return moved
 
 
 def match_policy() -> dict:

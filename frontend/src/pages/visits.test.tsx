@@ -123,6 +123,47 @@ describe("my visits", () => {
     expect(refused).toHaveBeenCalledTimes(1);
   });
 
+  it("sets aside only the event at fault when a whole batch is refused, keeps its words on screen, and sends the rest", async () => {
+    const sizes: number[] = [];
+    const picky: Handler = (init) => {
+      const events = (JSON.parse(String(init.body)) as { events: { action: string }[] }).events;
+      sizes.push(events.length);
+      return events.some((e) => e.action === "visit_note") ? err(422, "validation_error", "The request was not valid.") : accepted(init);
+    };
+    const { user } = await loaded({ [SYNC]: picky });
+    setOnline(false);
+    await user.click(screen.getByRole("button", { name: "Check in A-1" }));
+    await user.click(screen.getByRole("button", { name: "Add note to A-2" }));
+    await user.type(screen.getByLabelText(/Note for A-2/), "Gate code changed");
+    await user.click(screen.getByRole("button", { name: "Queue note" }));
+    await user.click(screen.getByRole("button", { name: "Check out A-2" }));
+    setOnline(true);
+    expect(await screen.findByText(/Your note was: Gate code changed/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/waiting to send/)).not.toBeInTheDocument());
+    expect(sizes).toEqual([3, 1, 1, 1]);
+    expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(1);
+    expect(within(screen.getByRole("row", { name: /S-101/ })).getByText(/checked in/)).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /S-102/ })).getByText(/documentation pending/)).toBeInTheDocument();
+  });
+
+  it("keeps the person signed in, with their note, when the server does not accept the lease", async () => {
+    const { user } = await loaded({ [SYNC]: () => err(401, "lease_expired", "The lease is not valid.") });
+    await user.click(screen.getByRole("button", { name: "Add note to A-2" }));
+    await user.type(screen.getByLabelText(/Note for A-2/), "Dog in the yard");
+    await user.click(screen.getByRole("button", { name: "Queue note" }));
+    expect(await screen.findByText(/Your note was: Dog in the yard/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("keeps the events waiting after a clash, because sending them again is harmless", async () => {
+    const clash = vi.fn(() => err(409, "version_conflict", "concurrent change"));
+    const { user } = await loaded({ [SYNC]: clash });
+    await user.click(screen.getByRole("button", { name: "Check in A-1" }));
+    await waitFor(() => expect(clash).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByText(/waiting to send/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("heading", { name: "Not accepted by the server" })).not.toBeInTheDocument();
+  });
+
   it("asks the browser to confirm before the page is closed while events are unsent, and not otherwise", async () => {
     const { user } = await loaded();
     const closing = () => {
