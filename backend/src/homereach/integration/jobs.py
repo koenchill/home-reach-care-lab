@@ -4,11 +4,12 @@ keyed by an idempotency key, so a crash between the remote call and our commit i
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
@@ -73,6 +74,10 @@ class WritebackReport:
     escalated: int = 0
     skipped: int = 0
 
+    def add(self, other: WritebackReport) -> None:
+        for f in fields(self):
+            setattr(self, f.name, getattr(self, f.name) + getattr(other, f.name))
+
 
 def _backoff(attempts: int) -> timedelta:
     return timedelta(seconds=min(900, 30 * 2 ** attempts))
@@ -88,52 +93,63 @@ def run_writebacks(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort
         ).scalars())
     rep = WritebackReport()
     for oid in ids:
-        with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction per event
-            ev = s.get(OutboxEvent, oid)
-            appt = s.get(Appointment, ev.payload["appointment_id"]) if ev else None
-            if ev is None or appt is None or appt.state != "reservation_pending":
-                if ev is not None:
-                    ev.status, ev.last_error = "done", "appointment no longer pending; reconciliation owns the outcome"
-                rep.skipped += 1
-                continue
-            ref = s.get(Referral, appt.referral_id)
-            res = scheduler.writeback(ev.idempotency_key, {
-                "appointment_id": appt.id, "source_ref": ref.source_ref if ref else "", "clinician_id": appt.clinician_id,
-                "start": appt.start.isoformat(), "end": appt.end.isoformat(), "timezone": appt.tz})
-            if res.status == "confirmed" and res.external_id and res.source_version is not None:
-                svc.confirm_appointment(s, appt, external_id=res.external_id, source_version=res.source_version,
-                                        actor=actor, now=ctx.now, correlation_id=ev.correlation_id)
-                evidence.put(s, appt.tenant_id, "appointment", appt.id, {
-                    "appointment_id": appt.id, "kind": "writeback_confirmed", "external_id": res.external_id,
-                    "source_version": res.source_version,
-                }, actor, ctx.now)
-                ev.status = "done"
-                rep.confirmed += 1
-            elif res.status == "rejected":
-                evidence.put(s, appt.tenant_id, "appointment", appt.id, {
-                    "appointment_id": appt.id, "kind": "writeback_rejected",
-                }, actor, ctx.now)
-                t = APPOINTMENT.apply(appt.state, "cancel_operational", R.SYSTEM, {"reason": res.reason or "rejected by source"})
-                prev = appt.state
-                appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, ctx.now
-                svc.record_event(s, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "cancel_operational", actor,
-                                 ctx.now, res.reason or "rejected by source", {"reason": res.reason or "rejected"}, ev.correlation_id)
-                ev.status, ev.last_error = "done", (res.reason or "rejected")[:300]
-                rep.rejected += 1
-            else:  # transient / outcome unknown
-                ev.attempts += 1
-                ev.last_error = (res.reason or "unavailable")[:300]
-                if ev.attempts >= MAX_WRITEBACK_ATTEMPTS:
-                    ev.status = "dead"
-                    svc.raise_appointment_exception(
-                        s, appt, {"writeback": "outcome unknown after retries"},
-                        {"appointment_start": appt.start.isoformat(), "attempts": ev.attempts}, actor, ctx.now,
-                        "source writeback exhausted retries; remote outcome unknown", ev.correlation_id)
-                    rep.escalated += 1
-                else:
-                    ev.available_at = ctx.now + _backoff(ev.attempts)
-                    rep.retried += 1
+        one = WritebackReport()
+        try:
+            with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction per event
+                _write_one(ctx, s, oid, actor, scheduler, one)
+        except StaleDataError:
+            # A person changed the visit while the scheduler was answering. Their change stands and nothing of this attempt is kept.
+            # The event is still pending, so the next pass looks at the visit as it is by then.
+            one = WritebackReport(skipped=1)
+        rep.add(one)
     return rep
+
+
+def _write_one(ctx: JobContext, s: Session, oid: str, actor: str, scheduler: SchedulerPort, rep: WritebackReport) -> None:
+    ev = s.get(OutboxEvent, oid)
+    appt = s.get(Appointment, ev.payload["appointment_id"]) if ev else None
+    if ev is None or appt is None or appt.state != "reservation_pending":
+        if ev is not None:
+            ev.status, ev.last_error = "done", "appointment no longer pending; reconciliation owns the outcome"
+        rep.skipped += 1
+        return
+    ref = s.get(Referral, appt.referral_id)
+    res = scheduler.writeback(ev.idempotency_key, {
+        "appointment_id": appt.id, "source_ref": ref.source_ref if ref else "", "clinician_id": appt.clinician_id,
+        "start": appt.start.isoformat(), "end": appt.end.isoformat(), "timezone": appt.tz})
+    if res.status == "confirmed" and res.external_id and res.source_version is not None:
+        svc.confirm_appointment(s, appt, external_id=res.external_id, source_version=res.source_version,
+                                actor=actor, now=ctx.now, correlation_id=ev.correlation_id)
+        evidence.put(s, appt.tenant_id, "appointment", appt.id, {
+            "appointment_id": appt.id, "kind": "writeback_confirmed", "external_id": res.external_id,
+            "source_version": res.source_version,
+        }, actor, ctx.now)
+        ev.status = "done"
+        rep.confirmed += 1
+    elif res.status == "rejected":
+        evidence.put(s, appt.tenant_id, "appointment", appt.id, {
+            "appointment_id": appt.id, "kind": "writeback_rejected",
+        }, actor, ctx.now)
+        t = APPOINTMENT.apply(appt.state, "cancel_operational", R.SYSTEM, {"reason": res.reason or "rejected by source"})
+        prev = appt.state
+        appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, ctx.now
+        svc.record_event(s, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "cancel_operational", actor,
+                         ctx.now, res.reason or "rejected by source", {"reason": res.reason or "rejected"}, ev.correlation_id)
+        ev.status, ev.last_error = "done", (res.reason or "rejected")[:300]
+        rep.rejected += 1
+    else:  # transient / outcome unknown
+        ev.attempts += 1
+        ev.last_error = (res.reason or "unavailable")[:300]
+        if ev.attempts >= MAX_WRITEBACK_ATTEMPTS:
+            ev.status = "dead"
+            svc.raise_appointment_exception(
+                s, appt, {"writeback": "outcome unknown after retries"},
+                {"appointment_start": appt.start.isoformat(), "attempts": ev.attempts}, actor, ctx.now,
+                "source writeback exhausted retries; remote outcome unknown", ev.correlation_id)
+            rep.escalated += 1
+        else:
+            ev.available_at = ctx.now + _backoff(ev.attempts)
+            rep.retried += 1
 
 
 # ---- lease expiry and reconciliation -----------------------------------------------------------

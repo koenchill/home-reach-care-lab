@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from homereach import __version__
@@ -180,6 +181,11 @@ def create_app(
     @app.exception_handler(IntegrityError)
     async def db_error(request: Request, exc: IntegrityError) -> JSONResponse:
         log.error("database error", extra={"request_id": _rid(request)})
+        return JSONResponse(envelope(ProblemCode.VERSION_CONFLICT, "concurrent change; refresh and retry", _rid(request)), status_code=409)
+
+    @app.exception_handler(StaleDataError)
+    async def stale_write(request: Request, exc: StaleDataError) -> JSONResponse:
+        # Someone else changed the record between our read and our write (the version check on Referral and Appointment).
         return JSONResponse(envelope(ProblemCode.VERSION_CONFLICT, "concurrent change; refresh and retry", _rid(request)), status_code=409)
 
     @app.exception_handler(Exception)

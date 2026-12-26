@@ -120,6 +120,9 @@ class Referral(Base):
         Index("ix_referral_tenant_state_prio", "tenant_id", "state", "service_priority", "received_at"),
         Index("uq_referral_source", "tenant_id", "source_system", "source_ref", unique=True),
     )
+    # Every UPDATE names the version it read, so a second writer gets StaleDataError (409) and cannot overwrite the first.
+    # The service code sets the new number itself.
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}
 
 
 class Verification(Base):
@@ -185,6 +188,7 @@ class Appointment(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 
     __table_args__ = (Index("ix_appt_clinician_time", "tenant_id", "clinician_id", "start", "end"),)
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}  # as on Referral
 
 
 ACTIVE_APPT_STATES = (

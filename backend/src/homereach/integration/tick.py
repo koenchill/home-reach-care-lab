@@ -1,12 +1,13 @@
 """One pass over the jobs a host can run (OPS-6, INT-4, INT-5).
 
 The issuer supplies one signed claim per command. This process does not sign claims. A missing claim, or a missing
-port, skips that command. A refused claim is recorded and the other commands still run. The purge is always a dry
+port, skips that command. A refused claim or a failed command is recorded and the other commands still run. The purge is always a dry
 run: executing one stays `python -m homereach.retention --execute`. Nothing here starts a clock.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 
 from homereach.domain.errors import DomainError
@@ -22,6 +23,8 @@ from homereach.integration.jobs import (
 from homereach.integration.ports import NoticePort, SchedulerPort
 from homereach.policy import matrix as PM
 from homereach.retention.purge import STANDARD_DAYS, RetentionPolicy
+
+log = logging.getLogger("homereach.tick")
 
 # The order is the one a single visit needs: write the booking, deliver the notice, ask the source, then copy.
 COMMANDS = (
@@ -43,7 +46,7 @@ def tick(
     policy: RetentionPolicy | None = None,
     audit_full_pass: str = "scrape",
 ) -> dict[str, dict]:
-    """Run each supplied command once. Returns one record per command: ok, skipped, or refused.
+    """Run each supplied command once. Returns one record per command: ok, skipped, refused, or failed.
     `audit_full_pass=job` verifies the audit chain from the start. `scrape` leaves that to the metrics scrape."""
     periods = policy if policy is not None else RetentionPolicy(days=dict(STANDARD_DAYS))
     results: dict[str, dict] = {}
@@ -108,6 +111,9 @@ def _reconcile(results: dict, ctx, claim: PM.JobClaim | None, scheduler: Schedul
     except DomainError as exc:
         results["job.reconcile"] = {"status": "refused", "reason": str(exc.code)}
         return
+    except Exception as exc:
+        results["job.reconcile"] = _failed("job.reconcile", exc)
+        return
     results["job.reconcile"] = {"status": "ok", "expired": expired, **found}
 
 
@@ -123,7 +129,17 @@ def _call(results: dict, command: str, claim: PM.JobClaim | None, fn) -> None:
     except DomainError as exc:
         results[command] = {"status": "refused", "reason": str(exc.code)}
         return
+    except Exception as exc:
+        results[command] = _failed(command, exc)
+        return
     results[command] = {"status": "ok", **detail}
+
+
+def _failed(command: str, exc: Exception) -> dict:
+    """One command failing must not stop the ones after it: the lone-worker alerts run late in the pass. Only the type is kept,
+    because a message can quote data."""
+    log.error("%s failed (%s)", command, type(exc).__name__)
+    return {"status": "failed", "reason": type(exc).__name__}
 
 
 def _counts(report) -> dict[str, int]:

@@ -52,6 +52,17 @@ def test_a_refused_claim_does_not_stop_the_other_commands(env: Env):
     assert mismatch["job.purge"]["status"] == "refused"
 
 
+def test_a_failing_command_does_not_stop_the_lone_worker_alerts(env: Env):
+    class Broken(FakeScheduler):
+        def writeback(self, idempotency_key, appointment):
+            raise ConnectionError("patient pt-123 could not be sent")
+
+    env.book("S-101", env.first_slot("S-101", "C-1"), key="tick-book-0002")
+    report = tick(jc(env), {name: claim(name) for name in COMMANDS}, scheduler=Broken(), notifier=FakeNotifier())
+    assert report["job.writeback_schedule"] == {"status": "failed", "reason": "ConnectionError"}  # the type only, never the message
+    assert report["job.raise_safety"]["status"] == "ok"
+
+
 def test_a_tick_does_not_invent_a_notice_port_or_a_scheduler(env: Env):
     report = tick(
         jc(env),

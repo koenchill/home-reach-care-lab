@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, func, or_, select
 
@@ -23,10 +23,9 @@ from homereach.persistence import services as svc
 from homereach.policy import matrix as PM
 from homereach.security.keyring import KeyRing, as_ring
 
-from .context import Ctx, open_ctx
+from .context import Ctx, CtxDep
 
 router = APIRouter(prefix="/api/v1")
-CtxDep = Annotated[Ctx, Depends(open_ctx)]
 NY = ZoneInfo("America/New_York")
 
 NEXT_ACTION = {

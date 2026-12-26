@@ -8,16 +8,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from homereach.persistence import safety
 from homereach.policy import matrix as PM
 
-from .context import Ctx, open_ctx
+from .context import CtxDep
 
 router = APIRouter(prefix="/api/v1/safety", tags=["lone-worker safety"])
-CtxDep = Annotated[Ctx, Depends(open_ctx)]
 AlertPath = Annotated[str, Path(pattern=r"^sa-[0-9a-f]{12}$")]
 
 
