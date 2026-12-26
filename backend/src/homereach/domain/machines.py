@@ -45,6 +45,7 @@ REFERRAL = StateMachine(
         Transition("needs_clinical_review", "on_hold", "place_hold", frozenset({R.CLINICAL_REVIEWER}), ("hold_reason",), ("create_hold_task",), "referral.hold_placed", 14 * 86400),
         Transition("on_hold", "validation_pending", "resume", _ANY_STAFF | {R.CLINICAL_REVIEWER}, ("resume_reason",), ("create_validation_task",), "referral.hold_resumed"),
         Transition("scheduled", "ready", "reopen_after_cancellation", _ANY_STAFF | _SYS, ("cancellation_category",), ("release_capacity_after_reconciliation",), "referral.reopened"),
+        Transition("scheduled", "ready", "reopen_after_missed_visit", _SYS, ("visit_outcome",), (), "referral.reopened"),
         Transition("scheduled", "completed", "record_completion", frozenset({R.FIELD_CLINICIAN, R.CLINICAL_REVIEWER}), ("encounter_reference", "authenticated_evidence"), ("report_completed_care",), "referral.completed"),
         *[
             Transition(s, "closed", "close", _ANY_STAFF, ("closure_reason",), ("release_capacity_after_reconciliation",), "referral.closed")
@@ -137,8 +138,10 @@ APPOINTMENT = StateMachine(
         ],
         *[
             Transition("unresolved", s, "resolve", frozenset({R.RECONCILIATION_OWNER}), ("source_fact", "local_fact", "resolution_ref"), (), "appointment.resolved")
-            for s in ("source_confirmed", "documentation_pending", *_APPOINTMENT_TERMINALS)
+            for s in ("source_confirmed", "checked_in", "documentation_pending", *_APPOINTMENT_TERMINALS)
         ],
+        # The exception stays open and owned; the clinician can still say they have left. Only with an open check-in (persistence.services).
+        Transition("unresolved", "unresolved", "check_out", frozenset({R.FIELD_CLINICIAN}), ("checkout_time",), ("stop_safety_timer",), "appointment.checked_out"),
     ],
 )
 

@@ -107,7 +107,7 @@ def test_a_short_list_keeps_its_old_shape_and_adds_a_null_cursor(name):
     env, path, who = make(name, 2)
     body = env.call("GET", path, who).json()
     assert len(body["items"]) == 2 and body["next_cursor"] is None
-    assert set(body) - {"patient_ref"} == {"items", "next_cursor"}
+    assert set(body) - {"patient_ref", "recorded", "not_recorded"} == {"items", "next_cursor"}
 
 
 @pytest.mark.parametrize("name", CASES)

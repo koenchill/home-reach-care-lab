@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -211,7 +211,8 @@ class ActiveAppointment(NamedTuple):
 
 
 def load_active_appointments(session: Session, tenant_id: str) -> list[ActiveAppointment]:
-    """Every in-flight appointment of the tenant with its referral's place and equipment, in ONE query. The builders below used to ask
+    """Every in-flight appointment of the tenant, and every ended one the source may still hold, with its referral's place and equipment,
+    in ONE query. The builders below used to ask
     the database once per clinician, once per pool and once per appointment, so a read of slots took a number of queries that grew
     with the roster (and with the appointments). A referral of another tenant counts as not found (row-level security already made it so
     on PostgreSQL), so its place is never used."""
@@ -220,7 +221,8 @@ def load_active_appointments(session: Session, tenant_id: str) -> list[ActiveApp
                Referral.patient_location, Referral.equipment)
         .select_from(Appointment)
         .outerjoin(Referral, and_(Referral.id == Appointment.referral_id, Referral.tenant_id == Appointment.tenant_id))
-        .where(Appointment.tenant_id == tenant_id, Appointment.state.in_(ACTIVE_APPT_STATES))
+        .where(Appointment.tenant_id == tenant_id,
+               or_(Appointment.state.in_(ACTIVE_APPT_STATES), Appointment.awaiting_source_release))
         .order_by(Appointment.start, Appointment.id)
     ).all()
     return [ActiveAppointment(*r) for r in rows]
@@ -355,7 +357,7 @@ def book_appointment(session: Session, *, tenant_id: str, referral_id: str, clin
     _bump_capacity_day(session, tenant_id, clinician_id, local_day, seen)
     record_event(session, tenant_id, "appointment", appt.id, None, "reservation_pending", "book", actor, now, rationale,
                  {"referral_id": ref.id, "clinician_id": clinician_id}, correlation_id)
-    enqueue_outbox(session, tenant_id, "schedule.writeback", f"book:{appt.id}:1",
+    enqueue_outbox(session, tenant_id, "schedule.writeback", booking_key(appt.id),
                    {"appointment_id": appt.id, "referral_id": ref.id, "source_version": ref.source_version}, correlation_id,
                    now=now)
     ref.version += 1
@@ -369,25 +371,74 @@ def cancel_appointment(session: Session, appt: Appointment, *, category: str, ro
         raise DomainError(ProblemCode.VALIDATION_ERROR, "category must be patient, operational or provider")
     if not rationale.strip():
         raise DomainError(ProblemCode.MISSING_EVIDENCE, "a rationale is required")
-    t = APPOINTMENT.apply(appt.state, command, role, {"reason": rationale})
-    prev = appt.state
-    appt.state, appt.version, appt.change_seq, appt.updated_at = t.to_state, appt.version + 1, appt.change_seq + 1, now
-    record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, command, actor, now, rationale,
-                 {"reason": rationale}, correlation_id)
-    _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
-    # capacity is NOT released here: only after source reconciliation (worker). Record the intent via the outbox.
-    enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.change_seq}",
-                   {"appointment_id": appt.id, "category": category, "kind": "cancellation", "change_seq": appt.change_seq},
-                   correlation_id, now=now)
+    _cancel_locally(session, appt, command, role, actor, now, rationale, correlation_id)
+    _ask_source_to_cancel(session, appt, now, correlation_id)
+    _notify_cancellation(session, appt, category, now, correlation_id)
     _reopen_referral_after_cancellation(session, appt, category, actor, now, rationale, correlation_id)
     return appt
 
 
+def _cancel_locally(session: Session, appt: Appointment, command: str, role: str, actor: str, now: datetime, reason: str,
+                    correlation_id: str) -> None:
+    t = APPOINTMENT.apply(appt.state, command, role, {"reason": reason})
+    prev = appt.state
+    appt.state, appt.version, appt.change_seq, appt.updated_at = t.to_state, appt.version + 1, appt.change_seq + 1, now
+    record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, command, actor, now, reason,
+                 {"reason": reason}, correlation_id)
+    _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
+
+
+def _notify_cancellation(session: Session, appt: Appointment, category: str, now: datetime, correlation_id: str) -> None:
+    """The patient's notice (`run_notices`). Telling the source is `_ask_source_to_cancel`."""
+    enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.change_seq}",
+                   {"appointment_id": appt.id, "category": category, "kind": "cancellation", "change_seq": appt.change_seq},
+                   correlation_id, now=now)
+
+
+def booking_key(appointment_id: str) -> str:
+    """The key a booking is written to the source under, and is looked up and cancelled by."""
+    return f"book:{appointment_id}:1"
+
+
+def source_cancel_key(appointment_id: str) -> str:
+    return f"cancel_source:{appointment_id}"
+
+
+def _ask_source_to_cancel(session: Session, appt: Appointment, now: datetime, correlation_id: str) -> None:
+    """The visit has ended here. Its time stays taken until the source says it let the booking go: the source may have booked it even when
+    no confirmation reached us, because the worker may be waiting for the answer at this moment."""
+    appt.awaiting_source_release = True
+    enqueue_outbox(session, appt.tenant_id, "schedule.cancel_source", source_cancel_key(appt.id), {"appointment_id": appt.id},
+                   correlation_id, now=now)
+
+
+def release_at_source(appt: Appointment, now: datetime) -> None:
+    """The source cancelled the booking, or has none. Only now can someone else have the time."""
+    appt.awaiting_source_release, appt.version, appt.updated_at = False, appt.version + 1, now
+
+
+def reject_booking(session: Session, appt: Appointment, *, reason: str, actor: str, now: datetime, correlation_id: str) -> None:
+    """The source refused the booking, so it holds nothing and the time is free at once. The referral goes back to ready, and a patient
+    who had been told of a visit (this one replaced it) is told that it is off."""
+    ref = session.get(Referral, appt.referral_id)
+    patient_expects_a_visit = ref is not None and ref.state == "scheduled"
+    _cancel_locally(session, appt, "cancel_operational", R.SYSTEM, actor, now, reason, correlation_id)
+    if patient_expects_a_visit:
+        _notify_cancellation(session, appt, "operational", now, correlation_id)
+    _reopen_referral_after_cancellation(session, appt, "operational", actor, now, reason, correlation_id)
+
+
 def _reopen_referral_after_cancellation(session: Session, appt: Appointment, category: str, actor: str, now: datetime,
                                         rationale: str, correlation_id: str) -> bool:
-    """When a cancellation leaves a scheduled referral with no visit that still holds capacity, return it to ready.
+    return _reopen_referral(session, appt, "reopen_after_cancellation", {"cancellation_category": category}, actor, now, rationale,
+                            correlation_id)
 
-    The command is the system's, applied because of the cancellation. It is not a second decision the person types.
+
+def _reopen_referral(session: Session, appt: Appointment, command: str, evidence: dict[str, Any], actor: str, now: datetime,
+                     rationale: str, correlation_id: str) -> bool:
+    """When a visit ends without care and leaves a scheduled referral with no open visit, return it to ready so it can be booked again.
+
+    The command is the system's, applied because of what happened to the visit. It is not a second decision the person types.
     A referral that was not scheduled, and one that still has an active or unresolved visit, is left as it is.
     """
     ref = session.get(Referral, appt.referral_id)
@@ -397,8 +448,7 @@ def _reopen_referral_after_cancellation(session: Session, appt: Appointment, cat
         Appointment.referral_id == ref.id, Appointment.state.in_(ACTIVE_APPT_STATES))).first()
     if still_open is not None:
         return False
-    transition_referral(session, ref, "reopen_after_cancellation", R.SYSTEM, actor, now, rationale,
-                        {"cancellation_category": category}, correlation_id)
+    transition_referral(session, ref, command, R.SYSTEM, actor, now, rationale, evidence, correlation_id)
     return True
 
 
@@ -449,6 +499,7 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
     apply_appointment_command(session, appt, "reschedule", role, actor, now, rationale,
                               {"new_appointment_id": replacement_id}, correlation_id)
     appt.change_seq += 1
+    _ask_source_to_cancel(session, appt, now, correlation_id)
     session.flush()
     _scores.invalidate_for_appointment(session, appt.id, "rescheduled", now)
     replacement = Appointment(
@@ -463,7 +514,7 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
     _bump_capacity_day(session, appt.tenant_id, clinician_id, local_day, seen)
     record_event(session, appt.tenant_id, "appointment", replacement.id, None, "reservation_pending", "book", actor, now,
                  rationale, {"referral_id": ref.id, "clinician_id": clinician_id, "replaces": appt.id}, correlation_id)
-    enqueue_outbox(session, appt.tenant_id, "schedule.writeback", f"book:{replacement.id}:1",
+    enqueue_outbox(session, appt.tenant_id, "schedule.writeback", booking_key(replacement.id),
                    {"appointment_id": replacement.id, "referral_id": ref.id, "source_version": ref.source_version},
                    correlation_id, now=now)
     enqueue_outbox(session, appt.tenant_id, "schedule.notify", f"reschedule:{appt.id}:{appt.change_seq}",
@@ -476,13 +527,23 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
 def apply_appointment_command(session: Session, appt: Appointment, command: str, role: str, actor: str, now: datetime,
                               rationale: str, evidence: dict[str, Any], correlation_id: str) -> Appointment:
     t = APPOINTMENT.apply(appt.state, command, role, evidence)
+    if appt.state == "unresolved" and command == "check_out" and not appt.clinician_on_site:
+        raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "there is no open check-in to check out from", {"state": appt.state})
     prev = appt.state
-    appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
+    appt.state, appt.version = t.to_state, appt.version + 1
+    if t.to_state != prev:  # a check-out from an open exception must not restart the time its owner has to resolve it
+        appt.updated_at = now
+    if command == "check_in":
+        appt.clinician_on_site = True
+    elif command in ("check_out", "mark_service_incomplete"):
+        appt.clinician_on_site = False
     if command == "confirm":
         appt.external_id, appt.source_version = str(evidence["external_id"]), int(evidence["source_version"])
         appt.lease_expires_at = None
     record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, command, actor, now, rationale,
                  evidence, correlation_id)
+    if command in ("mark_no_show", "mark_service_incomplete"):  # the patient still needs the care
+        _reopen_referral(session, appt, "reopen_after_missed_visit", {"visit_outcome": t.to_state}, actor, now, rationale, correlation_id)
     return appt
 
 
@@ -522,6 +583,17 @@ def confirm_appointment(session: Session, appt: Appointment, *, external_id: str
     return appt
 
 
+def _state_before_exception(session: Session, appt: Appointment) -> str:
+    """Where a confirmed exception returns to. A visit that was under way or finished must not go back to "not started": the clinician
+    could then no longer check out, and the visit note and documentation would have nowhere to go."""
+    if appt.clinician_on_site:
+        return "checked_in"
+    arrived = session.execute(select(StateEventRow.id).where(
+        StateEventRow.tenant_id == appt.tenant_id, StateEventRow.machine == "appointment", StateEventRow.entity_id == appt.id,
+        StateEventRow.command == "check_in").limit(1)).first()
+    return "documentation_pending" if arrived else "source_confirmed"
+
+
 def resolve_appointment(session: Session, appt: Appointment, *, resolution: str, finding_kind: str, external_id: str | None,
                         source_version: int | None, resolution_ref: str, actor: str, role: str, now: datetime,
                         rationale: str, correlation_id: str) -> Appointment:
@@ -531,7 +603,7 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
     if resolution == "confirm":
         if finding_kind != "remote_found" or not external_id or source_version is None:
             raise DomainError(ProblemCode.MISSING_EVIDENCE, "confirming requires a reconciliation finding that the source holds it")
-        to = "source_confirmed"
+        to = _state_before_exception(session, appt)
     elif resolution == "cancel":
         if finding_kind == "remote_found":
             raise DomainError(ProblemCode.VALIDATION_ERROR, "the source holds this booking; confirm it or cancel it at the source first")
@@ -543,17 +615,18 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
     t = APPOINTMENT.apply(appt.state, "resolve", role, evidence, to=to)
     prev = appt.state
     appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
-    if to == "source_confirmed":
+    if resolution == "confirm":
         appt.external_id, appt.source_version, appt.lease_expires_at = external_id, source_version, None
     record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "resolve", actor, now, rationale,
                  evidence, correlation_id)
-    if to == "source_confirmed":
+    if resolution == "confirm":
         _schedule_referral(session, appt, actor, R.SYSTEM, now, correlation_id)
     else:
+        appt.change_seq += 1  # a notice is stored per change; the old number belongs to the confirmation already sent
         _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)
-        enqueue_outbox(session, appt.tenant_id, "schedule.cancel", f"cancel:{appt.id}:{appt.version}",
-                       {"appointment_id": appt.id, "category": "operational", "kind": "cancellation", "change_seq": appt.change_seq},
-                       correlation_id, now=now)
+        if finding_kind != "remote_absent":
+            _ask_source_to_cancel(session, appt, now, correlation_id)
+        _notify_cancellation(session, appt, "operational", now, correlation_id)
         _reopen_referral_after_cancellation(session, appt, "operational", actor, now, rationale, correlation_id)
     return appt
 

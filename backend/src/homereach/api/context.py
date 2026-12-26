@@ -8,13 +8,13 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.persistence import access, revocation
+from homereach.persistence import access, disclosures, revocation
 from homereach.persistence.audit_sink import SqlAuditSink
 from homereach.persistence.db import tenant_session
 from homereach.persistence.models import IdempotencyReceipt
@@ -61,8 +61,11 @@ class Ctx:
         try:
             decision = authorize(self.principal, action, resource, purpose, self.now, self.correlation_id)
         except DomainError as e:
-            # Denials are audited in their own transaction so they survive the request rollback.
+            # Denials are audited in their own transaction so they survive the request rollback. The request's transaction ends
+            # first: a first-seen or role-change record holds the audit chain's lock until then, and this one would wait for it.
+            self.session.rollback()
             with tenant_session(self.app_state.session_factory, self.principal.tenant_id) as s:
+                access.enrich(s, sink, self.principal, self.now, self.correlation_id)  # who asked is kept, not only that it was refused
                 sink.append(s, kind="auth", actor=self.actor, tenant=self.tenant, action=action, purpose=purpose,
                             result=e.details.get("audit", {}).get("result", "deny"), correlation_id=self.correlation_id,
                             object=f"{resource.kind}:{resource.id}" if resource else None)
@@ -76,6 +79,10 @@ class Ctx:
             if grant_id:
                 access.record_use(self.session, grant_id, self.now)
             self.app_state.metrics.break_glass_uses.inc()
+            patient = disclosures.patient_of(self.session, self.tenant, resource.kind, resource.id) if resource else None
+            if patient is not None:
+                disclosures.record(self.session, tenant_id=self.tenant, patient_ref=patient, disclosed_to=disclosures.EMERGENCY,
+                                   purpose=purpose, by=self.actor, at=self.now)
         sink.append(self.session, kind=k, actor=self.actor, tenant=self.tenant, action=action, purpose=purpose,
                     result=decision.audit["result"], correlation_id=self.correlation_id,
                     object=decision.audit.get("object"), details=details)
@@ -126,7 +133,10 @@ def _correlation_ok(value: str | None) -> bool:
 
 
 def open_ctx(request: Request) -> Iterator[Ctx]:
-    """FastAPI dependency: authenticate, then run the request inside a tenant-scoped transaction."""
+    """FastAPI dependency: authenticate, then run the request inside a tenant-scoped transaction.
+
+    Use it as `CtxDep`. Its function scope commits before the response is sent, so a success is never answered for a change that
+    then fails to commit."""
     st = request.app.state
     principal = st.identity.authenticate(request.headers.get("authorization"))
     corr = correlation_id(request.headers, request.state.request_id)
@@ -140,6 +150,9 @@ def open_ctx(request: Request) -> Iterator[Ctx]:
             # One outcome per verified token: a session that was ended is not counted as accepted.
             st.metrics.identity_authentications.inc(result="revoked" if principal.session_revoked else "accepted")
         yield Ctx(request, s, principal, now, corr)
+
+
+CtxDep = Annotated[Ctx, Depends(open_ctx, scope="function")]
 
 
 def _ended_at_provider(st: Any, principal: Principal, session: Session, now: datetime) -> bool:

@@ -50,6 +50,8 @@ describe("record a no-show", () => {
       rationale: "patient was not present",
       expected_version: 7,
     });
+    const reads = m.calls.filter((c) => c.method === "GET" && c.url === "/api/v1/referrals/S-101");
+    expect(reads.length).toBe(2); // the referral may be ready again, with a new version
     await expectNoA11yViolations();
   });
 

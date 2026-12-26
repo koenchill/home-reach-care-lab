@@ -63,6 +63,7 @@ import type {
   Proposals,
   SubjectState,
   SupportScore,
+  VisitNotes,
   Workspace,
 } from "./types";
 
@@ -105,6 +106,7 @@ export const ENDPOINTS = {
   visitComplete: { method: "post", path: "/api/v1/visits/{appointment_id}/complete" },
   visitNoShow: { method: "post", path: "/api/v1/visits/{appointment_id}/no-show" },
   visitIncomplete: { method: "post", path: "/api/v1/visits/{appointment_id}/service-incomplete" },
+  visitNotes: { method: "get", path: "/api/v1/visits/{appointment_id}/notes" },
   supportScore: { method: "get", path: "/api/v1/referrals/{referral_id}/support-score" },
   downtime: { method: "get", path: "/api/v1/export/downtime-schedule" },
   accessReport: { method: "get", path: "/api/v1/access/review-report" },
@@ -202,7 +204,8 @@ export function createClient(opts: ClientOptions) {
     if (!res.ok) {
       const env = (json as { error?: { code?: string; message?: string; requestId?: string; details?: Record<string, unknown> } } | null)?.error;
       const err = new ApiError(env?.code ?? "unknown_error", env?.message ?? res.statusText, res.status, env?.requestId ?? "", env?.details ?? {});
-      if (res.status === 401) opts.onUnauthenticated?.();
+      // A refused offline lease is also a 401, but the person is still signed in. Ending the session would discard their unsent notes.
+      if (res.status === 401 && err.code !== "lease_expired") opts.onUnauthenticated?.();
       throw err;
     }
     return json as T;
@@ -298,9 +301,11 @@ export function createClient(opts: ClientOptions) {
     /** Records that the patient was not present. Does not close the referral and does not record completed care. */
     markNoShow: (id: string, body: NoShowIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitNoShow.path, "appointment_id", id), body),
-    /** Records that the visit happened and the service was not completed. Not a no-show. Does not change the referral. */
+    /** Records that the visit happened and the service was not completed. Not a no-show. A scheduled referral with no other visit is ready again. */
     markServiceIncomplete: (id: string, body: IncompleteServiceIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitIncomplete.path, "appointment_id", id), body),
+    /** The notes the clinician recorded on their device for this visit. Not the authenticated documentation. */
+    visitNotes: (id: string) => request<VisitNotes>("get", fillWith(ENDPOINTS.visitNotes.path, "appointment_id", id)),
     supportScore: (id: string) => request<SupportScore>("get", fill(ENDPOINTS.supportScore.path, id)),
     downtime: () => request<Downtime>("get", ENDPOINTS.downtime.path),
     accessReport: (sinceDays = 90) =>

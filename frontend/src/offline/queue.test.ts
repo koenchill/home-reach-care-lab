@@ -81,6 +81,27 @@ describe("offline queue", () => {
     expect(q.canRecord("check_out", "A-1")).toBe(false);
   });
 
+  it("lets the clinician check out of a disputed visit, once", () => {
+    const q = started([visit("A-3", { state: "unresolved" })]);
+    expect(q.canRecord("check_in", "A-3")).toBe(false);
+    q.record("check_out", "A-3");
+    expect(q.canRecord("check_out", "A-3")).toBe(false);
+  });
+
+  it("sends one event at a time after a refused batch, until the queue is empty", () => {
+    const q = started();
+    const a = q.record("check_in", "A-1");
+    const b = q.record("check_out", "A-2");
+    q.sendOneByOne();
+    expect(q.nextBatch()?.events.map((e) => e.client_event_id)).toEqual([a.client_event_id]);
+    q.fail([a], "validation_error", "m");
+    expect(q.nextBatch()?.events.map((e) => e.client_event_id)).toEqual([b.client_event_id]);
+    q.settle([result(b.client_event_id, "accepted")]);
+    q.record("visit_note", "A-1", "x");
+    q.record("visit_note", "A-1", "y");
+    expect(q.nextBatch()?.events).toHaveLength(2);
+  });
+
   it("stamps each event with its own time and ids, and sends exactly the whitelisted fields", () => {
     const q = started();
     const a = q.record("check_in", "A-1");

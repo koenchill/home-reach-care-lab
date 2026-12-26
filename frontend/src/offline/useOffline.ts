@@ -35,10 +35,13 @@ export function useOfflineSync(): void {
       })
       .catch((e: unknown) => {
         busy.current = false;
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401) {
-          offline.fail(batch.events, e.code, e.message); // refused outright: do not retry forever
+        // An ended session (401) clears the queue elsewhere; a lease the server does not accept is a refusal like any other.
+        const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && (![401, 409, 429].includes(e.status) || e.code === "lease_expired");
+        if (refused) {
+          if (batch.events.length > 1) offline.sendOneByOne(); // one event may be at fault: do not lose the others with it
+          else offline.fail(batch.events, e.code, e.message); // refused outright: do not retry forever
         } else {
-          timer = setTimeout(() => setRetry((n) => n + 1), RETRY_MS); // offline again, server busy or down: try later
+          timer = setTimeout(() => setRetry((n) => n + 1), RETRY_MS); // offline again, server busy or down, or a clash (409): try later; a resend is harmless
         }
       });
     return () => {

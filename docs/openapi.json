@@ -3307,7 +3307,7 @@
     },
     "/api/v1/patients/{patient_ref}/disclosures": {
       "get": {
-        "description": "Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is.",
+        "description": "Oldest first. The list is only complete when `next_cursor` is null; follow it until it is. `recorded` and `not_recorded` say what\nthe log covers: an empty list does not show that nothing was disclosed.",
         "operationId": "disclosures_api_v1_patients__patient_ref__disclosures_get",
         "parameters": [
           {
@@ -4500,7 +4500,7 @@
     },
     "/api/v1/visits/{appointment_id}/no-show": {
       "post": {
-        "description": "Records that the patient was not present. Does not close the referral and does not record completed care.\nOnly from a source-confirmed appointment.",
+        "description": "Records that the patient was not present. Does not close the referral and does not record completed care.\nOnly from a source-confirmed appointment. A scheduled referral with no other open visit returns to ready, so it can be booked again.",
         "operationId": "mark_no_show_api_v1_visits__appointment_id__no_show_post",
         "parameters": [
           {
@@ -4550,9 +4550,51 @@
         "summary": "Mark No Show"
       }
     },
+    "/api/v1/visits/{appointment_id}/notes": {
+      "get": {
+        "description": "The notes a clinician recorded on their device for this visit, oldest first. Reading them is audited like the referral. A note\nis what the clinician reported; it is not the authenticated documentation of the visit.",
+        "operationId": "list_visit_notes_api_v1_visits__appointment_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Visit Notes Api V1 Visits  Appointment Id  Notes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Visit Notes"
+      }
+    },
     "/api/v1/visits/{appointment_id}/service-incomplete": {
       "post": {
-        "description": "Records that the visit happened and the service was not completed. Not a no-show and not completed care.\nOnly from documentation pending. Does not change the referral.",
+        "description": "Records that the visit happened and the service was not completed. Not a no-show and not completed care.\nOnly from documentation pending. A scheduled referral with no other open visit returns to ready, so it can be booked again.",
         "operationId": "mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post",
         "parameters": [
           {

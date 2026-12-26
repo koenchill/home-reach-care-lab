@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import IntegrityError
@@ -26,7 +26,7 @@ from homereach.domain.errors import DomainError, ProblemCode
 from homereach.persistence import revocation
 
 from .auth import HmacIdentity
-from .context import Ctx, open_ctx
+from .context import Ctx, CtxDep
 from .guards import envelope
 from .oidc import MAX_TOKEN_CHARS, OidcIdentity, Reject
 
@@ -107,7 +107,6 @@ def backchannel_logout(request: Request) -> Response:
     return Response(status_code=200)
 
 
-CtxDep = Annotated[Ctx, Depends(open_ctx)]
 
 
 class EndIn(BaseModel):

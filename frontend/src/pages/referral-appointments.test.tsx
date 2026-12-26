@@ -46,6 +46,24 @@ describe("appointments on a referral", () => {
     await expectNoA11yViolations();
   });
 
+  it("shows the notes a clinician recorded for a visit, and says when there are none", async () => {
+    const note = { occurred_at: "2026-10-20T13:20:00+00:00", recorded_at: "2026-10-20T15:00:00+00:00", by: "clin-1", text: "Gate code changed" };
+    const m = mockFetch({
+      ...routes([pending, { ...pending, id: "A-10" }]),
+      "GET /api/v1/visits/A-9/notes": { body: { items: [note] } },
+      "GET /api/v1/visits/A-10/notes": { body: { items: [] } },
+    });
+    const user = await signedInApp(m.fetch, HASH);
+    await user.click(await screen.findByRole("button", { name: "Show appointments" }));
+    await user.click(await screen.findByRole("button", { name: "Show notes for A-9" }));
+    expect(await screen.findByText(/clin-1: Gate code changed/)).toBeInTheDocument();
+    expect(screen.getByText(/not the authenticated documentation/)).toBeInTheDocument();
+    await expectNoA11yViolations();
+    await user.click(screen.getByRole("button", { name: "Show notes for A-10" }));
+    expect(await screen.findByText("No note is stored for this visit.")).toBeInTheDocument();
+    expect(screen.queryByText(/Gate code changed/)).not.toBeInTheDocument();
+  });
+
   it("says when none are stored", async () => {
     const m = mockFetch(routes([]));
     const user = await signedInApp(m.fetch, HASH);

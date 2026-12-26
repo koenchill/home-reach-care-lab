@@ -8,16 +8,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from homereach.persistence import access
 from homereach.policy import matrix as PM
 
-from .context import Ctx, open_ctx
+from .context import CtxDep
 
 router = APIRouter(prefix="/api/v1/access", tags=["access governance"])
-CtxDep = Annotated[Ctx, Depends(open_ctx)]
 SubjectPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9._:@-]{1,64}$")]
 GrantPath = Annotated[str, Path(pattern=r"^bg-[0-9a-f]{12}$")]
 AttestationPath = Annotated[str, Path(pattern=r"^att-[0-9a-f]{12}$")]

@@ -785,7 +785,8 @@ export interface paths {
         };
         /**
          * Disclosures
-         * @description Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is.
+         * @description Oldest first. The list is only complete when `next_cursor` is null; follow it until it is. `recorded` and `not_recorded` say what
+         *     the log covers: an empty list does not show that nothing was disclosed.
          */
         get: operations["disclosures_api_v1_patients__patient_ref__disclosures_get"];
         put?: never;
@@ -1319,9 +1320,30 @@ export interface paths {
         /**
          * Mark No Show
          * @description Records that the patient was not present. Does not close the referral and does not record completed care.
-         *     Only from a source-confirmed appointment.
+         *     Only from a source-confirmed appointment. A scheduled referral with no other open visit returns to ready, so it can be booked again.
          */
         post: operations["mark_no_show_api_v1_visits__appointment_id__no_show_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visits/{appointment_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Visit Notes
+         * @description The notes a clinician recorded on their device for this visit, oldest first. Reading them is audited like the referral. A note
+         *     is what the clinician reported; it is not the authenticated documentation of the visit.
+         */
+        get: operations["list_visit_notes_api_v1_visits__appointment_id__notes_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1340,7 +1362,7 @@ export interface paths {
         /**
          * Mark Service Incomplete
          * @description Records that the visit happened and the service was not completed. Not a no-show and not completed care.
-         *     Only from documentation pending. Does not change the referral.
+         *     Only from documentation pending. A scheduled referral with no other open visit returns to ready, so it can be booked again.
          */
         post: operations["mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post"];
         delete?: never;
@@ -4331,6 +4353,39 @@ export interface operations {
                 "application/json": components["schemas"]["NoShowIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_visit_notes_api_v1_visits__appointment_id__notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

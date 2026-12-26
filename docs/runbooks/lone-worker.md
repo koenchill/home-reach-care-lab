@@ -11,7 +11,10 @@ acknowledged by a person.
 
 ## What the software does today
 
-- A visit still `checked_in` past its planned end plus the grace period gets one alert record (`GET /api/v1/safety/alerts` records any
+- A clinician who checked in is on site until they check out (`appointment.clinician_on_site`), **whatever happens to the booking in
+  between**. A source change that moves the visit to `unresolved`, or an owner who cancels it, does not stop the alert. The clinician can
+  still check out of a disputed visit; the dispute stays open for its owner.
+- A clinician still on site past the visit's planned end plus the grace period gets one alert record (`GET /api/v1/safety/alerts` records any
   that are due when someone with `safety.read` looks; `homereach_safety_alerts_overdue` counts them even if nobody looks).
 - The list shows, for each alert: appointment and clinician ids, planned end, the location reference given at check-in, minutes open and
   who should be responding now (on-call supervisor, then the operations leader, then the welfare-check protocol).

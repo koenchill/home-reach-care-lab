@@ -18,6 +18,9 @@ Status: **draft, unapproved.** Owner: reconciliation owner (named by operations;
    reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it.
 3. List appointments in `pending` or `unresolved`. For each, ask the source system and record the outcome
    (`POST /api/v1/appointments/{id}/resolve`). Never retry a timed-out write without its original idempotency key.
+   A visit cancelled or moved here is also cancelled at the source, and its time stays held until the source says so. The page lists
+   the ones still held. Where it says a person is needed, cancel the booking in the source system. The next reconciliation pass asks
+   again and frees the time. Do not free it by editing a row: the source would still send a clinician.
 4. Quarantined inbound events (same version, different content): the source owner explains; do not edit stored events.
    An event still quarantined 24 hours after it arrived raises `InboundQuarantineOverdue` (a ticket). Twenty-four hours is the working
    reading of this daily step. It is not a legal deadline, and a privacy officer has not reviewed it. The ticket does not retry the

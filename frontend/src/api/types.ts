@@ -54,6 +54,8 @@ export interface ReconciliationReport {
   dead_letter_count: number;
   appointments_by_state: Record<string, number>;
   unresolved: { appointment_id: string; age_hours: number; sla_breached: boolean; latest_finding: string | null }[];
+  /** Visits cancelled or moved here whose booking the source has not let go. `needs_person` when it refused or never answered. */
+  awaiting_source_release: { appointment_id: string; start: string; state: string; needs_person: boolean; latest_finding: string | null }[];
   identity_reviews_pending: number;
   note: string;
 }
@@ -69,6 +71,9 @@ export interface DisclosurePage {
   patient_ref: string;
   items: DisclosureItem[];
   next_cursor: string | null;
+  /** What the log covers and what it does not. */
+  recorded: string[];
+  not_recorded: string[];
 }
 
 export interface QueueItem {
@@ -231,6 +236,11 @@ export interface AppointmentView {
 
 export interface AppointmentList {
   items: AppointmentView[];
+}
+
+/** What `GET /visits/{id}/notes` returns, oldest first. `occurred_at` is the device's time; `recorded_at` is when the server got it. */
+export interface VisitNotes {
+  items: { occurred_at: string; recorded_at: string; by: string; text: string }[];
 }
 
 /** One referral state change. The written reason and the evidence are not in this response. */

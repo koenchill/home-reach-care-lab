@@ -26,6 +26,8 @@ has no row. The row is as trustworthy as the database.
 - The claim must be for command `job.purge`, name the same tenant as `--tenant`, be unexpired (at most one hour) and not predate the
   current recovery epoch. Anything else is refused, and the refusal is audited, before any data is read.
 - A legal hold always wins: a tenant hold skips every class, patient and referral holds keep those records and are counted as blocked.
+  They also keep the idempotency receipts and outbox events that name a held referral or one of its visits. A hold on a patient follows
+  the patient when an identity review links two records.
 - The audit chain, the disclosure log and the score display log are never purged.
 
 ## Getting a claim
@@ -66,4 +68,6 @@ fresh claim will do (a container platform's scheduled job, or a cron entry on th
 ## Evidence
 
 `backend/tests/test_retention_runner.py` (dry-run default, approval required, empty-period refusal, claim refusals, epoch fencing,
-legal hold, no identifiers) and `backend/tests/test_retention_legal_hold.py` (what each class removes and keeps).
+legal hold, no identifiers), `backend/tests/test_retention_legal_hold.py` (what each class removes and keeps) and
+`backend/tests/test_disclosures_and_holds.py` (nothing about a purged referral is left in any table except the logs kept on purpose, holds
+  after an identity link, held receipts and events). `test_postgres_integrity.py` runs the same path under row-level security.

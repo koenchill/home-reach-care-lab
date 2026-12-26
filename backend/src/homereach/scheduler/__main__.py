@@ -6,7 +6,7 @@ Off unless `HOMEREACH_SCHEDULER=on`. On reads one signed claim per file from `HO
 wrote those files. This process does not sign claims and does not loop. The purge is always a dry run. Executing a
 purge stays `python -m homereach.retention --execute`. Turning this on is not a hosted scheduler and does not close H2.1.
 
-Exit status: 0 done (including off), 1 a claim was refused, 2 misuse.
+Exit status: 0 done (including off), 1 a claim was refused or a command failed, 2 misuse.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     report = _run(settings, claims)
     print(json.dumps(report, sort_keys=True))
-    if any(row.get("status") == "refused" for row in report.values()):
+    if any(row.get("status") in ("refused", "failed") for row in report.values()):
         return 1
     if report.get("audit.full_pass", {}).get("bad"):
         return 1

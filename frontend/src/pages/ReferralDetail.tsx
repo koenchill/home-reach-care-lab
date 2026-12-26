@@ -84,8 +84,8 @@ export function ReferralDetail({ id }: { id: string }) {
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
       <RescheduleVisit id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
-      <NoShow id={id} online={online} />
-      <IncompleteService id={id} online={online} />
+      <NoShow id={id} online={online} onRecorded={reloadRef} />
+      <IncompleteService id={id} online={online} onRecorded={reloadRef} />
       <RecordCompletion id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <IssueProposals id={id} online={online} />
       <ReferralAppointments id={id} online={online} />
@@ -173,9 +173,32 @@ function JobPanel({ id }: { id: string }) {
   );
 }
 
+function VisitNotes({ id }: { id: string }) {
+  const { client } = useSession();
+  const [notes, reload] = useLoad(() => client.visitNotes(id), `notes:${id}`);
+
+  return (
+    <>
+      <h3>{t("detail.notes", { id })}</h3>
+      <p>{t("detail.notes.help")}</p>
+      {notes.status === "loading" && <Loading />}
+      {notes.status === "error" && <ErrorNotice error={notes.error} onRetry={reload} />}
+      {notes.status === "ok" && notes.data.items.length === 0 && <p>{t("detail.notes.none")}</p>}
+      {notes.status === "ok" && notes.data.items.length > 0 && (
+        <ul>
+          {notes.data.items.map((n) => (
+            <li key={`${n.occurred_at}:${n.by}:${n.text}`}>{t("detail.notes.item", { at: formatDateTime(n.occurred_at), by: n.by, text: n.text })}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
   const { client } = useSession();
   const [asked, setAsked] = useState(false);
+  const [notesFor, setNotesFor] = useState<string | null>(null);
   const [page, reload] = useLoad(async () => (asked ? client.referralAppointments(id) : null), asked ? `appts:${id}` : "");
 
   return (
@@ -200,6 +223,7 @@ function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
               <th scope="col">{t("detail.appts.col.time")}</th>
               <th scope="col">{t("detail.appts.col.clinician")}</th>
               <th scope="col">{t("detail.appts.col.state")}</th>
+              <th scope="col">{t("detail.appts.col.notes")}</th>
             </tr>
           </thead>
           <tbody>
@@ -209,11 +233,17 @@ function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
                 <td>{formatDateTime(a.start)}</td>
                 <td>{a.clinician_id}</td>
                 <td>{a.display_state}</td>
+                <td>
+                  <button type="button" disabled={!online} onClick={() => setNotesFor(a.id)}>
+                    {t("detail.notes.show", { id: a.id })}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {notesFor && <VisitNotes key={notesFor} id={notesFor} />}
     </>
   );
 }
@@ -927,7 +957,7 @@ function categoryText(category: string): string {
   return t("cancel.category.other", { category });
 }
 
-function NoShow({ id, online }: { id: string; online: boolean }) {
+function NoShow({ id, online, onRecorded }: { id: string; online: boolean; onRecorded: () => void }) {
   const { client } = useSession();
   const [visitId, setVisitId] = useState("");
   const [loaded, setLoaded] = useState<AppointmentView | null>(null);
@@ -973,6 +1003,7 @@ function NoShow({ id, online }: { id: string; online: boolean }) {
       setVisitId("");
       setAttempt("");
       setRationale("");
+      onRecorded();
     } catch (err) {
       const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
       setFailure(t("noshow.failed", { message: api.message }));
@@ -1021,7 +1052,7 @@ function NoShow({ id, online }: { id: string; online: boolean }) {
   );
 }
 
-function IncompleteService({ id, online }: { id: string; online: boolean }) {
+function IncompleteService({ id, online, onRecorded }: { id: string; online: boolean; onRecorded: () => void }) {
   const { client } = useSession();
   const [visitId, setVisitId] = useState("");
   const [loaded, setLoaded] = useState<AppointmentView | null>(null);
@@ -1067,6 +1098,7 @@ function IncompleteService({ id, online }: { id: string; online: boolean }) {
       setVisitId("");
       setReason("");
       setRationale("");
+      onRecorded();
     } catch (err) {
       const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
       setFailure(t("incomplete.failed", { message: api.message }));

@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, func, or_, select
 
@@ -17,16 +17,16 @@ from homereach.domain import offline as OFF
 from homereach.domain import readiness as RD
 from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
+from homereach.persistence import disclosures as DL
 from homereach.persistence import epoch
 from homereach.persistence import models as M
 from homereach.persistence import services as svc
 from homereach.policy import matrix as PM
 from homereach.security.keyring import KeyRing, as_ring
 
-from .context import Ctx, open_ctx
+from .context import Ctx, CtxDep
 
 router = APIRouter(prefix="/api/v1")
-CtxDep = Annotated[Ctx, Depends(open_ctx)]
 NY = ZoneInfo("America/New_York")
 
 NEXT_ACTION = {
@@ -185,10 +185,11 @@ def referral_view(ref: M.Referral, now: datetime, detail: bool = False, blocked:
 
 def appointment_view(a: M.Appointment) -> dict:
     labels = {"reservation_pending": "reserved (pending source confirmation)", "source_confirmed": "confirmed"}
+    label = labels.get(a.state, a.state) + (" (time held until the source releases it)" if a.awaiting_source_release else "")
     return {
         "id": a.id, "referral_id": a.referral_id, "clinician_id": a.clinician_id, "start": a.start.isoformat(),
-        "end": a.end.isoformat(), "timezone": a.tz, "state": a.state, "display_state": labels.get(a.state, a.state),
-        "version": a.version, "external_id": a.external_id,
+        "end": a.end.isoformat(), "timezone": a.tz, "state": a.state, "display_state": label,
+        "version": a.version, "external_id": a.external_id, "awaiting_source_release": a.awaiting_source_release,
         "lease_expires_at": a.lease_expires_at.isoformat() if a.lease_expires_at else None,
         "travel_minutes": a.travel_minutes,
     }
@@ -278,7 +279,7 @@ def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "workspace reset is disabled in production")
     for model in (M.InterventionLog, M.ExperimentAssignment, M.ExperimentDef, M.ScoreInstance,
                   M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay,
-                  M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
+                  M.OfflineEvent, M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
                   M.Referral, M.PatientIdentity, M.ResourcePool, M.Clinician):
         ctx.session.execute(delete(model).where(model.tenant_id == ctx.tenant))
     t = ctx.session.get(M.Tenant, ctx.tenant)
@@ -665,7 +666,7 @@ def complete_visit(appointment_id: str, body: CompleteVisitIn, ctx: CtxDep) -> d
 @router.post("/visits/{appointment_id}/no-show")
 def mark_no_show(appointment_id: str, body: NoShowIn, ctx: CtxDep) -> dict:
     """Records that the patient was not present. Does not close the referral and does not record completed care.
-    Only from a source-confirmed appointment."""
+    Only from a source-confirmed appointment. A scheduled referral with no other open visit returns to ready, so it can be booked again."""
     appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
     ctx.authorize("appointment.no_show", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
     if appt.version != body.expected_version:
@@ -680,7 +681,7 @@ def mark_no_show(appointment_id: str, body: NoShowIn, ctx: CtxDep) -> dict:
 @router.post("/visits/{appointment_id}/service-incomplete")
 def mark_service_incomplete(appointment_id: str, body: IncompleteServiceIn, ctx: CtxDep) -> dict:
     """Records that the visit happened and the service was not completed. Not a no-show and not completed care.
-    Only from documentation pending. Does not change the referral."""
+    Only from documentation pending. A scheduled referral with no other open visit returns to ready, so it can be booked again."""
     appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
     ctx.authorize("appointment.service_incomplete", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
     if appt.version != body.expected_version:
@@ -738,12 +739,41 @@ def offline_schedule(ctx: CtxDep, hours: int = Query(18, ge=1, le=24)) -> dict:
     mine = select(M.Clinician.id).where(M.Clinician.tenant_id == ctx.tenant, M.Clinician.user_subject == ctx.actor)
     appts = ctx.session.execute(select(M.Appointment).where(
         M.Appointment.tenant_id == ctx.tenant, M.Appointment.clinician_id.in_(mine),
-        M.Appointment.state.in_(("source_confirmed", "checked_in")),
-        M.Appointment.start >= ctx.now - timedelta(hours=6), M.Appointment.start <= ctx.now + timedelta(hours=hours))
+        or_(and_(M.Appointment.state.in_(("source_confirmed", "checked_in")), M.Appointment.start >= ctx.now - timedelta(hours=6)),
+            # Still on site: the clinician must be able to check out, however long ago it began and even while the visit is disputed.
+            and_(M.Appointment.state.in_(("checked_in", "unresolved")), M.Appointment.clinician_on_site)),
+        M.Appointment.start <= ctx.now + timedelta(hours=hours))
         .order_by(M.Appointment.start)).scalars().all()
     return {"generated_at": ctx.now.isoformat(), "fields": list(SCHEDULE_FIELDS),
             "visits": [{"appointment_id": a.id, "referral_id": a.referral_id, "start": a.start.isoformat(), "end": a.end.isoformat(),
                         "state": a.state, "assignment_version": 1} for a in appts]}
+
+
+def _note_text(e: QueuedIn) -> str | None:
+    return str(e.payload.get("text") or "").strip() if e.action == "visit_note" else None
+
+
+def _stored_events(ctx: Ctx, events: list[QueuedIn]) -> tuple[frozenset[str], frozenset[str]]:
+    """Which of these event ids this person already sent: with the same content (a resend), and with different content."""
+    rows = {r.client_event_id: r for r in ctx.session.execute(select(M.OfflineEvent).where(
+        M.OfflineEvent.tenant_id == ctx.tenant, M.OfflineEvent.subject == ctx.actor,
+        M.OfflineEvent.client_event_id.in_({e.client_event_id for e in events}))).scalars()}
+    reused = {e.client_event_id for e in events if (r := rows.get(e.client_event_id)) is not None
+              and (r.action, r.appointment_id, r.occurred_at, r.note) != (e.action, e.appointment_id, e.occurred_at, _note_text(e))}
+    return frozenset(rows.keys() - reused), frozenset(reused)
+
+
+@router.get("/visits/{appointment_id}/notes")
+def list_visit_notes(appointment_id: str, ctx: CtxDep) -> dict:
+    """The notes a clinician recorded on their device for this visit, oldest first. Reading them is audited like the referral. A note
+    is what the clinician reported; it is not the authenticated documentation of the visit."""
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("referral.read", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    rows = ctx.session.execute(select(M.OfflineEvent).where(
+        M.OfflineEvent.tenant_id == ctx.tenant, M.OfflineEvent.appointment_id == appt.id, M.OfflineEvent.action == "visit_note")
+        .order_by(M.OfflineEvent.occurred_at, M.OfflineEvent.client_event_id)).scalars().all()
+    return {"items": [{"occurred_at": r.occurred_at.isoformat(), "recorded_at": r.recorded_at.isoformat(), "by": r.subject,
+                       "text": r.note or ""} for r in rows]}
 
 
 @router.post("/offline-sync")
@@ -755,22 +785,28 @@ def offline_sync(body: SyncIn, ctx: CtxDep) -> dict:
         a = ctx.session.get(M.Appointment, e.appointment_id)
         if a is not None and a.tenant_id == ctx.tenant:
             clin = ctx.session.get(M.Clinician, a.clinician_id)
-            server[a.id] = OFF.ServerAppointmentView(a.state, clin.user_subject if clin else "", 1, a.version)
+            server[a.id] = OFF.ServerAppointmentView(a.state, clin.user_subject if clin else "", 1, a.version, a.clinician_on_site)
+    seen, reused = _stored_events(ctx, body.events)
     queued = [OFF.QueuedEvent(e.client_event_id, e.action, e.appointment_id, e.occurred_at, ctx.actor, body.device_id,
                               e.payload, e.base_assignment_version) for e in body.events]
     revoked = frozenset({ctx.actor}) if ctx.principal.session_revoked else frozenset()
-    results = OFF.sync_queue(queued, server, lease, ctx.now, revoked_users=revoked)
-    applied_ids: set[str] = set()
+    results = OFF.sync_queue(queued, server, lease, ctx.now, revoked_users=revoked, seen_event_ids=seen, reused_event_ids=reused)
+    applied_ids: set[str] = set(seen)  # stored and applied when they first arrived
     pairs = sorted(zip(results, body.events, strict=True), key=lambda p: p[1].occurred_at)
     for r, e in pairs:  # apply in device order so check_in precedes check_out
-        if r.status == "accepted_unverified" and e.action in ("check_in", "check_out"):
+        if r.status != "accepted_unverified" or r.client_event_id in applied_ids:
+            continue
+        ctx.session.add(M.OfflineEvent(
+            tenant_id=ctx.tenant, subject=ctx.actor, client_event_id=e.client_event_id, device_id=body.device_id, action=e.action,
+            appointment_id=e.appointment_id, occurred_at=e.occurred_at, recorded_at=ctx.now, note=_note_text(e)))
+        applied_ids.add(r.client_event_id)
+        if e.action in ("check_in", "check_out"):
             appt = ctx.session.get(M.Appointment, e.appointment_id)
             evidence = ({"checkin_time": e.occurred_at.isoformat(), "location_ref": "offline-queue"} if e.action == "check_in"
                         else {"checkout_time": e.occurred_at.isoformat()})
             svc.apply_appointment_command(ctx.session, appt, e.action, R.FIELD_CLINICIAN, ctx.actor, ctx.now,
                                           "applied from offline queue after server validation", {**evidence, "source": "offline_queue"},
                                           ctx.correlation_id)
-            applied_ids.add(r.client_event_id)
     out = [{"client_event_id": r.client_event_id, "status": r.status, "code": r.code.value if r.code else None,
             "detail": r.detail, "occurred_at": r.occurred_at.isoformat(), "requires_reauth": r.requires_reauth,
             "applied": r.client_event_id in applied_ids} for r in results]
@@ -791,13 +827,15 @@ def get_job(job_id: str, ctx: CtxDep) -> dict:
 @router.get("/patients/{patient_ref}/disclosures")
 def disclosures(patient_ref: str, ctx: CtxDep, cursor: str | None = None,
                 limit: int = Query(LIST_PAGE_DEFAULT, ge=1, le=LIST_PAGE_MAX)) -> dict:
-    """Oldest first. An accounting of disclosures is only complete when `next_cursor` is null; follow it until it is."""
+    """Oldest first. The list is only complete when `next_cursor` is null; follow it until it is. `recorded` and `not_recorded` say what
+    the log covers: an empty list does not show that nothing was disclosed."""
     ctx.authorize("disclosures.read", None, PM.PRIVACY, details={"patient_ref": patient_ref})
     mine = and_(M.AccessDisclosureLog.tenant_id == ctx.tenant, M.AccessDisclosureLog.patient_ref == patient_ref)
     rows, nxt = _keyset(ctx, select(M.AccessDisclosureLog).where(mine), (M.AccessDisclosureLog.at, M.AccessDisclosureLog.id), mine,
                         cursor, limit)
     return {"patient_ref": patient_ref, "items": [{"disclosed_to": r.disclosed_to, "purpose": r.purpose, "at": r.at.isoformat(),
-                                                    "by": r.by} for r in rows], "next_cursor": nxt}
+                                                    "by": r.by} for r in rows], "next_cursor": nxt,
+            "recorded": list(DL.RECORDED), "not_recorded": list(DL.NOT_RECORDED)}
 
 
 @router.get("/export/downtime-schedule")
@@ -809,6 +847,10 @@ def downtime_schedule(ctx: CtxDep, hours: int = Query(36, ge=1, le=72)) -> dict:
         M.Appointment.start >= ctx.now, M.Appointment.start <= end).order_by(M.Appointment.start)).scalars().all()
     rows = [{"time_local": a.start.astimezone(NY).strftime("%a %b %d %H:%M %Z"), "clinician_id": a.clinician_id,
              "referral_id": a.referral_id, "state": a.state, "appointment_id": a.id} for a in appts]
+    patients = ctx.session.execute(select(M.Referral.patient_ref).where(
+        M.Referral.tenant_id == ctx.tenant, M.Referral.id.in_({a.referral_id for a in appts}))).scalars()
+    DL.record_patients(ctx.session, patients, tenant_id=ctx.tenant, disclosed_to=DL.DOWNTIME_EXPORT, purpose=PM.OPERATIONS,
+                       by=ctx.actor, at=ctx.now)
     printable = "\n".join(f"{r['time_local']} | {r['clinician_id']} | {r['referral_id']} | {r['state']}" for r in rows)
     return {"generated_at": ctx.now.isoformat(), "timezone": "America/New_York", "rows": rows, "printable": printable,
             "fallback": "Use phone/paper check-in and cancellation; back-enter via offline sync after recovery.",
@@ -905,8 +947,12 @@ def decide_identity(review_id: str, body: IdentityDecisionIn, ctx: CtxDep) -> di
     ref = svc.get_referral(ctx.session, ctx.tenant, review.referral_id)
     ctx.authorize("identity.review", svc.referral_resource(ref), PM.TREATMENT)
     ctx.rate_limit("commands", ctx.app_state.settings.command_rate_per_minute)
-    decide_identity_review(ctx.session, review, body.decision, ctx.actor, ctx.role_for({R.COORDINATOR}), ctx.now,
-                           body.rationale, ctx.correlation_id)
+    moved = decide_identity_review(ctx.session, review, body.decision, ctx.actor, ctx.role_for({R.COORDINATOR}), ctx.now,
+                                   body.rationale, ctx.correlation_id)
+    if moved:  # a legal hold and a disclosure entry now name another patient reference; the chain says who caused that
+        ctx.app_state.audit_sink.append(
+            ctx.session, kind="decision", actor=ctx.actor, tenant=ctx.tenant, action="identity.review", purpose=PM.TREATMENT,
+            result="linked", correlation_id=ctx.correlation_id, object=f"identity_review:{review.id}", details=moved)
     return {"id": review.id, "status": review.status, "referral": referral_view(ref, ctx.now)}
 
 
