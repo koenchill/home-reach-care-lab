@@ -233,6 +233,11 @@ export interface AppointmentList {
   items: AppointmentView[];
 }
 
+/** What `GET /visits/{id}/notes` returns, oldest first. `occurred_at` is the device's time; `recorded_at` is when the server got it. */
+export interface VisitNotes {
+  items: { occurred_at: string; recorded_at: string; by: string; text: string }[];
+}
+
 /** One referral state change. The written reason and the evidence are not in this response. */
 export interface StateChange {
   seq: number;

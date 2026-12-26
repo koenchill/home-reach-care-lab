@@ -184,6 +184,8 @@ class Appointment(Base):
     travel_version: Mapped[str] = mapped_column(String(32), default="fixed-buffer-v1")
     # Minutes the scheduler used for this visit. Null only on rows booked before migration 0016.
     travel_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Set by a check-in, cleared by a check-out, untouched by any other change of state. The lone-worker alert is based on this.
+    clinician_on_site: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 
@@ -680,6 +682,23 @@ class OutcomeRecord(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class OfflineEvent(Base):
+    """One event accepted from a clinician's device. The key is the id the device gave it, so an event sent twice is stored and applied
+    once. `note` is the visit note's text; it is kept here only, never in the state history, the audit chain or the change feed."""
+
+    __tablename__ = "offline_event"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(16))
+    appointment_id: Mapped[str] = mapped_column(String(64))
+    occurred_at: Mapped[datetime] = mapped_column(UtcDateTime)  # the device's own time
+    recorded_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    __table_args__ = (Index("ix_offline_event_appointment", "tenant_id", "appointment_id", "occurred_at"),)
+
+
 TENANT_TABLES = (
     "referral", "verification", "clinician", "resource_pool", "appointment", "capacity_day", "state_event",
     "outbox_event", "idempotency_receipt", "access_disclosure_log", "score_display_log",
@@ -688,5 +707,5 @@ TENANT_TABLES = (
     "access_subject", "access_grant", "access_attestation", "rate_window",
     "safety_alert",
     "evidence_record", "change_feed", "analytical_fact", "notice",
-    "outcome_record",
+    "outcome_record", "offline_event",
 )

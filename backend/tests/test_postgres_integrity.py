@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select, text
 
 from homereach.integration.fakes import FakeScheduler
@@ -16,9 +19,9 @@ from homereach.integration.jobs import run_writebacks
 from homereach.persistence import models as M
 from homereach.persistence.audit_sink import CHAIN_LOCK_KEY
 
-from .apihelp import Env
+from .apihelp import NOW, Env
 from .test_integration import claim, jc
-from .test_postgres import PG_URL, pg  # noqa: F401  (the fixture)
+from .test_postgres import BACKEND, PG_URL, pg  # noqa: F401  (the fixture)
 
 pytestmark = pytest.mark.skipif(not PG_URL, reason="HOMEREACH_TEST_PG_URL not set")
 
@@ -105,6 +108,40 @@ def test_two_cancellations_of_one_appointment_at_once_leave_exactly_one(pg):  # 
     first, second = _overlap(pg, lambda: cancel("coord", "patient"), lambda: cancel("sched", "operational"))
     assert sorted([first.status_code, second.status_code]) == [200, 409], (first.text, second.text)
     assert len([h for h in _history(e, a["id"]) if h.command.startswith("cancel_")]) == 1
+
+
+def test_the_visit_safety_migration_finds_clinicians_already_on_site_when_run_by_an_ordinary_owner(pg, monkeypatch):  # noqa: F811
+    """A deployment does not migrate as a superuser, and forced row-level security hides every row from an ordinary table owner."""
+    e = _env()
+    with e.session() as s:
+        base = {"tenant_id": "t1", "referral_id": "S-101", "clinician_id": "C-1", "referral_version_at_booking": 1}
+        states = {"A-in": "unresolved", "A-out": "unresolved", "A-never": "unresolved", "A-old": "cancelled_patient"}
+        for i, (aid, state) in enumerate(states.items()):
+            at = NOW + timedelta(days=30 + i)
+            s.add(M.Appointment(id=aid, state=state, start=at, end=at + timedelta(hours=1), **base))
+        for aid, commands in {"A-in": ["check_in"], "A-out": ["check_in", "check_out"], "A-old": ["check_in"]}.items():
+            for seq, name in enumerate(commands, 1):
+                s.add(M.StateEventRow(tenant_id="t1", machine="appointment", entity_id=aid, seq=seq, to_state="x", command=name,
+                                      actor="clin-1", at=NOW, rationale="r", evidence={}, correlation_id="c"))
+        s.commit()
+    e.app.state.engine.dispose()
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "migrations"))
+    command.downgrade(cfg, "0016")
+    with pg.begin() as c:
+        c.exec_driver_sql("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='migrator') "
+                          "THEN CREATE ROLE migrator NOLOGIN; END IF; END $$")
+        c.exec_driver_sql("GRANT ALL ON SCHEMA public TO migrator")
+        for table in c.exec_driver_sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").scalars().all():
+            c.exec_driver_sql(f'ALTER TABLE "{table}" OWNER TO migrator')
+    monkeypatch.setenv("HOMEREACH_DATABASE_URL", f"{PG_URL}?options=-c%20role%3Dmigrator")
+    command.upgrade(cfg, "head")
+    with pg.connect() as c:
+        rows = dict(c.exec_driver_sql("SELECT id, clinician_on_site FROM appointment").all())
+        forced = c.exec_driver_sql("SELECT relname FROM pg_class WHERE relforcerowsecurity AND relrowsecurity "
+                                   "AND relname IN ('appointment', 'state_event', 'offline_event')").all()
+    assert rows == {"A-in": True, "A-out": False, "A-never": False, "A-old": False}
+    assert len(forced) == 3  # put back, and set on the new table
 
 
 def test_a_visit_cancelled_while_the_scheduler_is_answering_stays_cancelled(pg):  # noqa: F811

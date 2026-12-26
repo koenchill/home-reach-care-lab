@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from homereach.domain import roles as R
@@ -35,6 +35,9 @@ RESPONDERS = frozenset({PRIMARY_ROLE, BACKUP_ROLE})
 OUTCOMES = ("safe", "unreachable_escalated", "emergency_called")  # the three outcomes the runbook names
 CLOSED_SHOWN = timedelta(days=7)
 CLOSED_LIMIT = 50
+# Whoever checked in and has not checked out is still out there, whatever has happened to the booking since: a source change or a dispute
+# moves the visit to `unresolved`, and an owner may even cancel it. The state is also read because the previous release sets only that.
+ON_SITE = or_(M.Appointment.clinician_on_site, M.Appointment.state == "checked_in")
 
 
 def _conflict(message: str) -> DomainError:
@@ -58,12 +61,11 @@ def _check_in(session: Session, tenant: str, appt: M.Appointment) -> tuple[datet
 
 
 def raise_due(session: Session, sink: SqlAuditSink, tenant: str, now: datetime, correlation_id: str) -> list[M.SafetyAlertRow]:
-    """Record an alert for every appointment still checked in past planned end plus grace that has none yet. Safe to call repeatedly:
+    """Record an alert for every appointment with a clinician still on site past planned end plus grace that has none yet. Safe to call repeatedly:
     an appointment has at most one alert, and the decision is the domain rule's."""
     has_alert = exists().where(M.SafetyAlertRow.tenant_id == M.Appointment.tenant_id, M.SafetyAlertRow.appointment_id == M.Appointment.id)
     due = session.execute(select(M.Appointment).where(
-        M.Appointment.tenant_id == tenant, M.Appointment.state == "checked_in", M.Appointment.end <= now - POLICY.grace,
-        ~has_alert).order_by(M.Appointment.end)).scalars().all()
+        M.Appointment.tenant_id == tenant, ON_SITE, M.Appointment.end <= now - POLICY.grace, ~has_alert).order_by(M.Appointment.end)).scalars().all()
     made: list[M.SafetyAlertRow] = []
     for appt in due:
         checked_in_at, location = _check_in(session, tenant, appt)
@@ -162,12 +164,12 @@ def close(session: Session, sink: SqlAuditSink, principal: PM.Principal, row: M.
 
 def overdue(session: Session, tenant: str, now: datetime) -> int:
     """Alerts not acknowledged within the primary window, counted without relying on anyone having raised them: alerts that exist,
-    plus checked-in appointments past end + grace + window that have no alert yet (nobody has looked since)."""
+    plus visits with a clinician on site past end + grace + window that have no alert yet (nobody has looked since)."""
     stored = session.execute(select(func.count()).select_from(M.SafetyAlertRow).where(
         M.SafetyAlertRow.tenant_id == tenant, M.SafetyAlertRow.acknowledged_at.is_(None),
         M.SafetyAlertRow.raised_at <= now - POLICY.primary_ack)).scalar_one()
     has_alert = exists().where(M.SafetyAlertRow.tenant_id == M.Appointment.tenant_id, M.SafetyAlertRow.appointment_id == M.Appointment.id)
     unseen = session.execute(select(func.count()).select_from(M.Appointment).where(
-        M.Appointment.tenant_id == tenant, M.Appointment.state == "checked_in",
+        M.Appointment.tenant_id == tenant, ON_SITE,
         M.Appointment.end <= now - POLICY.grace - POLICY.primary_ack, ~has_alert)).scalar_one()
     return stored + unseen

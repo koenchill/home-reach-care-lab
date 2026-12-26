@@ -476,8 +476,16 @@ def reschedule_appointment(session: Session, appt: Appointment, *, clinician_id:
 def apply_appointment_command(session: Session, appt: Appointment, command: str, role: str, actor: str, now: datetime,
                               rationale: str, evidence: dict[str, Any], correlation_id: str) -> Appointment:
     t = APPOINTMENT.apply(appt.state, command, role, evidence)
+    if appt.state == "unresolved" and command == "check_out" and not appt.clinician_on_site:
+        raise DomainError(ProblemCode.ILLEGAL_TRANSITION, "there is no open check-in to check out from", {"state": appt.state})
     prev = appt.state
-    appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
+    appt.state, appt.version = t.to_state, appt.version + 1
+    if t.to_state != prev:  # a check-out from an open exception must not restart the time its owner has to resolve it
+        appt.updated_at = now
+    if command == "check_in":
+        appt.clinician_on_site = True
+    elif command in ("check_out", "mark_service_incomplete"):
+        appt.clinician_on_site = False
     if command == "confirm":
         appt.external_id, appt.source_version = str(evidence["external_id"]), int(evidence["source_version"])
         appt.lease_expires_at = None
@@ -522,6 +530,17 @@ def confirm_appointment(session: Session, appt: Appointment, *, external_id: str
     return appt
 
 
+def _state_before_exception(session: Session, appt: Appointment) -> str:
+    """Where a confirmed exception returns to. A visit that was under way or finished must not go back to "not started": the clinician
+    could then no longer check out, and the visit note and documentation would have nowhere to go."""
+    if appt.clinician_on_site:
+        return "checked_in"
+    arrived = session.execute(select(StateEventRow.id).where(
+        StateEventRow.tenant_id == appt.tenant_id, StateEventRow.machine == "appointment", StateEventRow.entity_id == appt.id,
+        StateEventRow.command == "check_in").limit(1)).first()
+    return "documentation_pending" if arrived else "source_confirmed"
+
+
 def resolve_appointment(session: Session, appt: Appointment, *, resolution: str, finding_kind: str, external_id: str | None,
                         source_version: int | None, resolution_ref: str, actor: str, role: str, now: datetime,
                         rationale: str, correlation_id: str) -> Appointment:
@@ -531,7 +550,7 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
     if resolution == "confirm":
         if finding_kind != "remote_found" or not external_id or source_version is None:
             raise DomainError(ProblemCode.MISSING_EVIDENCE, "confirming requires a reconciliation finding that the source holds it")
-        to = "source_confirmed"
+        to = _state_before_exception(session, appt)
     elif resolution == "cancel":
         if finding_kind == "remote_found":
             raise DomainError(ProblemCode.VALIDATION_ERROR, "the source holds this booking; confirm it or cancel it at the source first")
@@ -543,11 +562,11 @@ def resolve_appointment(session: Session, appt: Appointment, *, resolution: str,
     t = APPOINTMENT.apply(appt.state, "resolve", role, evidence, to=to)
     prev = appt.state
     appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, now
-    if to == "source_confirmed":
+    if resolution == "confirm":
         appt.external_id, appt.source_version, appt.lease_expires_at = external_id, source_version, None
     record_event(session, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "resolve", actor, now, rationale,
                  evidence, correlation_id)
-    if to == "source_confirmed":
+    if resolution == "confirm":
         _schedule_referral(session, appt, actor, R.SYSTEM, now, correlation_id)
     else:
         _scores.invalidate_for_appointment(session, appt.id, "appointment_cancelled", now)

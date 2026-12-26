@@ -173,9 +173,32 @@ function JobPanel({ id }: { id: string }) {
   );
 }
 
+function VisitNotes({ id }: { id: string }) {
+  const { client } = useSession();
+  const [notes, reload] = useLoad(() => client.visitNotes(id), `notes:${id}`);
+
+  return (
+    <>
+      <h3>{t("detail.notes", { id })}</h3>
+      <p>{t("detail.notes.help")}</p>
+      {notes.status === "loading" && <Loading />}
+      {notes.status === "error" && <ErrorNotice error={notes.error} onRetry={reload} />}
+      {notes.status === "ok" && notes.data.items.length === 0 && <p>{t("detail.notes.none")}</p>}
+      {notes.status === "ok" && notes.data.items.length > 0 && (
+        <ul>
+          {notes.data.items.map((n) => (
+            <li key={`${n.occurred_at}:${n.by}:${n.text}`}>{t("detail.notes.item", { at: formatDateTime(n.occurred_at), by: n.by, text: n.text })}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
   const { client } = useSession();
   const [asked, setAsked] = useState(false);
+  const [notesFor, setNotesFor] = useState<string | null>(null);
   const [page, reload] = useLoad(async () => (asked ? client.referralAppointments(id) : null), asked ? `appts:${id}` : "");
 
   return (
@@ -200,6 +223,7 @@ function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
               <th scope="col">{t("detail.appts.col.time")}</th>
               <th scope="col">{t("detail.appts.col.clinician")}</th>
               <th scope="col">{t("detail.appts.col.state")}</th>
+              <th scope="col">{t("detail.appts.col.notes")}</th>
             </tr>
           </thead>
           <tbody>
@@ -209,11 +233,17 @@ function ReferralAppointments({ id, online }: { id: string; online: boolean }) {
                 <td>{formatDateTime(a.start)}</td>
                 <td>{a.clinician_id}</td>
                 <td>{a.display_state}</td>
+                <td>
+                  <button type="button" disabled={!online} onClick={() => setNotesFor(a.id)}>
+                    {t("detail.notes.show", { id: a.id })}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {notesFor && <VisitNotes key={notesFor} id={notesFor} />}
     </>
   );
 }

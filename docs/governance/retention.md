@@ -14,6 +14,7 @@ H0.2 and H0.3 stay open: a state that requires longer than six years has not bee
 | Downtime export / paper log | paper or file | 30 days after back-entry | operations | Not stored by the app; destroy after back-entry |
 | Browser data | client | none | platform | Token in memory only; `no-store` on every response; storage APIs banned by lint |
 | Offline data | client lease | lease length | clinical lead | Server side: whitelisted fields and expiring lease (`domain.offline`). Client side: the offline queue (`#/visits`) is in memory only and is emptied on sign-out, session expiry or a refused token; cached visits go at lease end, and unsent events are kept until sent. Nothing is written to browser storage. A store that survives a reload is not built and needs this table revisited first |
+| Notes and check-ins sent from a device | `offline_event` | with the referral | clinical lead | Stored once per event, shown on the referral page (`GET /visits/{id}/notes`). A note is free text and may contain patient information |
 | Logs and telemetry | observability | 366 days if redacted; 2192 days if an identifier is found | platform | Redaction tests; no identifiers in logs |
 
 ## Rules

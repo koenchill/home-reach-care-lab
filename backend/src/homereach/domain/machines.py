@@ -137,8 +137,10 @@ APPOINTMENT = StateMachine(
         ],
         *[
             Transition("unresolved", s, "resolve", frozenset({R.RECONCILIATION_OWNER}), ("source_fact", "local_fact", "resolution_ref"), (), "appointment.resolved")
-            for s in ("source_confirmed", "documentation_pending", *_APPOINTMENT_TERMINALS)
+            for s in ("source_confirmed", "checked_in", "documentation_pending", *_APPOINTMENT_TERMINALS)
         ],
+        # The exception stays open and owned; the clinician can still say they have left. Only with an open check-in (persistence.services).
+        Transition("unresolved", "unresolved", "check_out", frozenset({R.FIELD_CLINICIAN}), ("checkout_time",), ("stop_safety_timer",), "appointment.checked_out"),
     ],
 )
 

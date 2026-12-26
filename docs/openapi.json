@@ -4550,6 +4550,48 @@
         "summary": "Mark No Show"
       }
     },
+    "/api/v1/visits/{appointment_id}/notes": {
+      "get": {
+        "description": "The notes a clinician recorded on their device for this visit, oldest first. Reading them is audited like the referral. A note\nis what the clinician reported; it is not the authenticated documentation of the visit.",
+        "operationId": "list_visit_notes_api_v1_visits__appointment_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Visit Notes Api V1 Visits  Appointment Id  Notes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Visit Notes"
+      }
+    },
     "/api/v1/visits/{appointment_id}/service-incomplete": {
       "post": {
         "description": "Records that the visit happened and the service was not completed. Not a no-show and not completed care.\nOnly from documentation pending. Does not change the referral.",

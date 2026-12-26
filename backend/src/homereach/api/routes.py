@@ -277,7 +277,7 @@ def reset_workspace(ctx: CtxDep, body: EmptyIn) -> dict:
         raise DomainError(ProblemCode.AUTHORIZATION_DENIED, "workspace reset is disabled in production")
     for model in (M.InterventionLog, M.ExperimentAssignment, M.ExperimentDef, M.ScoreInstance,
                   M.Verification, M.StateEventRow, M.OutboxEvent, M.IdempotencyReceipt, M.CapacityDay,
-                  M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
+                  M.OfflineEvent, M.ReconciliationFinding, M.IdentityReview, M.InboundEvent, M.IngestCursor, M.Appointment,
                   M.Referral, M.PatientIdentity, M.ResourcePool, M.Clinician):
         ctx.session.execute(delete(model).where(model.tenant_id == ctx.tenant))
     t = ctx.session.get(M.Tenant, ctx.tenant)
@@ -737,12 +737,41 @@ def offline_schedule(ctx: CtxDep, hours: int = Query(18, ge=1, le=24)) -> dict:
     mine = select(M.Clinician.id).where(M.Clinician.tenant_id == ctx.tenant, M.Clinician.user_subject == ctx.actor)
     appts = ctx.session.execute(select(M.Appointment).where(
         M.Appointment.tenant_id == ctx.tenant, M.Appointment.clinician_id.in_(mine),
-        M.Appointment.state.in_(("source_confirmed", "checked_in")),
-        M.Appointment.start >= ctx.now - timedelta(hours=6), M.Appointment.start <= ctx.now + timedelta(hours=hours))
+        or_(and_(M.Appointment.state.in_(("source_confirmed", "checked_in")), M.Appointment.start >= ctx.now - timedelta(hours=6)),
+            # Still on site: the clinician must be able to check out, however long ago it began and even while the visit is disputed.
+            and_(M.Appointment.state.in_(("checked_in", "unresolved")), M.Appointment.clinician_on_site)),
+        M.Appointment.start <= ctx.now + timedelta(hours=hours))
         .order_by(M.Appointment.start)).scalars().all()
     return {"generated_at": ctx.now.isoformat(), "fields": list(SCHEDULE_FIELDS),
             "visits": [{"appointment_id": a.id, "referral_id": a.referral_id, "start": a.start.isoformat(), "end": a.end.isoformat(),
                         "state": a.state, "assignment_version": 1} for a in appts]}
+
+
+def _note_text(e: QueuedIn) -> str | None:
+    return str(e.payload.get("text") or "").strip() if e.action == "visit_note" else None
+
+
+def _stored_events(ctx: Ctx, events: list[QueuedIn]) -> tuple[frozenset[str], frozenset[str]]:
+    """Which of these event ids this person already sent: with the same content (a resend), and with different content."""
+    rows = {r.client_event_id: r for r in ctx.session.execute(select(M.OfflineEvent).where(
+        M.OfflineEvent.tenant_id == ctx.tenant, M.OfflineEvent.subject == ctx.actor,
+        M.OfflineEvent.client_event_id.in_({e.client_event_id for e in events}))).scalars()}
+    reused = {e.client_event_id for e in events if (r := rows.get(e.client_event_id)) is not None
+              and (r.action, r.appointment_id, r.occurred_at, r.note) != (e.action, e.appointment_id, e.occurred_at, _note_text(e))}
+    return frozenset(rows.keys() - reused), frozenset(reused)
+
+
+@router.get("/visits/{appointment_id}/notes")
+def list_visit_notes(appointment_id: str, ctx: CtxDep) -> dict:
+    """The notes a clinician recorded on their device for this visit, oldest first. Reading them is audited like the referral. A note
+    is what the clinician reported; it is not the authenticated documentation of the visit."""
+    appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
+    ctx.authorize("referral.read", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
+    rows = ctx.session.execute(select(M.OfflineEvent).where(
+        M.OfflineEvent.tenant_id == ctx.tenant, M.OfflineEvent.appointment_id == appt.id, M.OfflineEvent.action == "visit_note")
+        .order_by(M.OfflineEvent.occurred_at, M.OfflineEvent.client_event_id)).scalars().all()
+    return {"items": [{"occurred_at": r.occurred_at.isoformat(), "recorded_at": r.recorded_at.isoformat(), "by": r.subject,
+                       "text": r.note or ""} for r in rows]}
 
 
 @router.post("/offline-sync")
@@ -754,22 +783,28 @@ def offline_sync(body: SyncIn, ctx: CtxDep) -> dict:
         a = ctx.session.get(M.Appointment, e.appointment_id)
         if a is not None and a.tenant_id == ctx.tenant:
             clin = ctx.session.get(M.Clinician, a.clinician_id)
-            server[a.id] = OFF.ServerAppointmentView(a.state, clin.user_subject if clin else "", 1, a.version)
+            server[a.id] = OFF.ServerAppointmentView(a.state, clin.user_subject if clin else "", 1, a.version, a.clinician_on_site)
+    seen, reused = _stored_events(ctx, body.events)
     queued = [OFF.QueuedEvent(e.client_event_id, e.action, e.appointment_id, e.occurred_at, ctx.actor, body.device_id,
                               e.payload, e.base_assignment_version) for e in body.events]
     revoked = frozenset({ctx.actor}) if ctx.principal.session_revoked else frozenset()
-    results = OFF.sync_queue(queued, server, lease, ctx.now, revoked_users=revoked)
-    applied_ids: set[str] = set()
+    results = OFF.sync_queue(queued, server, lease, ctx.now, revoked_users=revoked, seen_event_ids=seen, reused_event_ids=reused)
+    applied_ids: set[str] = set(seen)  # stored and applied when they first arrived
     pairs = sorted(zip(results, body.events, strict=True), key=lambda p: p[1].occurred_at)
     for r, e in pairs:  # apply in device order so check_in precedes check_out
-        if r.status == "accepted_unverified" and e.action in ("check_in", "check_out"):
+        if r.status != "accepted_unverified" or r.client_event_id in applied_ids:
+            continue
+        ctx.session.add(M.OfflineEvent(
+            tenant_id=ctx.tenant, subject=ctx.actor, client_event_id=e.client_event_id, device_id=body.device_id, action=e.action,
+            appointment_id=e.appointment_id, occurred_at=e.occurred_at, recorded_at=ctx.now, note=_note_text(e)))
+        applied_ids.add(r.client_event_id)
+        if e.action in ("check_in", "check_out"):
             appt = ctx.session.get(M.Appointment, e.appointment_id)
             evidence = ({"checkin_time": e.occurred_at.isoformat(), "location_ref": "offline-queue"} if e.action == "check_in"
                         else {"checkout_time": e.occurred_at.isoformat()})
             svc.apply_appointment_command(ctx.session, appt, e.action, R.FIELD_CLINICIAN, ctx.actor, ctx.now,
                                           "applied from offline queue after server validation", {**evidence, "source": "offline_queue"},
                                           ctx.correlation_id)
-            applied_ids.add(r.client_event_id)
     out = [{"client_event_id": r.client_event_id, "status": r.status, "code": r.code.value if r.code else None,
             "detail": r.detail, "occurred_at": r.occurred_at.isoformat(), "requires_reauth": r.requires_reauth,
             "applied": r.client_event_id in applied_ids} for r in results]
