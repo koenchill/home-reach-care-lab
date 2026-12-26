@@ -301,7 +301,7 @@ export function createClient(opts: ClientOptions) {
     /** Records that the patient was not present. Does not close the referral and does not record completed care. */
     markNoShow: (id: string, body: NoShowIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitNoShow.path, "appointment_id", id), body),
-    /** Records that the visit happened and the service was not completed. Not a no-show. Does not change the referral. */
+    /** Records that the visit happened and the service was not completed. Not a no-show. A scheduled referral with no other visit is ready again. */
     markServiceIncomplete: (id: string, body: IncompleteServiceIn) =>
       request<AppointmentView>("post", fillWith(ENDPOINTS.visitIncomplete.path, "appointment_id", id), body),
     /** The notes the clinician recorded on their device for this visit. Not the authenticated documentation. */

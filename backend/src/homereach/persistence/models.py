@@ -186,6 +186,8 @@ class Appointment(Base):
     travel_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Set by a check-in, cleared by a check-out, untouched by any other change of state. The lone-worker alert is based on this.
     clinician_on_site: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The visit was cancelled or replaced here and the source may still hold the booking, so its time is not free yet.
+    awaiting_source_release: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
 

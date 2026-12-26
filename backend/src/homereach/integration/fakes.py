@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .ports import LookupResult, RawSourceEvent, SourceBatch, WritebackResult
+from .ports import CancelResult, LookupResult, RawSourceEvent, SourceBatch, WritebackResult
 
 
 class FakeSource:
@@ -31,6 +31,8 @@ class FakeScheduler:
         self.outcomes: list[str] = []
         self.remote: dict[str, WritebackResult] = {}
         self.calls: list[str] = []
+        self.cancel_outcomes: list[str] = []  # consumed in order; the default cancels what the remote holds
+        self.cancel_calls: list[str] = []
         self.lookup_mode: str | None = None  # override: found | absent | unknown
 
     def script(self, *outcomes: str) -> None:
@@ -51,6 +53,18 @@ class FakeScheduler:
         if outcome == "rejected":
             return WritebackResult("rejected", reason="slot no longer available at source")
         return WritebackResult("unavailable", reason="source unavailable")
+
+    def cancel(self, idempotency_key: str, booking: dict[str, Any]) -> CancelResult:
+        self.cancel_calls.append(idempotency_key)
+        outcome = self.cancel_outcomes.pop(0) if self.cancel_outcomes else "ok"
+        if outcome == "rejected":
+            return CancelResult("rejected", "the source does not allow this cancellation")
+        if outcome == "unavailable":
+            return CancelResult("unavailable", "source unavailable")
+        held = self.remote.pop(booking["booking_key"], None)
+        if outcome == "timeout_but_applied":  # the remote cancelled it but the response was lost
+            return CancelResult("unavailable", "timeout")
+        return CancelResult("absent" if held is None else "cancelled")
 
     def lookup(self, idempotency_key: str) -> LookupResult:
         if self.lookup_mode == "unknown":

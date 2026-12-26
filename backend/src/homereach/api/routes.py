@@ -184,10 +184,11 @@ def referral_view(ref: M.Referral, now: datetime, detail: bool = False, blocked:
 
 def appointment_view(a: M.Appointment) -> dict:
     labels = {"reservation_pending": "reserved (pending source confirmation)", "source_confirmed": "confirmed"}
+    label = labels.get(a.state, a.state) + (" (time held until the source releases it)" if a.awaiting_source_release else "")
     return {
         "id": a.id, "referral_id": a.referral_id, "clinician_id": a.clinician_id, "start": a.start.isoformat(),
-        "end": a.end.isoformat(), "timezone": a.tz, "state": a.state, "display_state": labels.get(a.state, a.state),
-        "version": a.version, "external_id": a.external_id,
+        "end": a.end.isoformat(), "timezone": a.tz, "state": a.state, "display_state": label,
+        "version": a.version, "external_id": a.external_id, "awaiting_source_release": a.awaiting_source_release,
         "lease_expires_at": a.lease_expires_at.isoformat() if a.lease_expires_at else None,
         "travel_minutes": a.travel_minutes,
     }
@@ -664,7 +665,7 @@ def complete_visit(appointment_id: str, body: CompleteVisitIn, ctx: CtxDep) -> d
 @router.post("/visits/{appointment_id}/no-show")
 def mark_no_show(appointment_id: str, body: NoShowIn, ctx: CtxDep) -> dict:
     """Records that the patient was not present. Does not close the referral and does not record completed care.
-    Only from a source-confirmed appointment."""
+    Only from a source-confirmed appointment. A scheduled referral with no other open visit returns to ready, so it can be booked again."""
     appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
     ctx.authorize("appointment.no_show", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
     if appt.version != body.expected_version:
@@ -679,7 +680,7 @@ def mark_no_show(appointment_id: str, body: NoShowIn, ctx: CtxDep) -> dict:
 @router.post("/visits/{appointment_id}/service-incomplete")
 def mark_service_incomplete(appointment_id: str, body: IncompleteServiceIn, ctx: CtxDep) -> dict:
     """Records that the visit happened and the service was not completed. Not a no-show and not completed care.
-    Only from documentation pending. Does not change the referral."""
+    Only from documentation pending. A scheduled referral with no other open visit returns to ready, so it can be booked again."""
     appt = svc.get_appointment(ctx.session, ctx.tenant, appointment_id)
     ctx.authorize("appointment.service_incomplete", svc.appointment_resource(ctx.session, appt), PM.TREATMENT)
     if appt.version != body.expected_version:

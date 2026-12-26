@@ -7,13 +7,11 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
-from homereach.domain import roles as R
 from homereach.domain.errors import DomainError, ProblemCode
-from homereach.domain.machines import APPOINTMENT
 from homereach.persistence import epoch, safety
 from homereach.persistence import services as svc
 from homereach.persistence.audit_sink import SqlAuditSink
@@ -73,6 +71,7 @@ class WritebackReport:
     retried: int = 0
     escalated: int = 0
     skipped: int = 0
+    released: int = 0  # cancelled or replaced visits the source has let go
 
     def add(self, other: WritebackReport) -> None:
         for f in fields(self):
@@ -84,33 +83,84 @@ def _backoff(attempts: int) -> timedelta:
 
 
 def run_writebacks(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort, batch: int = 20) -> WritebackReport:
+    """Tell the source about ended visits and then about new ones, so a visit moved within its own time finds that time free."""
     principal = _authorize(ctx, claim, "job.writeback_schedule")
     actor = principal.subject
-    with tenant_session(ctx.factory, claim.tenant_id) as s:
-        ids = list(s.execute(select(OutboxEvent.id).where(
-            OutboxEvent.tenant_id == claim.tenant_id, OutboxEvent.topic == "schedule.writeback",
-            OutboxEvent.status == "pending", OutboxEvent.available_at <= ctx.now).order_by(OutboxEvent.created_at).limit(batch)
-        ).scalars())
     rep = WritebackReport()
-    for oid in ids:
-        one = WritebackReport()
-        try:
-            with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction per event
-                _write_one(ctx, s, oid, actor, scheduler, one)
-        except StaleDataError:
-            # A person changed the visit while the scheduler was answering. Their change stands and nothing of this attempt is kept.
-            # The event is still pending, so the next pass looks at the visit as it is by then.
-            one = WritebackReport(skipped=1)
-        rep.add(one)
+    for topic, work in (("schedule.cancel_source", _cancel_one), ("schedule.writeback", _write_one)):
+        with tenant_session(ctx.factory, claim.tenant_id) as s:
+            ids = list(s.execute(select(OutboxEvent.id).where(
+                OutboxEvent.tenant_id == claim.tenant_id, OutboxEvent.topic == topic,
+                OutboxEvent.status == "pending", OutboxEvent.available_at <= ctx.now).order_by(OutboxEvent.created_at).limit(batch)
+            ).scalars())
+        for oid in ids:
+            one = WritebackReport()
+            try:
+                with tenant_session(ctx.factory, claim.tenant_id) as s:  # one transaction per event
+                    work(ctx, s, oid, actor, scheduler, one)
+            except StaleDataError:
+                # A person changed the visit while the scheduler was answering. Their change stands and nothing of this attempt is kept.
+                # The event is still pending, so the next pass looks at the visit as it is by then.
+                one = WritebackReport(skipped=1)
+            rep.add(one)
     return rep
 
 
+def _take(s: Session, *where) -> OutboxEvent | None:
+    """The event, locked until this transaction ends, or None when another worker is busy with it (the lock is PostgreSQL only)."""
+    return s.execute(select(OutboxEvent).where(*where).with_for_update(skip_locked=True)).scalars().first()
+
+
+def _retry(ctx: JobContext, ev: OutboxEvent, reason: str, rep: WritebackReport) -> bool:
+    """Count a failed attempt. True when it was the last one: the event is dead and a person has to look."""
+    ev.attempts += 1
+    ev.last_error = (reason or "unavailable")[:300]
+    if ev.attempts >= MAX_WRITEBACK_ATTEMPTS:
+        ev.status = "dead"
+        rep.escalated += 1
+        return True
+    ev.available_at = ctx.now + _backoff(ev.attempts)
+    rep.retried += 1
+    return False
+
+
+def _cancel_one(ctx: JobContext, s: Session, oid: str, actor: str, scheduler: SchedulerPort, rep: WritebackReport) -> None:
+    ev = _take(s, OutboxEvent.id == oid, OutboxEvent.status == "pending")
+    if ev is None:
+        rep.skipped += 1
+        return
+    appt = s.get(Appointment, ev.payload["appointment_id"])
+    if appt is None or not appt.awaiting_source_release:
+        ev.status, ev.last_error = "done", "nothing is held at the source"
+        rep.skipped += 1
+        return
+    booking = (OutboxEvent.tenant_id == appt.tenant_id, OutboxEvent.idempotency_key == svc.booking_key(appt.id))
+    if s.execute(select(OutboxEvent.id).where(*booking)).first() and _take(s, *booking) is None:
+        rep.skipped += 1  # another worker is asking the source to book this visit now; cancelling first would miss that booking
+        return
+    res = scheduler.cancel(ev.idempotency_key, {
+        "booking_key": svc.booking_key(appt.id), "appointment_id": appt.id, "external_id": appt.external_id})
+    if res.status in ("cancelled", "absent"):
+        svc.release_at_source(appt, ctx.now)
+        evidence.put(s, appt.tenant_id, "appointment", appt.id, {
+            "appointment_id": appt.id, "kind": f"source_{res.status}", "external_id": appt.external_id}, actor, ctx.now)
+        ev.status = "done"
+        rep.released += 1
+    elif res.status == "rejected":  # the time stays held; the reconcile job frees it once the booking is gone from the source
+        ev.status, ev.last_error = "dead", (res.reason or "rejected")[:300]
+        rep.escalated += 1
+    else:
+        _retry(ctx, ev, res.reason, rep)
+
+
 def _write_one(ctx: JobContext, s: Session, oid: str, actor: str, scheduler: SchedulerPort, rep: WritebackReport) -> None:
-    ev = s.get(OutboxEvent, oid)
-    appt = s.get(Appointment, ev.payload["appointment_id"]) if ev else None
-    if ev is None or appt is None or appt.state != "reservation_pending":
-        if ev is not None:
-            ev.status, ev.last_error = "done", "appointment no longer pending; reconciliation owns the outcome"
+    ev = _take(s, OutboxEvent.id == oid, OutboxEvent.status == "pending")
+    if ev is None:
+        rep.skipped += 1
+        return
+    appt = s.get(Appointment, ev.payload["appointment_id"])
+    if appt is None or appt.state != "reservation_pending":
+        ev.status, ev.last_error = "done", "appointment no longer pending; reconciliation owns the outcome"
         rep.skipped += 1
         return
     ref = s.get(Referral, appt.referral_id)
@@ -130,26 +180,15 @@ def _write_one(ctx: JobContext, s: Session, oid: str, actor: str, scheduler: Sch
         evidence.put(s, appt.tenant_id, "appointment", appt.id, {
             "appointment_id": appt.id, "kind": "writeback_rejected",
         }, actor, ctx.now)
-        t = APPOINTMENT.apply(appt.state, "cancel_operational", R.SYSTEM, {"reason": res.reason or "rejected by source"})
-        prev = appt.state
-        appt.state, appt.version, appt.updated_at = t.to_state, appt.version + 1, ctx.now
-        svc.record_event(s, appt.tenant_id, "appointment", appt.id, prev, t.to_state, "cancel_operational", actor,
-                         ctx.now, res.reason or "rejected by source", {"reason": res.reason or "rejected"}, ev.correlation_id)
+        svc.reject_booking(s, appt, reason=(res.reason or "rejected by source")[:500], actor=actor, now=ctx.now,
+                           correlation_id=ev.correlation_id)
         ev.status, ev.last_error = "done", (res.reason or "rejected")[:300]
         rep.rejected += 1
-    else:  # transient / outcome unknown
-        ev.attempts += 1
-        ev.last_error = (res.reason or "unavailable")[:300]
-        if ev.attempts >= MAX_WRITEBACK_ATTEMPTS:
-            ev.status = "dead"
-            svc.raise_appointment_exception(
-                s, appt, {"writeback": "outcome unknown after retries"},
-                {"appointment_start": appt.start.isoformat(), "attempts": ev.attempts}, actor, ctx.now,
-                "source writeback exhausted retries; remote outcome unknown", ev.correlation_id)
-            rep.escalated += 1
-        else:
-            ev.available_at = ctx.now + _backoff(ev.attempts)
-            rep.retried += 1
+    elif _retry(ctx, ev, res.reason, rep):  # transient / outcome unknown, and that was the last attempt
+        svc.raise_appointment_exception(
+            s, appt, {"writeback": "outcome unknown after retries"},
+            {"appointment_start": appt.start.isoformat(), "attempts": ev.attempts}, actor, ctx.now,
+            "source writeback exhausted retries; remote outcome unknown", ev.correlation_id)
 
 
 # ---- lease expiry and reconciliation -----------------------------------------------------------
@@ -172,14 +211,26 @@ def expire_leases(ctx: JobContext, claim: PM.JobClaim) -> int:
 
 
 def run_reconcile(ctx: JobContext, claim: PM.JobClaim, scheduler: SchedulerPort) -> dict[str, int]:
-    """Ask the authoritative scheduler what actually happened; record a finding. Humans resolve; nothing is auto-released."""
+    """Ask the authoritative scheduler what actually happened; record a finding. Humans resolve; an unresolved visit is never released
+    here. A visit a person already ended is: its time is freed when the source no longer has the booking."""
     principal = _authorize(ctx, claim, "job.reconcile")
-    out = {"remote_found": 0, "remote_absent": 0, "still_unknown": 0, "unchanged": 0}
+    out = {"remote_found": 0, "remote_absent": 0, "still_unknown": 0, "unchanged": 0, "released": 0}
     with tenant_session(ctx.factory, claim.tenant_id) as s:
+        in_progress = select(OutboxEvent.payload["appointment_id"].as_string()).where(
+            OutboxEvent.tenant_id == claim.tenant_id, OutboxEvent.topic == "schedule.cancel_source", OutboxEvent.status == "pending")
         for appt in s.execute(select(Appointment).where(
-                Appointment.tenant_id == claim.tenant_id, Appointment.state == "unresolved")).scalars():
-            res = scheduler.lookup(f"book:{appt.id}:1")
+                Appointment.tenant_id == claim.tenant_id, or_(
+                    Appointment.state == "unresolved",
+                    and_(Appointment.awaiting_source_release, Appointment.id.not_in(in_progress))))).scalars().all():
+            res = scheduler.lookup(svc.booking_key(appt.id))
             kind = {"found": "remote_found", "absent": "remote_absent"}.get(res.status, "still_unknown")
+            if appt.awaiting_source_release and kind == "remote_absent":
+                svc.release_at_source(appt, ctx.now)
+                asked = s.execute(select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == appt.tenant_id, OutboxEvent.idempotency_key == svc.source_cancel_key(appt.id))).scalars().first()
+                if asked is not None:  # no longer a failure that someone has to look at
+                    asked.status = "done"
+                out["released"] += 1
             last = s.execute(select(ReconciliationFinding).where(ReconciliationFinding.appointment_id == appt.id)
                              .order_by(ReconciliationFinding.created_at.desc(), ReconciliationFinding.id.desc()).limit(1)
                              ).scalars().first()

@@ -84,8 +84,8 @@ export function ReferralDetail({ id }: { id: string }) {
       <CloseReferral id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <CancelAppointment id={id} online={online} onRecorded={reloadRef} />
       <RescheduleVisit id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
-      <NoShow id={id} online={online} />
-      <IncompleteService id={id} online={online} />
+      <NoShow id={id} online={online} onRecorded={reloadRef} />
+      <IncompleteService id={id} online={online} onRecorded={reloadRef} />
       <RecordCompletion id={id} version={ref.status === "ok" ? ref.data.version : null} online={online} onRecorded={reloadRef} />
       <IssueProposals id={id} online={online} />
       <ReferralAppointments id={id} online={online} />
@@ -957,7 +957,7 @@ function categoryText(category: string): string {
   return t("cancel.category.other", { category });
 }
 
-function NoShow({ id, online }: { id: string; online: boolean }) {
+function NoShow({ id, online, onRecorded }: { id: string; online: boolean; onRecorded: () => void }) {
   const { client } = useSession();
   const [visitId, setVisitId] = useState("");
   const [loaded, setLoaded] = useState<AppointmentView | null>(null);
@@ -1003,6 +1003,7 @@ function NoShow({ id, online }: { id: string; online: boolean }) {
       setVisitId("");
       setAttempt("");
       setRationale("");
+      onRecorded();
     } catch (err) {
       const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
       setFailure(t("noshow.failed", { message: api.message }));
@@ -1051,7 +1052,7 @@ function NoShow({ id, online }: { id: string; online: boolean }) {
   );
 }
 
-function IncompleteService({ id, online }: { id: string; online: boolean }) {
+function IncompleteService({ id, online, onRecorded }: { id: string; online: boolean; onRecorded: () => void }) {
   const { client } = useSession();
   const [visitId, setVisitId] = useState("");
   const [loaded, setLoaded] = useState<AppointmentView | null>(null);
@@ -1097,6 +1098,7 @@ function IncompleteService({ id, online }: { id: string; online: boolean }) {
       setVisitId("");
       setReason("");
       setRationale("");
+      onRecorded();
     } catch (err) {
       const api = err instanceof ApiError ? err : new ApiError("unknown_error", String(err), 0, "");
       setFailure(t("incomplete.failed", { message: api.message }));

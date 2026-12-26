@@ -24,6 +24,9 @@ function report(over: Partial<ReconciliationReport> = {}): { body: Reconciliatio
       dead_letter_count: 1,
       appointments_by_state: { source_confirmed: 2, unresolved: 1 },
       unresolved: [{ appointment_id: "appt-1", age_hours: 50.5, sla_breached: true, latest_finding: "timeout" }],
+      awaiting_source_release: [
+        { appointment_id: "appt-2", start: "2026-10-27T15:00:00+00:00", state: "cancelled_patient", needs_person: true, latest_finding: "remote_found" },
+      ],
       identity_reviews_pending: 2,
       note: "unresolved appointments hold capacity and are excluded from completed-care reporting",
       ...over,
@@ -50,6 +53,11 @@ describe("reconciliation report", () => {
     expect(within(row as HTMLElement).getByText("50.5")).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText("Yes")).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText("timeout")).toBeInTheDocument();
+    const held = screen.getByRole("table", { name: "Cancelled visits still held at the source" });
+    const heldRow = within(held).getByRole("rowheader", { name: "appt-2" }).closest("tr") as HTMLElement;
+    expect(within(heldRow).getByText("cancelled_patient")).toBeInTheDocument();
+    expect(within(heldRow).getByText("Yes")).toBeInTheDocument();
+    expect(within(heldRow).getByText("remote_found")).toBeInTheDocument();
     expect(screen.getByText("2 pending.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open identity reviews" })).toHaveAttribute("href", "#/identity-reviews");
     expect(screen.getByRole("link", { name: "Reconciliation" })).toHaveAttribute("href", "#/reconciliation");
@@ -71,11 +79,13 @@ describe("reconciliation report", () => {
         dead_letter_count: 0,
         appointments_by_state: {},
         unresolved: [],
+        awaiting_source_release: [],
         identity_reviews_pending: 0,
       }),
     });
     await signedInApp(m.fetch, HASH);
     expect(await screen.findByText("There are no unresolved appointments.")).toBeInTheDocument();
+    expect(screen.getByText("No cancelled visit is still held at the source.")).toBeInTheDocument();
     expect(screen.getByText("Dead letter: 0.")).toBeInTheDocument();
     expect(screen.getByText("0 pending.")).toBeInTheDocument();
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();

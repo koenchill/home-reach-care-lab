@@ -54,6 +54,8 @@ export interface ReconciliationReport {
   dead_letter_count: number;
   appointments_by_state: Record<string, number>;
   unresolved: { appointment_id: string; age_hours: number; sla_breached: boolean; latest_finding: string | null }[];
+  /** Visits cancelled or moved here whose booking the source has not let go. `needs_person` when it refused or never answered. */
+  awaiting_source_release: { appointment_id: string; start: string; state: string; needs_person: boolean; latest_finding: string | null }[];
   identity_reviews_pending: number;
   note: string;
 }

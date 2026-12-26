@@ -149,4 +149,5 @@ def _counts(report) -> dict[str, int]:
         "retried": report.retried,
         "escalated": report.escalated,
         "skipped": report.skipped,
+        "released": report.released,
     }

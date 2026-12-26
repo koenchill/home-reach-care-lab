@@ -4500,7 +4500,7 @@
     },
     "/api/v1/visits/{appointment_id}/no-show": {
       "post": {
-        "description": "Records that the patient was not present. Does not close the referral and does not record completed care.\nOnly from a source-confirmed appointment.",
+        "description": "Records that the patient was not present. Does not close the referral and does not record completed care.\nOnly from a source-confirmed appointment. A scheduled referral with no other open visit returns to ready, so it can be booked again.",
         "operationId": "mark_no_show_api_v1_visits__appointment_id__no_show_post",
         "parameters": [
           {
@@ -4594,7 +4594,7 @@
     },
     "/api/v1/visits/{appointment_id}/service-incomplete": {
       "post": {
-        "description": "Records that the visit happened and the service was not completed. Not a no-show and not completed care.\nOnly from documentation pending. Does not change the referral.",
+        "description": "Records that the visit happened and the service was not completed. Not a no-show and not completed care.\nOnly from documentation pending. A scheduled referral with no other open visit returns to ready, so it can be booked again.",
         "operationId": "mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post",
         "parameters": [
           {

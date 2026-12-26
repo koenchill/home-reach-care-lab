@@ -70,9 +70,13 @@ def counts_report(session: Session, tenant_id: str, now: datetime) -> dict[str, 
     appts = _counts(session, Appointment.state, Appointment.tenant_id == tenant_id)
     unresolved = session.execute(select(Appointment).where(
         Appointment.tenant_id == tenant_id, Appointment.state == "unresolved")).scalars().all()
+    held = session.execute(select(Appointment).where(
+        Appointment.tenant_id == tenant_id, Appointment.awaiting_source_release).order_by(Appointment.start, Appointment.id)).scalars().all()
+    asked = {str(p.get("appointment_id")): status for p, status in session.execute(select(OutboxEvent.payload, OutboxEvent.status).where(
+        OutboxEvent.tenant_id == tenant_id, OutboxEvent.topic == "schedule.cancel_source")).all()} if held else {}
     findings = {a.id: session.execute(select(ReconciliationFinding.kind).where(ReconciliationFinding.appointment_id == a.id)
                                       .order_by(ReconciliationFinding.created_at.desc()).limit(1)).scalar()
-                for a in unresolved}
+                for a in (*unresolved, *held)}
     pending_identity = session.execute(select(func.count()).select_from(IdentityReview).where(
         IdentityReview.tenant_id == tenant_id, IdentityReview.status == "pending")).scalar() or 0
     return {
@@ -90,6 +94,11 @@ def counts_report(session: Session, tenant_id: str, now: datetime) -> dict[str, 
             {"appointment_id": a.id, "age_hours": round((now - a.updated_at).total_seconds() / 3600, 1),
              "sla_breached": now - a.updated_at > UNRESOLVED_SLA, "latest_finding": findings.get(a.id)}
             for a in unresolved
+        ],
+        "awaiting_source_release": [  # `needs_person`: the source refused or never answered, so someone has to cancel it there
+            {"appointment_id": a.id, "start": a.start.isoformat(), "state": a.state, "needs_person": asked.get(a.id) != "pending",
+             "latest_finding": findings.get(a.id)}
+            for a in held
         ],
         "identity_reviews_pending": int(pending_identity),
         "note": "unresolved appointments hold capacity and are excluded from completed-care reporting",

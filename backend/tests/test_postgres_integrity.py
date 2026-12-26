@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
@@ -110,7 +110,7 @@ def test_two_cancellations_of_one_appointment_at_once_leave_exactly_one(pg):  # 
     assert len([h for h in _history(e, a["id"]) if h.command.startswith("cancel_")]) == 1
 
 
-def test_the_visit_safety_migration_finds_clinicians_already_on_site_when_run_by_an_ordinary_owner(pg, monkeypatch):  # noqa: F811
+def test_the_migrations_mark_existing_visits_when_run_by_an_ordinary_owner(pg, monkeypatch):  # noqa: F811
     """A deployment does not migrate as a superuser, and forced row-level security hides every row from an ordinary table owner."""
     e = _env()
     with e.session() as s:
@@ -119,6 +119,9 @@ def test_the_visit_safety_migration_finds_clinicians_already_on_site_when_run_by
         for i, (aid, state) in enumerate(states.items()):
             at = NOW + timedelta(days=30 + i)
             s.add(M.Appointment(id=aid, state=state, start=at, end=at + timedelta(hours=1), **base))
+        for aid, state, days in (("A-held", "cancelled_patient", 3), ("A-moved", "rescheduled", 3), ("A-past", "cancelled_patient", -3)):
+            at = datetime.now(UTC) + timedelta(days=days)  # the migration compares with the database's clock
+            s.add(M.Appointment(id=aid, state=state, start=at, end=at + timedelta(hours=1), external_id="EXT-1", source_version=1, **base))
         for aid, commands in {"A-in": ["check_in"], "A-out": ["check_in", "check_out"], "A-old": ["check_in"]}.items():
             for seq, name in enumerate(commands, 1):
                 s.add(M.StateEventRow(tenant_id="t1", machine="appointment", entity_id=aid, seq=seq, to_state="x", command=name,
@@ -137,10 +140,12 @@ def test_the_visit_safety_migration_finds_clinicians_already_on_site_when_run_by
     monkeypatch.setenv("HOMEREACH_DATABASE_URL", f"{PG_URL}?options=-c%20role%3Dmigrator")
     command.upgrade(cfg, "head")
     with pg.connect() as c:
-        rows = dict(c.exec_driver_sql("SELECT id, clinician_on_site FROM appointment").all())
+        on_site = set(c.exec_driver_sql("SELECT id FROM appointment WHERE clinician_on_site").scalars())
+        held = set(c.exec_driver_sql("SELECT id FROM appointment WHERE awaiting_source_release").scalars())
         forced = c.exec_driver_sql("SELECT relname FROM pg_class WHERE relforcerowsecurity AND relrowsecurity "
                                    "AND relname IN ('appointment', 'state_event', 'offline_event')").all()
-    assert rows == {"A-in": True, "A-out": False, "A-never": False, "A-old": False}
+    assert on_site == {"A-in"}
+    assert held == {"A-held", "A-moved"}  # the source had confirmed them, and nothing ever told it they were off
     assert len(forced) == 3  # put back, and set on the new table
 
 
@@ -155,10 +160,17 @@ def test_a_visit_cancelled_while_the_scheduler_is_answering_stays_cancelled(pg):
                 "category": "patient", "rationale": "patient called", "expected_version": a["version"]},
                 headers={"idempotency-key": "cancel-in-flight-1"})
             assert r.status_code == 200, r.text
+            second = FakeScheduler()  # another worker runs meanwhile; asking to cancel now would be too early to find the booking
+            other = run_writebacks(jc(e), claim("job.writeback_schedule"), second)
+            assert (other.released, other.confirmed) == (0, 0) and second.cancel_calls == [] and second.calls == []
             return answer
 
-    rep = run_writebacks(jc(e), claim("job.writeback_schedule"), SlowScheduler())
-    assert rep.confirmed == 0
+    scheduler = SlowScheduler()
+    rep = run_writebacks(jc(e), claim("job.writeback_schedule"), scheduler)
+    assert rep.confirmed == 0 and len(scheduler.remote) == 1
     with e.session() as s:
-        assert s.get(M.Appointment, a["id"]).state == "cancelled_patient"  # the person's decision was not overwritten
+        appt = s.get(M.Appointment, a["id"])
+        assert appt.state == "cancelled_patient" and appt.awaiting_source_release  # the person's decision was not overwritten
         assert s.get(M.Referral, "S-101").state == "ready"
+    assert run_writebacks(jc(e), claim("job.writeback_schedule"), scheduler).released == 1
+    assert scheduler.remote == {}  # the booking the source made while the visit was being cancelled is gone there too

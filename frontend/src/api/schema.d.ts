@@ -1319,7 +1319,7 @@ export interface paths {
         /**
          * Mark No Show
          * @description Records that the patient was not present. Does not close the referral and does not record completed care.
-         *     Only from a source-confirmed appointment.
+         *     Only from a source-confirmed appointment. A scheduled referral with no other open visit returns to ready, so it can be booked again.
          */
         post: operations["mark_no_show_api_v1_visits__appointment_id__no_show_post"];
         delete?: never;
@@ -1361,7 +1361,7 @@ export interface paths {
         /**
          * Mark Service Incomplete
          * @description Records that the visit happened and the service was not completed. Not a no-show and not completed care.
-         *     Only from documentation pending. Does not change the referral.
+         *     Only from documentation pending. A scheduled referral with no other open visit returns to ready, so it can be booked again.
          */
         post: operations["mark_service_incomplete_api_v1_visits__appointment_id__service_incomplete_post"];
         delete?: never;
