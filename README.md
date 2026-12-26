@@ -1,254 +1,239 @@
 # Apt Referral Platform
 
-Fragmented referrals, slow verification, and scheduling conflicts delay home care and leave visits incomplete.
-Apt Referral Platform gives care teams one workspace to verify referrals, match patients with available clinicians, and
-track visits through completion, reducing coordination work and helping patients receive care sooner.
+**One place for a care team to turn a home-care referral into a completed visit.**
 
-> **SYNTHETIC DATA ONLY. NEVER enter real patient data into this repository, its CI, or any deployment of it.**
-> No business associate agreement (BAA) is in place for any hosting used by this project. The API rejects
-> file uploads and raw clinical-note fields. See [docs/safety-and-scope.md](docs/safety-and-scope.md).
+When a patient is referred for care at home, someone has to check the paperwork, find a clinician who is free, book the visit, and make
+sure it happened. Today that work is often spread over phone calls, faxes and several systems. Things get lost, visits clash, and
+patients wait.
 
-This is an independent concept. It is not a reconstruction of any employer's proprietary systems, and it is not
-a production healthcare system or a certified medical device.
+This project brings those steps together in one shared workspace.
 
-## Repository layout
+> [!IMPORTANT]
+> **This is a working demonstration that uses made-up data. It is not ready for real patients.**
+> Never put real patient information into it, or into any copy of it. No privacy agreement has been signed with any hosting company.
+> See [what is and is not allowed](docs/safety-and-scope.md).
 
-| Path | Purpose |
+## Who it helps
+
+| If you are a... | You can... |
 | --- | --- |
-| `backend/` | Python domain core, versioned FastAPI, authorization matrix, integration, scoring (`homereach` package) |
-| `app/science/` | Synthetic data generator, baseline experiment, evaluation report, model card, registry artifact export |
-| `app/features/` | The one definition of the model's input features, imported by both `science` and `backend` (see [ADR-0006](docs/adr/0006-shared-feature-library.md)) |
-| `frontend/` | React + TypeScript coordination workspace (generated from the OpenAPI contract) |
-| `docs/` | Implementation plan, traceability, [roadmap to production](docs/roadmap.md), governance, runbooks, ADRs |
-| `.github/workflows/` | CI: backend, science, frontend, security checks |
+| **Referral coordinator** | See what is waiting, what is missing, and what to do next |
+| **Scheduler** | See clinicians who are free and suitable, and book without double-booking |
+| **Visiting clinician** | See your visits, check in and out, and leave a short note, even if the connection drops for a while |
+| **Supervisor** | See when a clinician has not checked out on time |
+| **Privacy officer** | See the log of patient information that was sent out, and stop records from being deleted |
 
-## Source of truth
+## How a referral moves through it
 
-The design is in [`home-reach-care-lab.docx`](home-reach-care-lab.docx). The phased build is in
-[docs/implementation-plan.md](docs/implementation-plan.md) and every flowchart node and gap (Appendix A) is
-mapped in [docs/traceability.md](docs/traceability.md).
+1. **It arrives** from the hospital or clinic that sent it.
+2. **It is checked.** Missing or out-of-date paperwork is shown clearly. A referral cannot be booked until it is ready.
+3. **A visit is booked.** The system suggests times that work. A person chooses one, and the partner's schedule has to confirm it.
+4. **The visit happens.** The clinician checks in and out, and is followed until they have left.
+5. **It is completed, or it goes back in the queue.** If a visit is cancelled or missed, the referral can be booked again.
 
-## Topology
+People make the decisions. The system keeps a record of who did what and when.
 
-The target logical architecture. The copy below must match the diagram in [docs/architecture.md](docs/architecture.md); CI fails
-if they differ, so edit it there first and paste it here.
+## How the parts fit together
 
-```mermaid
-flowchart TD
-    Staff["Authorized care staff"] --> Identity["Corporate identity and role policy"]
-    Identity --> UI["Coordination workspace"]
-    UI --> API["Versioned domain API"]
-    Identity --> API
-    API --> Rules["Readiness and scheduling rules"]
-    Rules --> DB["PostgreSQL transactions"]
-    DB --> Outbox["Outbox and durable jobs"]
-    EHR["Approved EHR or referral source"] --> Adapter["Scoped source adapter"]
-    Adapter --> Outbox
-    Outbox --> Worker["Reconciliation and action workers"]
-    Worker --> EHR
-    Worker --> Store["Versioned evidence storage"]
-    DB --> CDC["Change data capture"]
-    CDC --> Warehouse["Governed analytical store"]
-    Store --> Warehouse
-    Warehouse --> Science["Point-in-time ML datasets"]
-    Science --> Evaluation["Evaluation and clinical review"]
-    Evaluation --> Registry["Approved model registry"]
-    Registry --> Scoring["Bounded scoring service"]
-    API --> Scoring
-    Scoring --> API
-    API --> Telemetry["Redacted telemetry, audit and SIEM"]
-    Worker --> Telemetry
-```
+Follow the arrows from the top. Each numbered group has one job.
 
-This is the design, not a description of what is running. The nodes are built and tested against synthetic data and fake
-external systems. The analytical store is the `analytical_fact` table, filled from the change feed; `app/science/` reads that export
-and still generates the frozen training set itself. A hosted warehouse is not deployed. The real identity provider, EHR/referral
-source, remote evidence store and hosting are placeholders pending human gates. Status per node is in
-[docs/traceability.md](docs/traceability.md).
-
-### AWS deployment and AI application (target mapping, not provisioned)
-
-How the logical nodes above would land on AWS, laid out to the [AWS Well-Architected Framework](https://aws.amazon.com/architecture/well-architected/)
-and using the services named in [ADR-0001](docs/adr/0001-stack-and-boundaries.md) plus the standard landing-zone controls around them.
-**Documentation only: no AWS environment exists, no BAA is signed, and no real patient data may ever enter it.** Dashed grey boxes are
-external parties or decisions that are still open ([human gates](docs/human-gates.md)). The README carries a copy of both diagrams.
-
-#### 1. AWS infrastructure (multi-account, multi-AZ, tiered subnets)
+<!-- Edit this diagram in docs/architecture.md first, then copy it here. The automatic checks fail if the two differ. -->
 
 ```mermaid
 flowchart TB
-    Staff["Authorized care staff<br/>(browser)"]
-    IdP["OIDC identity provider<br/>H2.1: not chosen"]
-    EHR["Approved EHR or referral source<br/>H0.3: not approved"]
-    LLM["OCR or LLM provider<br/>INT-8: none chosen"]
-
-    subgraph ORG["AWS Organizations: one account per concern, guardrails by SCP"]
-        direction TB
-
-        subgraph SEC["Security and log-archive accounts"]
-            Trail["CloudTrail and AWS Config<br/>organization-wide, immutable S3"]
-            Guard["GuardDuty and Security Hub"]
-            SIEM["SIEM"]
-        end
-
-        subgraph PROD["Production workload account: one region, 2 or more AZs"]
-            direction TB
-            Edge["Route 53, CloudFront,<br/>AWS WAF and Shield, ACM TLS"]
-            Static["S3: frontend build<br/>origin access control"]
-
-            subgraph VPC["VPC: three subnet tiers across AZs"]
-                direction TB
-                subgraph PUB["Public subnets"]
-                    ALB["Application Load Balancer<br/>HTTPS only"]
-                    NAT["NAT gateways<br/>egress to approved sources only"]
-                end
-                subgraph APP["Private application subnets"]
-                    API["ECS Fargate: domain API<br/>auto scaling, least-privilege task role"]
-                    Worker["ECS Fargate: workers<br/>auto scaling, least-privilege task role"]
-                end
-                subgraph DATA["Isolated data subnets: no internet route"]
-                    DB[("RDS PostgreSQL<br/>Multi-AZ, encrypted, point-in-time recovery")]
-                end
-                VPCE["VPC endpoints<br/>S3, ECR, SQS, KMS, Secrets Manager, Logs"]
-            end
-
-            subgraph REG["Regional managed services"]
-                Queue["SQS queue and DLQ"]
-                Evidence["S3: evidence storage"]
-                Analytics[("S3: analytical store<br/>change feed export")]
-                Registry["S3: model registry<br/>signed artifacts"]
-                ECR["ECR: scanned images<br/>pinned by digest"]
-                Secrets["Secrets Manager and KMS<br/>customer-managed keys"]
-                Logs["CloudWatch<br/>redacted logs, alarms on SLIs"]
-                Backup["AWS Backup<br/>encrypted, cross-region copy"]
-            end
-        end
+    subgraph PEOPLE["1 · People and sign-in"]
+        Staff["Care staff"]
+        Identity["Sign-in and permissions<br/>who may see or do what"]
     end
 
-    Staff --> Edge
-    Edge --> Static
-    Edge --> ALB
-    ALB --> API
-    Staff -.->|sign-in| IdP
-    IdP -.->|claims| API
+    subgraph DESK["2 · The daily work"]
+        UI["Staff workspace<br/>the screens people use"]
+        API["Front desk of the system<br/>checks every request"]
+        Rules["Booking rules<br/>is the referral ready, who is free"]
+    end
 
-    API --> DB
-    DB --> Queue
-    Queue --> Worker
-    Worker --> DB
-    Worker --> Evidence
-    Worker --> NAT
-    NAT <-.->|scoped adapter| EHR
-    NAT -.->|optional, gated| LLM
+    subgraph RECORDS["3 · Records and follow-up"]
+        DB[("Main records")]
+        Outbox["To-do list<br/>work waiting to be done"]
+        Worker["Background helpers<br/>send, retry and double-check"]
+        Store[("Proof of what happened")]
+    end
 
-    DB --> Analytics
-    Evidence --> Analytics
-    Registry --> API
-    ECR -.-> APP
-    APP -.->|AWS APIs stay on the AWS network| VPCE
-    Secrets -.-> APP
-    DB -.-> Backup
+    subgraph PARTNER["4 · Outside partner"]
+        EHR["Referral source<br/>hospital or clinic system"]
+        Adapter["Translator<br/>reads only what is allowed"]
+    end
 
-    APP --> Logs
-    Logs --> SIEM
-    PROD -.->|audit and config events| Trail
-    Trail --> Guard
+    subgraph LEARNING["5 · Learning from past visits"]
+        CDC["Copy of each change"]
+        Warehouse[("Reporting records")]
+        Science["Study data"]
+        Evaluation["Test results<br/>and clinical review"]
+        Registry["Approved prediction models"]
+        Scoring["Prediction helper<br/>advice only"]
+    end
 
-    classDef external stroke-dasharray: 5 5,fill:#f4f4f4,stroke:#777,color:#333
-    classDef compute fill:#fff3e0,stroke:#e08a00,color:#222
-    classDef data fill:#e3f2fd,stroke:#1e6fb8,color:#222
-    classDef net fill:#fce4ec,stroke:#c2185b,color:#222
-    classDef sec fill:#e8f5e9,stroke:#2e7d32,color:#222
-    class IdP,EHR,LLM external
-    class API,Worker,Queue,ECR compute
-    class DB,Analytics,Evidence,Registry,Static,Backup data
-    class Edge,ALB,NAT,VPCE net
-    class Secrets,Logs,Trail,Guard,SIEM sec
+    Telemetry["6 · Health checks and activity log<br/>private details removed"]
+
+    Staff --> Identity
+    Identity --> UI
+    UI --> API
+    Identity --> API
+    API --> Rules
+    Rules --> DB
+    DB --> Outbox
+    EHR --> Adapter
+    Adapter --> Outbox
+    Outbox --> Worker
+    Worker --> EHR
+    Worker --> Store
+    DB --> CDC
+    CDC --> Warehouse
+    Store --> Warehouse
+    Warehouse --> Science
+    Science --> Evaluation
+    Evaluation --> Registry
+    Registry --> Scoring
+    API --> Scoring
+    Scoring --> API
+    API --> Telemetry
+    Worker --> Telemetry
+
+    classDef people fill:#e8f1fb,stroke:#1e6fb8,color:#1b2a3a
+    classDef desk fill:#e6f6f1,stroke:#1f8a70,color:#1b2a3a
+    classDef records fill:#fff4e0,stroke:#d98200,color:#1b2a3a
+    classDef partner fill:#f4f4f4,stroke:#777777,color:#1b2a3a,stroke-dasharray:5 5
+    classDef learning fill:#f1ebfb,stroke:#6a3fb5,color:#1b2a3a
+    classDef watch fill:#fdeaf0,stroke:#c2185b,color:#1b2a3a
+    class Staff,Identity people
+    class UI,API,Rules desk
+    class DB,Outbox,Worker,Store records
+    class EHR,Adapter partner
+    class CDC,Warehouse,Science,Evaluation,Registry,Scoring learning
+    class Telemetry watch
+
+    style PEOPLE fill:#f6faff,stroke:#1e6fb8,color:#1e6fb8
+    style DESK fill:#f4fbf8,stroke:#1f8a70,color:#1f8a70
+    style RECORDS fill:#fffaf0,stroke:#d98200,color:#9a5b00
+    style PARTNER fill:#fbfbfb,stroke:#777777,color:#555555
+    style LEARNING fill:#f9f6fe,stroke:#6a3fb5,color:#6a3fb5
 ```
 
-- **Request path:** staff sign in with the identity provider, then reach the API through CloudFront, WAF and the load balancer. Only the
-  load balancer and NAT gateways sit in public subnets. The API and workers are in private subnets and the database is in isolated subnets
-  that accept connections only from the application tier.
-- **Work path:** a domain write and its outbox row commit in one PostgreSQL transaction. Jobs fan out through SQS (with a dead-letter
-  queue) to workers, which call the source system through the scoped adapter and store versioned evidence in S3. Calls to AWS services
-  go through VPC endpoints, so that traffic does not cross the internet.
-- **Security path:** KMS and Secrets Manager hold the key rings. Logs and audit events are redacted before they leave the services, then
-  flow to a separate security account that the workload account cannot modify.
-
-| Well-Architected pillar | Practice shown above |
+| Group | In plain words |
 | --- | --- |
-| Security | Separate accounts with SCP guardrails; WAF and Shield at the edge; TLS everywhere; three subnet tiers with no internet route to data; VPC endpoints; customer-managed KMS keys; Secrets Manager; least-privilege task roles; org-wide CloudTrail, Config and GuardDuty; S3 public access blocked |
-| Reliability | Two or more AZs; RDS Multi-AZ with point-in-time recovery; auto-scaled stateless tasks; SQS with a DLQ; AWS Backup with a cross-region copy (see the [restore runbook](runbooks)) |
-| Operational excellence | Everything defined as code before it is applied; scanned, digest-pinned images from ECR; CI gates on lockfiles, vulnerabilities and the API contract; alarms on the SLIs in `homereach.observability.slo` |
-| Performance efficiency | CloudFront in front of static assets; Fargate sized per task and scaled on load; the open-loop harness in `scripts/load_test.py` sets the targets |
-| Cost optimization | VPC endpoints cut NAT data charges; S3 lifecycle rules on evidence and logs; right-size tasks from load-test results; one region until a recovery objective says otherwise |
-| Sustainability | Managed, shared services over self-run servers; scale to the observed load rather than the peak |
+| **1. People and sign-in** | Staff sign in. What they can see and do depends on their job. |
+| **2. The daily work** | The screens staff use, and the rules behind them. Every request is checked, every time. |
+| **3. Records and follow-up** | The main records, plus helpers that send bookings and try again if something fails. |
+| **4. Outside partner** | The hospital or clinic that sends referrals. **None is connected yet;** a stand-in is used for testing. |
+| **5. Learning from past visits** | Looks for patterns, such as which visits may need extra support. It works from a separate copy of the records. |
+| **6. Health checks and activity log** | Shows whether the system is healthy and who did what. Private details are left out. |
 
-#### 2. AI application lifecycle
+Engineers can find the technical name of each box in [the architecture document](docs/architecture.md).
 
-```mermaid
-flowchart LR
-    Analytics[("Analytical store<br/>never the scheduling database")]
-    Train["Training job<br/>ECS scheduled task<br/>point-in-time datasets"]
-    Eval["Evaluation report<br/>and model card"]
-    Review{{"Independent clinical review<br/>human approval gate"}}
-    Registry["Model registry<br/>S3, Ed25519-signed artifact"]
-    Scoring["Bounded scoring<br/>inside the domain API"]
-    Out["Score shown to staff<br/>role check, intended-use label,<br/>abstention, display log"]
-    Monitor["Outcome and drift monitoring"]
+## How it could run on Amazon Web Services (AWS)
 
-    Analytics --> Train
-    Train --> Eval
-    Eval --> Review
-    Review -->|"approve and release"| Registry
-    Review -.->|"reject, rework"| Train
-    Registry -->|"signature verified on load"| Scoring
-    Scoring --> Out
-    Out -.-> Monitor
-    Monitor -.-> Analytics
+This is a **proposal**. Nothing in the picture has been built.
 
-    classDef data fill:#e3f2fd,stroke:#1e6fb8,color:#222
-    classDef compute fill:#fff3e0,stroke:#e08a00,color:#222
-    classDef ai fill:#ede7f6,stroke:#6a3fb5,color:#222
-    class Analytics data
-    class Train,Scoring compute
-    class Eval,Review,Registry,Out,Monitor ai
-```
+[![Proposed AWS design: staff reach the app through a security check, and records stay in a locked private area](docs/aws-architecture.png)](docs/aws-architecture.png)
 
-- Training reads only the analytical store. A model reaches the registry only after independent review; promotion is never automatic.
-- The API serves a score only from a signed, approved artifact that it verifies on load. Scores reach users only through the API.
-- Outcomes and drift flow back into the analytical store, so the next training run starts from what actually happened.
+*Select the picture to see it full size. To change it, open [aws-architecture.drawio](docs/aws-architecture.drawio) in [draw.io](https://app.diagrams.net).*
 
-**Open conflict to resolve at H2.1:** [docs/governance/subprocessors.md](docs/governance/subprocessors.md) records the owner's 2026-10-23 choice of
-Azure East US and Entra ID. This AWS mapping is the alternative in ADR-0001. Pick one before any environment is provisioned and
-update the other document.
+What the design is meant to give you:
 
-## Quick start (synthetic only)
+- **Safety.** Visitors pass a security check at the door. Patient records sit in a locked area with no direct link to the internet.
+- **Staying open.** The app and its records run in more than one data center, so one failure should not stop the work.
+- **Nothing lost.** Follow-up jobs wait in a line until they are done, and safe copies of the records are kept.
+- **Paying for what you use.** The app can grow on busy days and shrink on quiet ones.
+
+> [!NOTE]
+> **A decision is still needed.** The project's written record names **Microsoft Azure**, not AWS, as the
+> [chosen host](docs/governance/owner-decisions.md#hosting). The two need to agree before anyone sets up an account.
+> The [detailed AWS design](docs/architecture.md#aws-deployment-and-ai-application-target-mapping-not-provisioned) is there for the technical team.
+
+## What the computer may and may not predict
+
+The system can estimate which visits might be missed, so staff can **offer extra help** such as a reminder call or a ride.
+
+- It **never** decides who gets care, how urgent a patient is, or who goes first.
+- Predictions are **hidden from staff** until an independent reviewer approves them. Nobody has yet.
+- On made-up data, the current version is only a little better than assuming every visit carries the average risk.
+  The [full results](docs/evaluation/model_card.md) are published here.
+
+## Where things stand
+
+| Working today, with made-up data | Not ready yet |
+| --- | --- |
+| Checking, booking, moving and cancelling visits | A real hospital, clinic or scheduling system |
+| Stopping double-bookings and clashing edits | Real staff sign-in |
+| Clinician check-in, check-out and notes | Saving unsent notes if the page is closed or reloaded |
+| Late check-out alerts on screen | Calling or texting anyone about an alert |
+| An activity log that shows if it has been altered | Checking a patient's contact choices and quiet hours before sending a notice |
+| Rules for keeping and deleting records | Turning away referrals for children, or for people represented by someone else |
+| A daily schedule that can be printed for outages | A live site, on AWS or anywhere else |
+
+Before real use, named people have to approve 18 items, such as privacy agreements, clinical sign-off and a security test.
+**All 18 are still open.** Software cannot approve them. See [the approval list](docs/human-gates.md) and
+[the plan to get there](docs/roadmap.md).
+
+This is an independent concept. It is not a copy of any employer's system, and it is not a certified medical device.
+
+---
+
+## For the technical team
+
+<details>
+<summary><b>Run it on your own computer</b> (made-up data only)</summary>
 
 ```powershell
-# backend
+# The service. Keep this window open.
 cd backend
 python -m venv .venv ; .\.venv\Scripts\Activate.ps1
 pip install -e ../app/features -e ".[dev]"
 pytest
 uvicorn homereach.api.app:create_app --factory --reload
+```
 
-# science (reproduce the baseline experiment and registry artifact)
-cd ../app/science
-pip install -e ../features -e ".[dev]"
-pytest
-python -m homereach_science.run --out artifacts
-
-# frontend
-cd ../frontend
+```powershell
+# The staff screens. Use a second window, from the top folder of the project.
+cd frontend
 npm install
 npm run dev
 ```
 
-## Branching
+```powershell
+# Optional: rebuild the prediction results. Use the same Python environment as the service.
+cd app/science
+pip install -e ../features -e ".[dev]"
+pytest
+python -m homereach_science.run --out artifacts
+```
 
-`feature branch -> PR -> dev -> (release PR) -> main`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The settings are listed in [docs/configuration.md](docs/configuration.md).
 
-## License
+</details>
 
-See [LICENSE](LICENSE).
+<details>
+<summary><b>What is in each folder</b></summary>
+
+| Folder | What it holds |
+| --- | --- |
+| `frontend/` | The staff screens (React and TypeScript) |
+| `backend/` | The service, its rules and its records (Python, FastAPI, PostgreSQL) |
+| `app/science/` | The made-up data, the prediction model and its results |
+| `app/features/` | The inputs the model uses, shared by `backend/` and `app/science/` ([why](docs/adr/0006-shared-feature-library.md)) |
+| `docs/` | Design, plans, policies and step-by-step guides |
+| `ops/` | Alert rules |
+| `scripts/` | Test and practice-run tools |
+
+</details>
+
+| To find out... | Read |
+| --- | --- |
+| How it is designed | [Architecture](docs/architecture.md) and the [original design](home-reach-care-lab.docx) |
+| What is done and what is not, item by item | [Traceability](docs/traceability.md) |
+| What changed recently | [Changelog](CHANGELOG.md) |
+| What to do when something goes wrong | [Step-by-step guides](docs/runbooks/README.md) |
+| How to propose a change | [Contributing](CONTRIBUTING.md): work on a branch, open a pull request into `dev`, then release to `main` |
+| How to report a security problem | [Security](SECURITY.md) |
+
+The terms of use are in [LICENSE](LICENSE).
